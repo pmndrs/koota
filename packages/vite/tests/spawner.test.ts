@@ -253,22 +253,30 @@ it.each(['production', 'development'])('spawns states, pairs and keys in %s', as
   expect(await play(true)).toEqual(await play(false));
 });
 
-it('follows traits to a module that imports packages but not the app', async () => {
+it('follows traits to a module that nothing it imports can import back', async () => {
   const core = await import('@koota/core');
   const source = `
     import {createActions} from 'koota'
     import {Position} from './traits'
     export const actions=createActions((world)=>({ spawn: ()=>world.spawn(Position).get(Position) }))
   `;
-  for (const [module, found] of [
-    ['vectors', true],
-    ['./systems', false],
+  const files = {
+    // A file of the app that imports only packages.
+    'shapes.ts': `import {zero} from 'vectors'\nexport const none=()=>zero()`,
+    // A file that leads back to the systems.
+    'detour.ts': `import {actions} from './systems'\nexport const late=()=>actions`,
+  };
+  for (const [module, imported, found] of [
+    ['vectors', 'zero', true],
+    ['./shapes', 'none', true],
+    ['./systems', 'actions', false],
+    ['./detour', 'late', false],
   ] as const) {
-    const imported = found ? 'zero' : 'actions';
-    const { app, code } = await compileWith(core)(
-      source,
-      `import {trait} from 'koota'\nimport {${imported}} from '${module}'\nexport const Position=trait(()=>[typeof ${imported}])`
-    );
+    // A type is gone before the code runs, so importing one from the app closes no cycle.
+    const { app, code } = await compileWith(core)(source, {
+      ...files,
+      'traits.ts': `import {trait} from 'koota'\nimport type {Actions} from './systems'\nimport {${imported}} from '${module}'\nexport const Position=trait(()=>[typeof ${imported}])`,
+    });
     expect(code.includes('createSpawner(')).toBe(found);
     const world = core.createWorld();
     expect(app.actions(world).spawn()).toEqual(['function']);

@@ -237,7 +237,7 @@ async function importsPackages(context: Rolldown.PluginContext, id: string, prog
 
 /**
  * Whether nothing a module imports can import it back, since each import is a package or a file
- * that imports only packages. Such a module has run before anything calls a function it declares.
+ * that imports only packages. Such a module has run before any module that imports it.
  */
 export async function importsLeaves(
   context: Rolldown.PluginContext,
@@ -248,6 +248,8 @@ export async function importsLeaves(
   const leaves = await Promise.all(
     program.body.map(async (node) => {
       if (!('source' in node) || !node.source) return true;
+      // A file read as it is written can import a type, which is gone before it runs.
+      if (node.type === 'ImportDeclaration' && node.importKind === 'type') return true;
       const source = node.source.value;
       if (source === 'koota' || source.startsWith('koota/')) return true;
       const resolved = await context.resolve(source, id);
@@ -268,10 +270,10 @@ export async function importsLeaves(
 }
 
 /**
- * Follow a direct relative import to its declaration. Restrict this to modules that import only
- * packages, which never import the app, so lifting a reference never reads through a cycle. A
- * re-export or a mutable binding stays dynamic. Each file read is passed to watch, since what is
- * found there holds until the file changes.
+ * Follow a direct relative import to its declaration. Restrict this to modules that nothing they
+ * import can import back, so lifting a reference never reads through a cycle. A re-export or a
+ * mutable binding stays dynamic. Each file read is passed to watch, since what is found there
+ * holds until the file changes.
  */
 export async function importedDefinitions(
   context: Rolldown.PluginContext,
@@ -306,7 +308,7 @@ export async function importedDefinitions(
         // Virtual modules and custom source formats have no plain declaration to inspect.
         return;
       }
-      if (!(await importsPackages(context, resolved.id, source))) return;
+      if (!(await importsLeaves(context, resolved.id, source, watch))) return;
       const imports = kootaImports(source);
       const functions = namedFunctions(source);
       for (const item of source.body) {

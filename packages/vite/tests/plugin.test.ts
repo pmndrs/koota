@@ -118,9 +118,11 @@ describe('Vite transforms', () => {
     }
   });
 
-  it('compiles a system again when the file its traits are read from changes', async () => {
+  it('compiles a system again when a file its traits are read from changes', async () => {
+    const limits = (imports = '') => `${imports}\nexport const limit = 5`;
     const stats = (imports = '') =>
-      `import { trait } from 'koota'\n${imports}\nexport const P = trait({ x: 0 })`;
+      `import { trait } from 'koota'\nimport { limit } from './limits'\n${imports}\nexport const P = trait({ x: limit })`;
+    writeFileSync(join(root, 'limits.ts'), limits());
     writeFileSync(join(root, 'stats.ts'), stats());
     writeFileSync(
       join(root, 'tally.ts'),
@@ -141,10 +143,12 @@ describe('Vite transforms', () => {
         await expect.poll(once).toBe(compiled);
       };
       expect(await once()).toBe(true);
-      // A query made when the module loads could run before its trait once the trait's file comes
-      // to import the system. Taking the import out brings it back.
-      await edit('stats.ts', stats("import { tally } from './tally'"), false);
-      await edit('stats.ts', stats(), true);
+      // A query made when the module loads could run before its trait once the trait's file, or a
+      // file that one imports, comes to import the system. Taking the import out brings it back.
+      const cycle = "import { tally } from './tally'";
+      await edit('limits.ts', limits(cycle), false);
+      await edit('limits.ts', limits(), true);
+      await edit('stats.ts', stats(cycle), false);
     } finally {
       await server.close();
     }
