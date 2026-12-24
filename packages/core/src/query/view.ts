@@ -186,25 +186,37 @@ function eachLists(
  * Walks a view with a kernel when its selection is whole columns nobody observes, and with the
  * callback otherwise. The two do the same work. The kernel is the callback written as a loop over
  * the rows of one run, against the columns tables() hands out. The plugin hands over none when a
- * field turned out to hold something else than the code takes it for.
+ * field turned out to hold something else than the code takes it for. The tests are the traits it
+ * asks the entity of each row for, whose marks it gets last.
  */
-export function eachColumns(view: View, callback: Callback, kernel: Callback | undefined) {
-  return walkKernel(view, callback, kernel, 'columns');
+export function eachColumns(
+  view: View,
+  callback: Callback,
+  kernel: Callback | undefined,
+  tests?: Trait[]
+) {
+  return walkKernel(view, callback, kernel, 'columns', tests);
 }
 
 /**
  * The same for a query that filters its rows, such as by the state of a machine. Its kernel takes
  * the rows that pass as words of marks.
  */
-export function eachMarked(view: View, callback: Callback, kernel: Callback | undefined) {
-  return walkKernel(view, callback, kernel, 'marked');
+export function eachMarked(
+  view: View,
+  callback: Callback,
+  kernel: Callback | undefined,
+  tests?: Trait[]
+) {
+  return walkKernel(view, callback, kernel, 'marked', tests);
 }
 
 function walkKernel(
   view: View,
   callback: Callback,
   kernel: Callback | undefined,
-  rows: 'columns' | 'marked'
+  rows: 'columns' | 'marked',
+  tests: Trait[] | undefined
 ) {
   if (kernel !== undefined && view instanceof RowView) {
     const { ctx, binding, pool, query } = view;
@@ -217,6 +229,7 @@ function walkKernel(
       const runs = layout.runs;
       if (runs !== null) {
         const walk = (buffers[rows] ??= bind(buffers, binding.stores));
+        buffers.tests = tests;
         guardWalk(walk, ctx, kernel, runs, buffers);
       }
       endRowWalk(ctx, buffers);

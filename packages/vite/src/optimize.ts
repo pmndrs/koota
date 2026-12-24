@@ -530,6 +530,10 @@ export async function optimizeSystems(
           `${helper('$compiler')}.each${kernel.marked ? 'Marked' : 'Columns'}(`
         );
         output.overwrite(callee.object.end, callback.start, ', ');
+        if (kernel.tests.size) {
+          const traits = [...kernel.tests.values()].map(({ trait }) => text(trait));
+          output.overwrite(callback.end, call.end, `, ${lift(`[${traits.join(', ')}]`)})`);
+        }
         kernels.push(kernel);
       }
       if (

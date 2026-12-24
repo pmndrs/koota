@@ -404,6 +404,8 @@ export type IterationBuffers = {
   marked: DenseWalk<void> | undefined;
   /** The rows a kernel is given as words of marks, each after the first row it stands for. */
   words: Int32Array;
+  /** The traits a kernel asks the entity of each row for. It gets their marks in the same order. */
+  tests: Trait[] | undefined;
   /** Projection the records and iterators were prepared for. */
   binding: ViewBinding | undefined;
   /** The cursors of each SoA trait by kind, undefined for other traits. */

@@ -649,8 +649,8 @@ function countKernels() {
   };
   const counted =
     (each: typeof eachColumns): typeof eachColumns =>
-    (view, callback, kernel) =>
-      each(view, callback, (...columns: unknown[]) => (count.tables++, kernel!(...columns)));
+    (view, callback, kernel, tests) =>
+      each(view, callback, (...columns: unknown[]) => (count.tables++, kernel!(...columns)), tests);
   core.$compiler.eachColumns = counted(eachColumns);
   core.$compiler.eachMarked = counted(eachMarked);
   return count;
@@ -761,6 +761,58 @@ it('runs a kernel over the entities in a state', async () => {
     const states = ['Idle', 'Walking', 'Crossing'];
     const stateOf = (entity: core.Entity) => states.find((name) => entity.has(app[name]));
     results.push([walked, left.map((entity) => [entity.get(app.P), stateOf(entity)])]);
+    world.destroy();
+  }
+  kernels.restore();
+  expect(results[1]).toEqual(results[0]);
+});
+
+it('asks the entity of a row for a trait by its mark', async () => {
+  const source = `
+    import {system,trait,machine,Self} from 'koota'
+    export const P=trait({x:0}), Health=trait({hp:1}), Tag=trait(), Unused=trait()
+    export const Pinned=trait().setStorage('sparse')
+    export const Idle=trait(), Walking=trait()
+    export const Locomotion=machine({states:{Idle,Walking},initial:Idle})
+    export const step=system(world=>{
+      world.query(P,Self).each((p,entity)=>{
+        if(entity.has(Walking)||entity.has(Unused)) p.x+=1
+        if(entity.has(Health)) p.x+=10
+        if(!entity.has(Tag)) p.x+=100
+        if(entity.has(Locomotion)&&!entity.has(Pinned)) {
+          entity.add(Pinned)
+          Locomotion.enter(entity,Walking)
+          if(!entity.has(Pinned)&&entity.has(Idle)) p.x+=1000
+        }
+      })
+      world.query(Walking,P,Self).each((p,entity)=>{ if(entity.has(Health)&&entity.has(Pinned)) p.x+=0.5 })
+      world.query(P,Self).each((p,entity)=>{ const other=entity; if(other.has(Tag)) p.x+=0.25 })
+    })
+  `;
+  const kernels = countKernels();
+  const results = [];
+  for (const enabled of [false, true]) {
+    const { app, code } = await compile(source, undefined, enabled);
+    // An entity kept under another name is asked as written.
+    if (enabled) expect(code.match(/\w+marks\)/g)).toHaveLength(2);
+    const world = core.createWorld();
+    const entities: core.Entity[] = [];
+    for (let i = 0; i < 100; i++) {
+      const entity = world.spawn(app.P);
+      if (i % 2) entity.add(app.Health);
+      if (i % 3) entity.add(app.Tag);
+      if (i % 5) entity.add(app.Locomotion);
+      entities.push(entity);
+    }
+    for (let n = 0; n < 3; n++) {
+      app.step(world);
+      entities[n].remove(app.Health, app.Tag, app.Pinned);
+      entities[n + 50].add(app.Unused);
+      // The last row takes the place of this one, with its marks.
+      entities[n + 20].destroy();
+    }
+    expect(kernels.tables > 0).toBe(enabled);
+    results.push(entities.map((entity) => entity.isAlive() && entity.get(app.P)));
     world.destroy();
   }
   kernels.restore();

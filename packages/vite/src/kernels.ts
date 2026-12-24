@@ -35,6 +35,8 @@ export type Kernel = {
   totals: Map<Variable, string>;
   /** Whether the query filters its rows, which the kernel then takes as words of marks. */
   marked: boolean;
+  /** The traits the callback asks its own entity for, each by the name its marks go by. */
+  tests: Map<Definition, { trait: ESTree.Node; name: string }>;
   /** Makes the kernel once, where the callback itself is made once. */
   lift?: (value: string) => string;
   /** The source that asks a trait for the length of a field, which the trait knows once made. */
@@ -62,7 +64,9 @@ type Scope = {
  * written. A trait of the world is handed to the kernel as it is to the callback.
  *
  * Self is the entity at the row, which the kernel takes from the entities of the table. A value
- * the callback reads by entity.get from a trait of the walk is the same value in its column.
+ * the callback reads by entity.get from a trait of the walk is the same value in its column. When
+ * the callback asks entity.has for a trait, the answer is a mark at the row. Marks cannot go
+ * stale in between, since what a callback adds and removes waits until the walk is over.
  *
  * A tag, a state or a machine among the terms only filters. Which rows pass is then for the engine
  * to say, which hands the kernel their marks.
@@ -108,6 +112,7 @@ export function readKernel(
     edits: [],
     totals: new Map(),
     marked,
+    tests: new Map(),
   };
   const row = `${prefix}row`;
   /** The ways to read the record in a place as its columns. */
@@ -241,6 +246,7 @@ export function readKernel(
       if (param.type !== 'Identifier') return;
       // The entity is read at a row only where the body still names it.
       const uses = variables.get(param)?.references ?? [];
+      const fixed = !uses.some((ref) => ref.isWrite());
       let read = 0;
       for (const ref of uses) {
         const callee = parents.get(ref.identifier as Node) as ESTree.Node | undefined;
@@ -248,11 +254,25 @@ export function readKernel(
           callee?.type !== 'MemberExpression' ||
           (callee.object as unknown) !== ref.identifier ||
           callee.computed ||
+          callee.optional ||
           callee.property.type !== 'Identifier' ||
-          callee.property.name !== 'get'
+          (callee.property.name !== 'get' && callee.property.name !== 'has')
         )
           continue;
         const call = parents.get(callee as unknown as Node) as ESTree.Node | undefined;
+        if (callee.property.name === 'has') {
+          if (call?.type !== 'CallExpression' || (call.callee as unknown) !== callee) continue;
+          const [trait] = call.arguments;
+          const info = call.arguments.length === 1 ? known(trait) : undefined;
+          if (!fixed || call.optional || (info?.kind !== 'trait' && info?.kind !== 'machine'))
+            continue;
+          const name = kernel.tests.get(info)?.name ?? `${prefix}h${kernel.tests.size}`;
+          kernel.tests.set(info, { trait, name });
+          const text = `((${name}[${row} >>> 5] >>> ${row} & 1) === 1)`;
+          kernel.edits.push({ node: call, text });
+          read++;
+          continue;
+        }
         // The plugin reads such a value off the callback's cursor, which a kernel has none of.
         // Any other read by entity is a call the kernel makes as the callback does.
         if (call?.type !== 'CallExpression' || !projected.has(call as unknown as Node)) continue;
@@ -463,6 +483,8 @@ export function writeKernels(
     const reach = [...kernel.columns].map(([name, { size }]) =>
       size === 1 ? `${name}.length` : `${name}.length / ${size}`
     );
+    let mark = 0;
+    for (const { name } of kernel.tests.values()) hoists.push(`${name} = ${prefix}marks[${mark++}]`);
     // A tuple has to reach the last element read, and a value has length zero.
     const holds: string[] = [];
     for (const [name, { term, field, last }] of kernel.lengths) {
@@ -497,6 +519,7 @@ export function writeKernels(
   }`
       : `${p}rows: for (let ${row} = ${p}from; ${row} < ${p}to; ${row}++) ${each}`;
     const rows = kernel.marked ? ['words', 'n'] : ['from', 'to'];
+    if (kernel.tests.size) rows.push('marks');
     const last = kernel.marked
       ? `${p}words[${p}n - 2] + 32 - Math.clz32(${p}words[${p}n - 1])`
       : `${p}to`;

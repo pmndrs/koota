@@ -1,5 +1,5 @@
 import type { SparseSet } from '@koota/collections';
-import { compileMarkedRows } from '../archetype/marks';
+import { compileMarkedRows, readRowMarks } from '../archetype/marks';
 import { compileRowBlocks } from '../archetype/row-blocks';
 import { compileRowLookup } from '../archetype/row-pages';
 import { getArchetypeColumns } from '../archetype/rows';
@@ -446,15 +446,17 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     given: string
   ) => `function bind_${name}(buffers, stores) {
     var walked = buffers.binding.written, held = buffers.binding.instances;
+    var tested = [];
     ${traits.map((_, j) => `var kp${j} = stores[${j}][$pages];`).join(' ')}
     return function ${name}(ctx, kernel, runs) {
       ${begin('plain', '')}
-      var first = 0;
+      var first = 0, tests = buffers.tests;
       for (var r = 0; r < runs.length; r += 3) {
         var pg = runs[r], start = runs[r + 1], end = runs[r + 2], limit = start + end - first;
         first = end;
         ${rows}
-        kernel(${kernelArgs.filter(Boolean).join(', ')}, ${given});
+        if (tests !== undefined) readRowMarks(ctx, tests, pg, tested);
+        kernel(${kernelArgs.filter(Boolean).join(', ')}, ${given}, tested);
       }
       ${finish}
       ${written}
@@ -542,6 +544,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     '$pages',
     'createPage',
     'getArchetypeColumns',
+    'readRowMarks',
     `
   // iterators ${iteratorSerial++}
   ${bind.join('\n  ')}
@@ -580,7 +583,8 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     commitAtomicGlobal,
     $pages,
     createPage,
-    getArchetypeColumns
+    getArchetypeColumns,
+    readRowMarks
   ) as ViewIterators;
 }
 
@@ -879,6 +883,7 @@ function addIterationBuffers(pool: IterationBufferPool): IterationBuffers {
     columns: undefined,
     marked: undefined,
     words: new Int32Array(0),
+    tests: undefined,
     cursors: [],
     targetSnapshots: [],
     globals: [],
