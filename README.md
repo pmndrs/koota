@@ -1779,7 +1779,7 @@ Tuples are nonempty, fixed-length lists of numbers, bigints, strings or booleans
 
 #### Structure of Arrays (SoA) - Schema-based traits
 
-When using a schema, each property is stored in its own array. This can lead to better cache locality when accessing a single property across many entities. This is always the fastest option for data that has intensive operations.
+When using a schema, each property is stored in its own array. A walk reads only the arrays of the fields it uses, row after row, which makes this the fastest layout for going over many entities.
 
 ```js
 const Position = trait({ x: 0, y: 0, z: 0 })
