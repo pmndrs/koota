@@ -119,7 +119,7 @@ function findPairIndex(
   return index;
 }
 
-function discardPart(eid: number, instance: TraitInstance) {
+export function discardPart(eid: number, instance: TraitInstance) {
   const { relation, remove } = instance.context;
   if (relation !== null) clearPairRecords(instance, eid, relation[$internal].exclusive);
   else if (instance.identifier === undefined) remove(eid, instance.store);

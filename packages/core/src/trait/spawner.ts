@@ -1,13 +1,22 @@
 import { compileFunction } from '../compile-function';
+import { $identifier } from '../identifier/identifier';
+import type { Identifier } from '../identifier/types';
 import { $internal } from '../internal';
+import { $relation } from '../relation/relation';
+import type { Relation } from '../relation/types';
 import type { Trait } from './types';
 
-/** A trait spawned bare, with one value, or with a literal that has the fields named. */
-export type SpawnTerm = Trait | [trait: Trait] | [trait: Trait, ...fields: string[]];
+/**
+ * A trait spawned bare, with one value, or with a literal that has the fields named. A machine is
+ * spawned bare. A relation or an identifier stands for a pair of it, which is the value itself.
+ */
+export type SpawnTerm =
+  Trait | [trait: Trait] | [trait: Trait, ...fields: string[]] | [pairs: Relation | Identifier];
 
 /** One spawn in the app's source. Each world compiles it for its own columns. */
 export type SpawnSite = {
   id: number;
+  /** The trait behind each term. */
   traits: Trait[];
   /** Source of the value each trait is given, by the names in params, or undefined for a bare one. */
   values: ({ source: string; fields: Map<string, string> | undefined } | undefined)[];
@@ -17,17 +26,22 @@ export type SpawnSite = {
 
 let siteId = 0;
 
+function isPairMaker(term: Trait | Relation | Identifier): term is Relation | Identifier {
+  return $relation in term || $identifier in term;
+}
+
 /**
- * The code the Vite plugin puts in place of world.spawn(...) when every argument names a trait.
- * It takes the world and then the values, so no trait makes a config that spawn has to match and
- * unpack. It is no public API.
+ * The code the Vite plugin puts in place of world.spawn(...) when every argument names a trait, a
+ * machine or a pair. It takes the world and then the values, so no trait makes a config that spawn
+ * has to match and unpack. It is no public API.
  *
  * World.spawn itself runs the first spawn in each world, which registers the traits. It also
  * takes a spawn that has to wait for a walk or a hook and one that places a trait stored by
  * entity id. Every build spawns this way, so development runs the code production does.
  */
 export function createSpawner(...terms: SpawnTerm[]) {
-  const traits = terms.map((term) => (Array.isArray(term) ? term[0] : term));
+  const named = terms.map((term) => (Array.isArray(term) ? term[0] : term));
+  const traits = named.map((term) => (isPairMaker(term) ? term[$internal].trait : term));
   let count = 0;
   const values: SpawnSite['values'] = terms.map((term) => {
     if (!Array.isArray(term)) return undefined;
@@ -37,9 +51,10 @@ export function createSpawner(...terms: SpawnTerm[]) {
     return { source: `{ ${entries.join(', ')} }`, fields };
   });
   const params = Array.from({ length: count }, (_, i) => `, a${i}`).join('');
-  const configs = values.map((value, t) =>
-    value === undefined ? `traits[${t}]` : `[traits[${t}], ${value.source}]`
-  );
+  const configs = values.map((value, t) => {
+    if (value === undefined) return `traits[${t}]`;
+    return isPairMaker(named[t]) ? value.source : `[traits[${t}], ${value.source}]`;
+  });
   const site: SpawnSite = { id: siteId++, traits, values, params };
   const spawn = `world.spawn(${configs.join(', ')})`;
   return compileFunction(

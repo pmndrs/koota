@@ -266,9 +266,16 @@ export async function optimizeSystems(
     for (const arg of args) {
       const config = arg.type === 'CallExpression' && !arg.optional ? arg : undefined;
       const trait = config ? config.callee : arg;
-      if (trait.type !== 'Identifier' || known(trait)?.kind !== 'trait' || traits.has(trait.name))
-        return;
+      if (trait.type !== 'Identifier' || traits.has(trait.name)) return;
       traits.add(trait.name);
+      const kind = known(trait)?.kind;
+      // A pair is made where it is written and passed on as the value.
+      if (config && (kind === 'relation' || kind === 'identifier')) {
+        values.push(config);
+        terms.push(`[${trait.name}]`);
+        continue;
+      }
+      if (kind !== 'trait' && (kind !== 'machine' || config)) return;
       const value = config?.arguments[0];
       if (!value) {
         terms.push(trait.name);
