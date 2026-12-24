@@ -1,55 +1,8 @@
-import type { Variable } from 'eslint-scope';
 import type { Node } from 'estree';
-import type MagicString from 'magic-string';
 import type { ESTree } from 'vite';
-import type { Definition } from './definitions.ts';
-import { destructuresScalars, readPosition } from './projection.ts';
-
-/** A walk's callback that can also be written as a loop over columns. */
-export type Kernel = {
-  callback: ESTree.ArrowFunctionExpression;
-  /**
-   * What the kernel takes in each place: a table's columns or its entities under a name, or what
-   * the callback takes.
-   */
-  takes: (string | ESTree.Node)[];
-  /**
-   * The columns read or written, by name, each with the place of its record, its field and how
-   * many elements a row has in it.
-   */
-  columns: Map<string, { place: number; field: string; size: number | string }>;
-  /**
-   * The fields whose default is not written out, by the name their length goes by. The trait
-   * knows the length once it is made. The kernel stands only while each is a tuple that reaches
-   * the last element read, or a value where the code reads one.
-   */
-  lengths: Map<string, { term: ESTree.Node; field: string; last: number }>;
-  /**
-   * What a callback takes out in its parameters, read at the top of each row as the callback
-   * reads it at each call: a value of a record, the entity, or the fields of a trait of the world.
-   */
-  taken: (string | { pattern: ESTree.Node; from: string })[];
-  /** What stands in the body where a column takes its place. */
-  edits: { node: ESTree.Node; text: string }[];
-  /** The running totals the body adds to, each of which the kernel keeps in a local of its own. */
-  totals: Map<Variable, string>;
-  /** Whether the query filters its rows, which the kernel then takes as words of marks. */
-  marked: boolean;
-  /** The traits the callback asks its own entity for, each by the name its marks go by. */
-  tests: Map<Definition, { trait: ESTree.Node; name: string }>;
-  /** Makes the kernel once, where the callback itself is made once. */
-  lift?: (value: string) => string;
-  /** The source that asks a trait for the length of a field, which the trait knows once made. */
-  length?: (term: ESTree.Node, field: string) => string;
-};
-
-type Scope = {
-  parents: WeakMap<Node, Node>;
-  variables: WeakMap<object, Variable>;
-  prefix: string;
-  /** The reads by entity that the plugin wrote as reads of the callback's own record. */
-  projected: WeakSet<Node>;
-};
+import type { Compilation, Definition, Host, Kernel } from './types.ts';
+import { destructuresScalars, readPosition } from './uses.ts';
+import { filters, recordTerms } from './views.ts';
 
 /**
  * Reads a callback for a kernel, which is the same work written as a loop over the rows of one
@@ -71,21 +24,25 @@ type Scope = {
  * A tag, a state or a machine among the terms only filters. Which rows pass is then for the engine
  * to say, which hands the kernel their marks.
  */
-export function readKernel(
+function readKernel(
+  { module, emit, projected }: Compilation,
   callback: ESTree.Node,
   terms: ESTree.Argument[],
-  known: (term: ESTree.Node) => Definition | undefined,
-  /** How many arguments a trait of the world takes, and nothing for any other term. */
-  world: (term: ESTree.Argument) => number | undefined,
   /** Whether a term of the query filters its rows. */
-  marked: boolean,
-  scope: Scope
+  marked: boolean
 ): Kernel | undefined {
   // A body that is one expression ends where other rewrites write, so it has no text of its own
   // to copy. It is left to the callback.
   if (callback.type !== 'ArrowFunctionExpression' || callback.async) return;
   if (callback.body.type !== 'BlockStatement') return;
-  const { parents, variables, prefix, projected } = scope;
+  const { known, parents, variables } = module;
+  const { prefix } = emit;
+  // A trait of the world takes a number of arguments, and any other term the plugin cannot read
+  // takes none that it knows of.
+  const world = (term: ESTree.Argument) =>
+    term.type === 'CallExpression' && module.imports.name(term.callee) === 'Global'
+      ? module.handed(term)
+      : undefined;
   const places: ({ info: Definition; term: ESTree.Node } | 'self' | undefined)[] = [];
   /** The place of each trait of the walk, which a read by entity looks its trait up in. */
   const held = new Map<Definition, number>();
@@ -444,18 +401,50 @@ function position(name: string, size: number) {
 }
 
 /**
+ * Gives a walk written with its callback a kernel as well, where the callback can be read for
+ * one. The engine is handed both and runs the kernel on whole columns nobody observes.
+ *
+ * This runs once the walk's reads by entity are settled, which a kernel reads from its columns.
+ * The kernel itself is written later, by writeKernels.
+ */
+export function walkColumns(
+  c: Compilation,
+  host: Host,
+  call: ESTree.CallExpression,
+  source: ESTree.CallExpression
+) {
+  const { emit } = c;
+  const callee = call.callee as ESTree.MemberExpression;
+  const [callback] = call.arguments;
+  if (!/^\s*\.\s*each\s*\(\s*$/.test(emit.output.original.slice(callee.object.end, callback.start)))
+    return;
+  const terms = recordTerms(c, source.arguments);
+  const kernel = readKernel(c, callback, terms, filters(c, host, source));
+  if (!kernel) return;
+  const lift = (value: string) => emit.lift(host.start, value, undefined, host.lazy);
+  kernel.length = (term, field) =>
+    lift(`${emit.helper('$compiler')}.columnLength(${emit.text(term)}, ${JSON.stringify(field)})`);
+  emit.output.appendLeft(
+    call.start,
+    `${emit.helper('$compiler')}.each${kernel.marked ? 'Marked' : 'Columns'}(`
+  );
+  emit.output.overwrite(callee.object.end, callback.start, ', ');
+  if (kernel.tests.size) {
+    const traits = [...kernel.tests.values()].map(({ trait }) => emit.text(trait));
+    emit.output.overwrite(callback.end, call.end, `, ${lift(`[${traits.join(', ')}]`)})`);
+  }
+  c.kernels.push(kernel);
+  return kernel;
+}
+
+/**
  * Writes each kernel after its callback. This runs once every other change to the module is in,
  * and reads the body from a copy that has them, so the kernel names what the callback names.
  */
-export function writeKernels(
-  output: MagicString,
-  kernels: Kernel[],
-  prefix: string,
-  /** The running totals of the module, each with the field that holds it. */
-  totals: Map<Variable, string>,
-  parents: WeakMap<Node, Node>
-) {
+export function writeKernels({ module, emit, kernels, totals }: Compilation) {
   if (!kernels.length) return;
+  const { output, prefix } = emit;
+  const { parents } = module;
   const copy = output.clone();
   for (const kernel of kernels) {
     for (const { node, text } of kernel.edits) copy.overwrite(node.start, node.end, text);

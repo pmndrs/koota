@@ -1,8 +1,7 @@
 import type { Variable } from 'eslint-scope';
 import type { Node } from 'estree';
 import type MagicString from 'magic-string';
-import type { ESTree } from 'vite';
-import type { Definition } from './definitions.ts';
+import type { Compilation, Definition, Run } from './types.ts';
 
 type Scope = {
   output: MagicString;
@@ -19,14 +18,12 @@ type Scope = {
  * it keeps one under, is rewritten.
  */
 export function leanElements(
-  output: MagicString,
-  callback: ESTree.ArrowFunctionExpression | ESTree.Function,
-  slots: Map<Definition, { index: number }>,
-  parents: WeakMap<Node, Node>,
-  variables: WeakMap<object, Variable>
+  { module, emit }: Compilation,
+  callback: Run,
+  records: Map<Definition, { index: number }>
 ) {
-  const scope = { output, parents, variables };
-  for (const [info, { index }] of slots) {
+  const scope = { output: emit.output, parents: module.parents, variables: module.variables };
+  for (const [info, { index }] of records) {
     const param = callback.params[index] as Node | undefined;
     if (!info.tuples?.size || !param) continue;
     if (param.type === 'Identifier') record(param, info.tuples, scope);

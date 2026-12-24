@@ -2,28 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { relative } from 'node:path';
 import { parseSync, type ESTree, type Rolldown } from 'vite';
 import { kootaImports } from '../imports.ts';
-import { lead, wayBack, type ReadSource, type Source } from './sources.ts';
-
-export type Definition = {
-  kind: string;
-  /** Every field. Unknown for a schema that is not written out as a literal. */
-  keys?: Set<string>;
-  // Unknown schemas are safe as query terms, but cannot establish callback positions.
-  fields?: Set<string>;
-  tuples?: Map<string, number>;
-  /** Typed fields whose default is not written out. Each is a number or a tuple of numbers. */
-  typed?: Set<string>;
-  /** Other fields whose default is not written out. The trait knows what each holds once made. */
-  open?: Set<string>;
-  /** Fields that hold an object the schema writes out, each with the members that are numbers. */
-  objects?: Map<string, Set<string>>;
-  /** The members that are numbers, when the record is an object the schema writes out. */
-  members?: Set<string>;
-  tag?: boolean;
-  table?: boolean;
-  /** What a relation stores with each pair, as the definition of a trait with that schema. */
-  store?: Definition;
-};
+import { lead, wayBack } from './sources.ts';
+import type { Definition, ReadSource, Source } from './types.ts';
 
 type Imports = ReturnType<typeof kootaImports>;
 

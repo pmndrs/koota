@@ -1,21 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { ESTree, Rolldown } from 'vite';
-
-/**
- * Another file as it is written, with where each statement that names a module leads: true to a
- * package, the path to a file that reads as code, and false to anything else. The plugin keeps
- * one until its file changes, so a file is read once however many modules import it.
- */
-export type Source = {
-  code: string;
-  program: ESTree.Program;
-  leads: Map<ESTree.Node, string | boolean>;
-  /** Whether the user was told that the traits in the file are out of reach. */
-  warned?: boolean;
-};
-
-/** Reads a file for the module being compiled, which rests on the file from then on. */
-export type ReadSource = (file: string) => Promise<Source | undefined>;
+import type { ReadSource, Source } from './types.ts';
 
 /** Where one name of a module leads, as a source keeps it. */
 export async function lead(context: Rolldown.PluginContext, importer: string, source: string) {

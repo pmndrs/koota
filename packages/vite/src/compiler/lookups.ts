@@ -1,6 +1,8 @@
 import type { Variable } from 'eslint-scope';
 import type { Node } from 'estree';
-import { readPosition } from './projection.ts';
+import type { ESTree } from 'vite';
+import type { Compilation } from './types.ts';
+import { method, readPosition } from './uses.ts';
 
 /** Another module can do anything with a name it imports. */
 function isExported(declarator: Node, parents: WeakMap<Node, Node>) {
@@ -14,7 +16,7 @@ function isExported(declarator: Node, parents: WeakMap<Node, Node>) {
  * whose every use does the same. A list that is written, sorted, returned or passed on could be
  * changed or kept by someone else.
  */
-export function onlyReadsList(
+function onlyReadsList(
   list: Node,
   parents: WeakMap<Node, Node>,
   variables: WeakMap<object, Variable>
@@ -59,4 +61,38 @@ export function onlyReadsList(
     callback.params.length <= 2 &&
     callback.params.every((param) => param.type !== 'RestElement')
   );
+}
+
+/**
+ * Looks up the owners of a key through a function made for the identifier, which takes the
+ * world and the key and can hand out one list for many lookups. That holds only where the code
+ * reads the list and does nothing else with it. The receiver can be anything with a lookupAll,
+ * which that function finds out when it runs.
+ */
+export function lookupOwners({ module, emit }: Compilation, call: ESTree.CallExpression) {
+  const { callee, arguments: args } = call;
+  if (call.optional || callee.type !== 'MemberExpression' || callee.object.type !== 'Identifier')
+    return;
+  const [pair] = args;
+  if (
+    method(callee) !== 'lookupAll' ||
+    args.length !== 1 ||
+    pair.type !== 'CallExpression' ||
+    pair.optional ||
+    pair.callee.type !== 'Identifier' ||
+    module.known(pair.callee)?.kind !== 'identifier' ||
+    pair.arguments.length !== 1
+  )
+    return;
+  const [key] = pair.arguments;
+  const identifier = pair.callee.name;
+  if (/^(SpreadElement|SequenceExpression)$/.test(key.type) || module.late.has(identifier)) return;
+  const node = call as unknown as Node;
+  if (module.runsEarly(node) || !onlyReadsList(node, module.parents, module.variables)) return;
+  const reader = emit.lift(
+    module.readyAt.get(identifier) ?? module.start,
+    `${emit.helper('$compiler')}.createOwnersReader(${identifier})`
+  );
+  emit.output.overwrite(call.start, key.start, `${reader}(${callee.object.name}, `);
+  emit.output.overwrite(key.end, call.end, ')');
 }

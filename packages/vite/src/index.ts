@@ -7,8 +7,7 @@ import { getLocator } from 'locate-character';
 import MagicString from 'magic-string';
 import { parseSync, type EnvironmentModuleNode, type ESTree, type Plugin } from 'vite';
 import { kootaImports } from './imports.ts';
-import type { Optimizations } from './compiler/compiler.ts';
-import type { Source } from './compiler/sources.ts';
+import type { Optimizations, Source } from './compiler/types.ts';
 
 type BeforeReloadEvent = CustomEvent<{
   url: string;
@@ -163,7 +162,7 @@ export function koota({
       let scope = '__koota';
       while (code.includes(scope)) scope += '_';
       if (uses || (optimize && imports.hasWorldCallback && /query|\.spawn\b/.test(code))) {
-        const { optimizeSystems, readSource } = await import('./compiler/compiler.ts');
+        const { compileModule, readSource } = await import('./compiler/compiler.ts');
         // The dev server takes a watched file for an import and would send its edits here as if
         // this module imported it, so there the files are kept for watchChange.
         const files = new Set<string>();
@@ -176,7 +175,7 @@ export function koota({
           if (!source) sources.set(file, (source = readSource(this, file)));
           return source;
         };
-        await optimizeSystems(this, id, program, output, scope, imports, on, read);
+        await compileModule(this, id, program, output, scope, imports, on, read);
       }
       if (hmr) {
         // TypeScript and framework transforms may have moved the call before this plugin runs.
