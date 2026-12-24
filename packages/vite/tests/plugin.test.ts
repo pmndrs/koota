@@ -118,6 +118,38 @@ describe('Vite transforms', () => {
     }
   });
 
+  it('compiles a system again when the file its traits are read from changes', async () => {
+    const stats = (imports = '') =>
+      `import { trait } from 'koota'\n${imports}\nexport const P = trait({ x: 0 })`;
+    writeFileSync(join(root, 'stats.ts'), stats());
+    writeFileSync(
+      join(root, 'tally.ts'),
+      `import { system } from 'koota'
+       import { P } from './stats'
+       export const tally = system(world => world.query(P).length)`
+    );
+    const server = await createServer({
+      ...config,
+      server: { middlewareMode: true, hmr: false, ws: false },
+    });
+    try {
+      const once = async () =>
+        /create\w*Query/.test((await server.transformRequest('/tally.ts'))!.code);
+      const edit = async (file: string, code: string, compiled: boolean) => {
+        writeFileSync(join(root, file), code);
+        server.watcher.emit('change', join(root, file));
+        await expect.poll(once).toBe(compiled);
+      };
+      expect(await once()).toBe(true);
+      // A query made when the module loads could run before its trait once the trait's file comes
+      // to import the system. Taking the import out brings it back.
+      await edit('stats.ts', stats("import { tally } from './tally'"), false);
+      await edit('stats.ts', stats(), true);
+    } finally {
+      await server.close();
+    }
+  });
+
   it('keeps a top-level const in an optimized build', async () => {
     for (const optimize of [false, true]) {
       const result = await build({

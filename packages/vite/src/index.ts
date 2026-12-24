@@ -62,6 +62,8 @@ export function koota({
   };
   const optimize = chosen !== false && Object.values(on).some(Boolean);
   const activeModules = new Map<string, 'startup' | 'live'>();
+  // The other files each module's compiled code was read from, in the dev server.
+  const readFrom = new Map<string, Set<string>>();
   return {
     name: 'koota',
     apply: optimize ? undefined : 'serve',
@@ -96,6 +98,14 @@ export function koota({
     },
     watchChange(id, { event }) {
       if (event === 'delete') activeModules.delete(id);
+      // A module is compiled again when a file its code was read from changes. The dev server
+      // would only patch the old code when the module imports that file.
+      if (this.environment.mode !== 'dev') return;
+      const graph = this.environment.moduleGraph;
+      for (const [reader, files] of readFrom) {
+        const mod = files.has(id) && graph.getModuleById(reader);
+        if (mod) graph.invalidateModule(mod);
+      }
     },
     // A self-accepted module runs before Vite calls its accept handler. Stop startup
     // edits here so only clients running this module can decide when to restart.
@@ -123,7 +133,16 @@ export function koota({
       while (code.includes(scope)) scope += '_';
       if (uses || (optimize && imports.hasWorldCallback && /query|\.spawn\b/.test(code))) {
         const { optimizeSystems } = await import('./optimize.ts');
-        await optimizeSystems(this, id, program, output, scope, imports, on);
+        // The dev server takes a watched file for an import and would send its edits here as if
+        // this module imported it, so there the files are kept for watchChange.
+        const files = new Set<string>();
+        const serve = this.environment.mode === 'dev';
+        if (serve) readFrom.set(id, files);
+        const watch = (file: string) => {
+          if (serve) files.add(file);
+          else this.addWatchFile(file);
+        };
+        await optimizeSystems(this, id, program, output, scope, imports, on, watch);
       }
       if (hmr) {
         // TypeScript and framework transforms may have moved the call before this plugin runs.

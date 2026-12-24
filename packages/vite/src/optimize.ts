@@ -59,7 +59,8 @@ export async function optimizeSystems(
   output: MagicString,
   prefix: string,
   imports: ReturnType<typeof kootaImports>,
-  on: Optimizations
+  on: Optimizations,
+  watch: (file: string) => void
 ) {
   // Vite parses JS after the TS transform. The scope analyzer uses the same nodes with ranges.
   const ast = program as unknown as Program;
@@ -71,7 +72,7 @@ export async function optimizeSystems(
       for (const ref of variable.references) variables.set(ref.identifier, variable);
     }
   }
-  const definitions = await importedDefinitions(context, id, program);
+  const definitions = await importedDefinitions(context, id, program, watch);
   const moduleBinding = (node: object) => variables.get(node)?.scope.type === 'module';
   const text = (node: ESTree.Node) => output.original.slice(node.start, node.end);
   const keys = new Map<string, string>();
@@ -908,7 +909,7 @@ export async function optimizeSystems(
   // Neither of these has to know the world, so every function in the module can use them. What
   // they call is made where its traits are ready. A use that can run before that is left as written.
   if (!/\beval\b/.test(output.original)) {
-    cycles = early.size > 0 && !(await importsLeaves(context, id, program));
+    cycles = early.size > 0 && !(await importsLeaves(context, id, program, watch));
     walk(ast, {
       enter(node) {
         if (node.type !== 'CallExpression') return;

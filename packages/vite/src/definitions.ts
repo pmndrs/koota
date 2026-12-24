@@ -242,7 +242,8 @@ async function importsPackages(context: Rolldown.PluginContext, id: string, prog
 export async function importsLeaves(
   context: Rolldown.PluginContext,
   id: string,
-  program: ESTree.Program
+  program: ESTree.Program,
+  watch: (file: string) => void
 ) {
   const leaves = await Promise.all(
     program.body.map(async (node) => {
@@ -253,16 +254,14 @@ export async function importsLeaves(
       if (!resolved) return false;
       if (resolved.external || resolved.id.includes('/node_modules/')) return true;
       if (!/\.[cm]?[jt]sx?$/.test(resolved.id)) return false;
+      watch(resolved.id);
       try {
         const code = await readFile(resolved.id, 'utf8');
         const lang = resolved.id.endsWith('x') ? 'tsx' : 'ts';
-        if (!(await importsPackages(context, resolved.id, context.parse(code, { lang }))))
-          return false;
+        return await importsPackages(context, resolved.id, context.parse(code, { lang }));
       } catch {
         return false;
       }
-      context.addWatchFile(resolved.id);
-      return true;
     })
   );
   return !leaves.includes(false);
@@ -270,12 +269,15 @@ export async function importsLeaves(
 
 /**
  * Follow a direct relative import to its declaration. Restrict this to modules that import only
- * packages, which never import the app, so lifting a reference never reads through a cycle. A re-export or a mutable binding stays dynamic.
+ * packages, which never import the app, so lifting a reference never reads through a cycle. A
+ * re-export or a mutable binding stays dynamic. Each file read is passed to watch, since what is
+ * found there holds until the file changes.
  */
 export async function importedDefinitions(
   context: Rolldown.PluginContext,
   id: string,
-  program: ESTree.Program
+  program: ESTree.Program,
+  watch: (file: string) => void
 ) {
   const result = new Map<string, Definition>();
   await Promise.all(
@@ -295,6 +297,7 @@ export async function importedDefinitions(
       )
         return;
       let source: ESTree.Program;
+      watch(resolved.id);
       try {
         const code = await readFile(resolved.id, 'utf8');
         if (!code.includes('koota')) return;
@@ -304,7 +307,6 @@ export async function importedDefinitions(
         return;
       }
       if (!(await importsPackages(context, resolved.id, source))) return;
-      context.addWatchFile(resolved.id);
       const imports = kootaImports(source);
       const functions = namedFunctions(source);
       for (const item of source.body) {
