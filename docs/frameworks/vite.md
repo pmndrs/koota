@@ -212,22 +212,23 @@ Vite still evaluates other top-level code on an update. Manage timers, DOM event
 
 The plugin optimizes systems in browser development and production builds. The source keeps using Koota's regular APIs. The production output contains no HMR client or development metadata. Pass `koota({ optimize: false })` to keep the code as written. The plugin then only enables HMR and does nothing in a build.
 
-Pass an object to turn single optimizations off. Each is on unless it is set to `false`.
+Pass an object to turn single optimizations off. Each is on unless it is set to `false`. One that works on what another makes is an option of that one, which takes an object in place of `true`.
 
 ```ts
 koota({ optimize: { columns: false } })
+koota({ optimize: { queries: { reads: false } } })
 ```
 
-| Name        | What it does                                                                       |
-| ----------- | ---------------------------------------------------------------------------------- |
-| `queries`   | Makes a query with fixed terms once and gives each walk a compiled walk of its own |
-| `reads`     | Infers `R` for a trait a walk only reads                                           |
-| `callbacks` | Makes a walk's callback once and keeps a running total in a field                  |
-| `entities`  | Reads a record of an entity through the walk's cursor or a reader for the trait    |
-| `spawns`    | Spawns a fixed list of traits without creating configs                             |
-| `targets`   | Looks up a relation query by its target                                            |
-| `elements`  | Compiles `at` and `set` with an index inside the tuple to the element itself       |
-| `columns`   | Runs a walk of whole columns as a loop over them                                   |
+| Name            | What it does                                                                       |
+| --------------- | ---------------------------------------------------------------------------------- |
+| `queries`       | Makes a query with fixed terms once and gives each walk a compiled walk of its own |
+| `queries.reads` | Infers `R` for a trait a walk only reads                                           |
+| `callbacks`     | Makes a walk's callback once and keeps a running total in a field                  |
+| `entities`      | Reads a record of an entity through the walk's cursor or a reader for the trait    |
+| `spawns`        | Spawns a fixed list of traits without creating configs                             |
+| `targets`       | Looks up a relation query by its target                                            |
+| `elements`      | Compiles `at` and `set` with an index inside the tuple to the element itself       |
+| `columns`       | Runs a walk of whole columns as a loop over them                                   |
 
 The plugin defines the constant `__KOOTA_OPTIMIZED__` as `true` or `false` for client code, so code can tell at runtime whether it was optimized. The constant is undefined in a build without the plugin, which includes a build with `optimize: false`, so test it with `typeof` first.
 

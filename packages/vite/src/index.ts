@@ -33,22 +33,31 @@ declare global {
 }
 
 /**
+ * The optimizations to run, by name. Each is on unless it is false. One that works on what
+ * another makes is an option of that one, which takes an object in place of true.
+ */
+export type OptimizeOptions = Partial<Omit<Optimizations, 'queries' | 'reads'>> & {
+  queries?: boolean | { reads?: boolean };
+};
+
+/**
  * Enable Koota HMR in development and optimize systems in client builds unless optimize is false.
  * An object turns single optimizations off by name and leaves the rest on.
  */
 export function koota({
   optimize: chosen = true,
-}: { optimize?: boolean | Partial<Optimizations> } = {}): Plugin {
+}: { optimize?: boolean | OptimizeOptions } = {}): Plugin {
+  const { queries = true, ...rest } = typeof chosen === 'object' ? chosen : {};
   const on: Optimizations = {
-    queries: true,
-    reads: true,
     callbacks: true,
     entities: true,
     spawns: true,
     targets: true,
     elements: true,
     columns: true,
-    ...(typeof chosen === 'object' ? chosen : undefined),
+    ...rest,
+    queries: queries !== false,
+    reads: queries !== false && (queries === true || queries.reads !== false),
   };
   const optimize = chosen !== false && Object.values(on).some(Boolean);
   const activeModules = new Map<string, 'startup' | 'live'>();

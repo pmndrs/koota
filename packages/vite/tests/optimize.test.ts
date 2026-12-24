@@ -759,7 +759,7 @@ it('turns single optimizations off by name', async () => {
     elements: /\.\$0 = /,
     columns: /eachColumns/,
   };
-  const run = async (optimize: boolean | Partial<Record<keyof typeof marks, boolean>>) => {
+  const run = async (optimize: Parameters<typeof compile>[2]) => {
     const { app, code } = await compile(source, undefined, optimize);
     const world = core.createWorld();
     const other = world.spawn(app.P({ x: 5 }), app.V);
@@ -773,8 +773,11 @@ it('turns single optimizations off by name', async () => {
   expect(full.sums).toEqual(plain.sums);
   for (const name of Object.keys(marks) as (keyof typeof marks)[]) {
     expect(full.code, name).toMatch(marks[name]);
-    const without = await run({ [name]: false });
+    const without = await run(name === 'reads' ? { queries: { reads: false } } : { [name]: false });
     expect(without.code, name).not.toMatch(marks[name]);
     expect(without.sums, name).toEqual(plain.sums);
   }
+  // An optimization of what queries makes goes with it.
+  expect((await run({ queries: false })).code).not.toMatch(marks.reads);
+  expect((await run({ queries: { reads: false } })).code).toMatch(marks.queries);
 });

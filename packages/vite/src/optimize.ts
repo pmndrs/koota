@@ -29,11 +29,11 @@ function method(node: ESTree.Expression) {
     return node.property.name;
 }
 
-/** The optimizations of the plugin, each of which can be turned off by its name. */
+/** The optimizations of the plugin, each of which can be turned off. */
 export type Optimizations = {
   /** Make a query written out with fixed terms once, and give each walk a walk of its own. */
   queries: boolean;
-  /** Mark a trait a walk only reads as R. */
+  /** Mark a trait a walk only reads as R, in a query that is made once. */
   reads: boolean;
   /** Make a walk's callback once, and keep a sum it adds to in a field. */
   callbacks: boolean;
