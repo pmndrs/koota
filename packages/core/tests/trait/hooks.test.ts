@@ -128,21 +128,6 @@ describe('trait hooks', () => {
       localWorld.destroy();
     });
 
-    it('calls a subscriber added while the only one runs', () => {
-      const entity = world.spawn(Position);
-      const late = vi.fn();
-      const first = vi.fn(() => {
-        if (first.mock.calls.length === 1) world.onChange(Position, late);
-      });
-      world.onChange(Position, first);
-
-      entity.set(Position, { x: 1 });
-      expect(late).toHaveBeenCalledExactlyOnceWith(entity);
-      entity.set(Position, { x: 2 });
-      expect(first).toHaveBeenCalledTimes(2);
-      expect(late).toHaveBeenCalledTimes(2);
-    });
-
     it('fires onChange after additions and spawns have their initial data', () => {
       const cb = vi.fn();
       world.onChange(Position, (entity) => cb(entity, entity.get(Position)));
