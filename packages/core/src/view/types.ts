@@ -188,6 +188,8 @@ export type ViewBinding = {
   scope: ViewScope | null;
   /** Selections inherit the system that first requested the view. */
   system: SystemScope | null;
+  /** The parameters belong to one place in the code, which shares this binding with no other. */
+  own: boolean;
   /** The buffers of the walks of this binding that are in progress, outermost first, and their count. */
   walkBuffers: IterationBuffers[];
   walkDepth: number;
