@@ -21,7 +21,9 @@ import {
 import { getTraitInstance, registerTrait } from '../trait/registry';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import type { IdentifierIndex, IdentifierKey, IdentifierPair } from './types';
+import { IntegerMap, isInteger } from './integer-map';
+import { getKeySpace } from './lookup';
+import type { IdentifierIndex, IdentifierKey, IdentifierPair, KeySpace, OwnerMap } from './types';
 
 /**
  * Validate ownership, write the mapping in both directions, then reconcile and notify. Part of a
@@ -48,11 +50,11 @@ export function addIdentifierPair(
   const scopeRelation = pair.identifier[$internal].scope;
   const scope =
     scopeRelation === undefined ? undefined : getExclusiveTarget(ctx, scopeRelation, entity);
-  const ownerMap = getIdentifierOwners(index, scope);
+  const ownerMap = getIdentifierOwners(index, pair.target, scope);
   if (!canClaimIdentifier(ctx, entity, pair, ownerMap.get(pair.target))) return;
   if (previous === undefined) return takeIdentifier(ctx, entity, data, pair, scope, batch);
 
-  releaseReplacedIdentifier(index, entity, previous, scope, ownerMap);
+  releaseReplacedIdentifier(index, entity, previous, pair.target, scope, ownerMap);
   recordIdentifierOwner(index, entity, pair, scope);
   reconcileWrite(ctx, entity, batch, reconcileIdentifierAssignment, data, pair, previous, false);
   notifyReplacedTarget(entity, batch, data, previous);
@@ -90,7 +92,7 @@ function recordIdentifierOwner(
 ) {
   const eid = getEntityId(entity);
   const key = pair.target;
-  const ownerMap = getIdentifierOwners(index, scope);
+  const ownerMap = getIdentifierOwners(index, key, scope);
   if (index.scopeTargets !== undefined) (index.scopeTargets[eid >>> 10] ??= [])[eid & 1023] = scope;
   // An exclusive key that passed the check is free or reserved, for this entity or by a command
   // that never claimed it.
@@ -100,9 +102,14 @@ function recordIdentifierOwner(
   (index.targets[eid >>> 10] ??= [])[eid & 1023] = key;
 }
 
-/** The owners of the keys in a scope, without making room for a scope that has none. */
-export function findIdentifierOwners(index: IdentifierIndex, scope: Entity | undefined) {
-  return scope === undefined ? index.owners : index.scopes!.get(scope);
+/** The owners a key is among in a scope, without making room for a scope that has none. */
+export function findKeyOwners(
+  index: IdentifierIndex,
+  key: IdentifierKey,
+  scope: Entity | undefined
+): OwnerMap | undefined {
+  const space = getKeySpace(index, key);
+  return scope === undefined ? space.owners : space.scopes!.get(scope);
 }
 
 /**
@@ -132,14 +139,16 @@ function releaseReplacedIdentifier(
   index: IdentifierIndex,
   entity: Entity,
   previous: IdentifierKey,
+  key: IdentifierKey,
   scope: Entity | undefined,
-  ownerMap: Map<IdentifierKey, Entity | Entity[]>
+  ownerMap: OwnerMap
 ) {
   releaseIdentifierOwner(index, entity, previous);
   if (scope !== undefined) {
-    index.scopes!.set(scope, ownerMap);
+    const space = getKeySpace(index, key);
+    space.scopes!.set(scope, ownerMap);
     const scopeId = getEntityId(scope);
-    (index.scopeOwners![scopeId >>> 10] ??= [])[scopeId & 1023] = ownerMap;
+    (space.scopeOwners![scopeId >>> 10] ??= [])[scopeId & 1023] = ownerMap;
   }
 }
 
@@ -158,7 +167,7 @@ export function addSharedIdentifierOwner(
     (positions[previousId >>> 10] ??= [])[previousId & 1023] = 0;
     page[eid & 1023] = 1;
     const scope = index.scopeTargets?.[eid >>> 10]?.[eid & 1023];
-    getIdentifierOwners(index, scope).set(target, [owners, entity]);
+    getIdentifierOwners(index, target, scope).set(target, [owners, entity]);
   } else {
     page[eid & 1023] = owners.length;
     owners.push(entity);
@@ -184,7 +193,8 @@ export /* @inline */ function releaseIdentifierOwner(
 ) {
   const eid = getEntityId(entity);
   const scope = index.scopeTargets?.[eid >>> 10]?.[eid & 1023];
-  const ownerMap = scope === undefined ? index.owners : index.scopes!.get(scope)!;
+  const space = getKeySpace(index, target);
+  const ownerMap = scope === undefined ? space.owners : space.scopes!.get(scope)!;
   const owners = ownerMap.get(target);
   if (typeof owners === 'object') {
     const eid = getEntityId(entity);
@@ -197,36 +207,39 @@ export /* @inline */ function releaseIdentifierOwner(
     }
     if (owners.length !== 0) return;
   }
-  dropIdentifierKey(index, scope, ownerMap, target);
+  dropIdentifierKey(space, scope, ownerMap, target);
 }
 
 /** Forget a key that has no owner left, and its scope's bucket once that holds no key. */
 export function dropIdentifierKey(
-  index: IdentifierIndex,
+  space: KeySpace,
   scope: Entity | undefined,
-  ownerMap: Map<IdentifierKey, Entity | Entity[]>,
+  ownerMap: OwnerMap,
   target: IdentifierKey
 ) {
   ownerMap.delete(target);
   if (scope !== undefined && ownerMap.size === 0) {
-    index.scopes!.delete(scope);
+    space.scopes!.delete(scope);
     const scopeId = getEntityId(scope);
-    const page = index.scopeOwners![scopeId >>> 10];
+    const page = space.scopeOwners![scopeId >>> 10];
     if (page[scopeId & 1023] === ownerMap) page[scopeId & 1023] = undefined;
   }
 }
 
-/** Root ownership uses the same map as an unscoped identifier. */
+/** Root ownership uses the same maps as an unscoped identifier. */
 export function getIdentifierOwners(
   index: IdentifierIndex,
+  key: IdentifierKey,
   scope: Entity | undefined
-): Map<IdentifierKey, Entity | Entity[]> {
-  if (scope === undefined) return index.owners;
-  let owners = index.scopes!.get(scope);
+): OwnerMap {
+  const space = getKeySpace(index, key);
+  if (scope === undefined) return space.owners;
+  let owners = space.scopes!.get(scope);
   if (owners === undefined) {
-    index.scopes!.set(scope, (owners = new Map()));
+    owners = isInteger(key) ? new IntegerMap() : new Map();
+    space.scopes!.set(scope, owners);
     const eid = getEntityId(scope);
-    (index.scopeOwners![eid >>> 10] ??= [])[eid & 1023] = owners;
+    (space.scopeOwners![eid >>> 10] ??= [])[eid & 1023] = owners;
   }
   return owners;
 }

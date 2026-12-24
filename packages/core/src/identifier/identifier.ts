@@ -2,6 +2,7 @@ import { $internal } from '../internal';
 import { createTraitDefinition, pairTraitAccessors } from '../trait/trait';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
+import { IntegerMap } from './integer-map';
 import type { Identifier, IdentifierKey, IdentifierOptions, IdentifierPair } from './types';
 
 export function identifier<K extends IdentifierKey = string>(
@@ -61,11 +62,16 @@ export /* @inline @pure */ function isIdentifierPair(value: unknown): value is I
 function registerIdentifier(_ctx: WorldContext, instance: TraitInstance) {
   const scoped = instance.trait[$internal].identifier![$internal].scope !== undefined;
   instance.identifier = {
-    targets: [],
     owners: new Map(),
     scopes: scoped ? new Map() : undefined,
-    scopeTargets: scoped ? [] : undefined,
     scopeOwners: scoped ? [] : undefined,
+    integers: {
+      owners: new IntegerMap(),
+      scopes: scoped ? new Map() : undefined,
+      scopeOwners: scoped ? [] : undefined,
+    },
+    targets: [],
+    scopeTargets: scoped ? [] : undefined,
     positions: undefined,
     queries: new Map(),
   };

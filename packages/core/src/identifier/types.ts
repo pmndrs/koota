@@ -6,6 +6,7 @@ import type { Relation } from '../relation/types';
 import type { SharedMaskSlot } from '../trait/mask-table';
 import type { TagTrait } from '../trait/types';
 import { $identifier, $identifierPair } from './identifier';
+import type { IntegerMap } from './integer-map';
 
 export type IdentifierKey = string | number;
 
@@ -37,15 +38,26 @@ export type IdentifierPair<K extends IdentifierKey = any> = {
   readonly target: K;
 };
 
-export type IdentifierIndex = {
+/** Keys to their owners. A shared key has a dense array, any other its one owner directly. */
+export type OwnerMap = Pick<Map<any, Entity | Entity[]>, 'size' | 'get' | 'has'> & {
+  set(key: IdentifierKey, owners: Entity | Entity[]): unknown;
+  delete(key: IdentifierKey): unknown;
+};
+
+/** The owners of one kind of key, in the root scope and in every other. */
+export type KeySpace<M extends OwnerMap = OwnerMap> = {
+  owners: M;
+  /** Non-root scopes are allocated only for scoped identifiers. */
+  scopes: Map<Entity, M> | undefined;
+  /** Direct parent-id lookup of the same buckets held in scopes. */
+  scopeOwners: (M | undefined)[][] | undefined;
+};
+
+/** Holds the owners of any key but an integer, which has a space of its own. */
+export type IdentifierIndex = KeySpace<Map<IdentifierKey, Entity | Entity[]>> & {
+  integers: KeySpace<IntegerMap<Entity | Entity[]>>;
   /** Entity id to key, paged like trait storage. Undefined means no assignment. */
   targets: (IdentifierKey | undefined)[][];
-  /** Store one owner directly and promote to a dense array when a key is shared. */
-  owners: Map<IdentifierKey, Entity | Entity[]>;
-  /** Non-root scopes are allocated only for scoped identifiers. */
-  scopes: Map<Entity, Map<IdentifierKey, Entity | Entity[]>> | undefined;
-  /** Direct parent-id lookup of the same buckets held in scopes. */
-  scopeOwners: (Map<IdentifierKey, Entity | Entity[]> | undefined)[][] | undefined;
   /** Remember each assignment's scope independently of relation destruction order. */
   scopeTargets: (Entity | undefined)[][] | undefined;
   /** Entity id to its shared-owner offset. Allocated only when a key is shared. */

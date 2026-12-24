@@ -1,7 +1,7 @@
 import { resolveTraitPlacement } from '../archetype/trait-placement';
 import type { PlacementCheck, TraitPlacement } from '../archetype/types';
 import { assertsEnabled } from '../build-flags';
-import { canClaimIdentifier, findIdentifierOwners } from '../identifier/ownership';
+import { canClaimIdentifier, findKeyOwners } from '../identifier/ownership';
 import type { IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { selectMachineState } from '../machine/transitions';
@@ -210,7 +210,8 @@ function createKeyCheck(ctx: WorldContext, parts: SpawnPart[]): PlacementCheck |
     for (let i = 0; i < keys.length; i++) {
       const { instance, slot, scopeSlot } = keys[i];
       const pair = configs[slot] as IdentifierPair;
-      const owners = findIdentifierOwners(instance.identifier!, getScope(configs, scopeSlot));
+      const scope = getScope(configs, scopeSlot);
+      const owners = findKeyOwners(instance.identifier!, pair.target, scope);
       if (canClaimIdentifier(ctx, entity, pair, owners?.get(pair.target))) continue;
       (configs as unknown[])[slot] = undefined;
     }

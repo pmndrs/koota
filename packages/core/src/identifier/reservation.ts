@@ -10,7 +10,8 @@ import { ensureTraitInstance } from '../trait/registry';
 import type { ConfigurableTrait } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { isIdentifierPair } from './identifier';
-import { dropIdentifierKey, getIdentifierOwners } from './ownership';
+import { getKeySpace } from './lookup';
+import { dropIdentifierKey, findKeyOwners, getIdentifierOwners } from './ownership';
 import type { IdentifierIndex, IdentifierKey, IdentifierPair } from './types';
 
 /**
@@ -57,9 +58,8 @@ function reserveKey(ctx: WorldContext, entity: Entity, pair: IdentifierPair) {
   if (scope !== undefined && !isEntityAllocated(ctx.entityIndex, scope)) return;
   const index = ensureTraitInstance(ctx, trait).identifier!;
   const key = pair.target;
-  const held = scope === undefined ? index.owners : index.scopes!.get(scope);
-  if (held !== undefined && held.has(key)) return;
-  getIdentifierOwners(index, scope).set(key, entity);
+  if (findKeyOwners(index, key, scope)?.has(key)) return;
+  getIdentifierOwners(index, key, scope).set(key, entity);
   const reserved = ctx.reservedKeys;
   const count = ctx.reservedKeyCount;
   reserved[count] = index;
@@ -105,8 +105,10 @@ function clearReservations(ctx: WorldContext) {
       index.targets[eid >>> 10]?.[eid & 1023] === key &&
       index.scopeTargets?.[eid >>> 10]?.[eid & 1023] === scope;
     if (!claimed) {
-      const owners = scope === undefined ? index.owners : index.scopes!.get(scope);
-      if (owners?.get(key) === entity) dropIdentifierKey(index, scope, owners, key);
+      const owners = findKeyOwners(index, key, scope);
+      if (owners?.get(key) === entity) {
+        dropIdentifierKey(getKeySpace(index, key), scope, owners, key);
+      }
     }
     reserved[i] = reserved[i + 1] = reserved[i + 2] = reserved[i + 3] = undefined;
   }

@@ -6,10 +6,11 @@ import { $internal } from '../internal';
 import type { Relation } from '../relation/types';
 import { hasTraitMembership } from '../trait/membership';
 import type { WorldContext } from '../world/types';
-import { lookupIdentifier, lookupScopedIdentifier } from './lookup';
+import { getKeySpace, lookupIdentifier, lookupScopedIdentifier } from './lookup';
 import {
   addSharedIdentifierOwner,
   emitIdentifierRemoval,
+  findKeyOwners,
   getIdentifierOwners,
   releaseIdentifierOwner,
   releaseIdentifierTrait,
@@ -29,7 +30,7 @@ export function validateScopeMove(
     const index = ctx.traitInstances[identifier.id]?.identifier;
     const key = index?.targets[eid >>> 10]?.[eid & 1023];
     if (key === undefined) continue;
-    const owner = (target === undefined ? index!.owners : index!.scopes?.get(target))?.get(key);
+    const owner = findKeyOwners(index!, key, target)?.get(key);
     // A key reserved by a command that failed or was dropped with its entity blocks nothing.
     if (
       owner !== undefined &&
@@ -62,7 +63,7 @@ export function moveScopedIdentifiers(
     if (key === undefined) continue;
     releaseIdentifierOwner(index!, entity, key);
     index!.scopeTargets![eid >>> 10][eid & 1023] = target;
-    const owners = getIdentifierOwners(index!, target);
+    const owners = getIdentifierOwners(index!, key, target);
     const previous = owners.get(key);
     // An exclusive key that passed validation is free or reserved, see canClaimIdentifier.
     if (previous === undefined || identifier[$internal].exclusive) owners.set(key, entity);
@@ -116,7 +117,7 @@ export function releaseConflictingRootKeys(ctx: WorldContext, relation: Relation
     const index = instance.identifier;
     const key = index.targets[eid >>> 10]?.[eid & 1023];
     if (key === undefined) continue;
-    const owner = index.owners.get(key);
+    const owner = getKeySpace(index, key).owners.get(key);
     if (owner !== undefined && owner !== entity && hasTraitMembership(ctx, entity, instance.trait)) {
       emitIdentifierRemoval(instance, entity);
       releaseIdentifierTrait(ctx, entity, instance, undefined);
