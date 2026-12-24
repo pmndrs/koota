@@ -19,9 +19,10 @@ catalog:
   '@types/three': ^0.187.0
   '@vitejs/plugin-react': ^6.3.1
   '@vitejs/plugin-react-swc': ^4.3.3
+  '@webgpu/types': ^0.1.74
   directed: ^0.1.6
   jsdom: ^31.1.0
-  math: 0.0.0-canary-20261203-14f51529
+  math: 0.0.0-canary-20261216-4fdbb02a
   mitata: ^1.0.34
   react: ^19.3.1
   react-dom: ^19.3.1
@@ -56,3 +57,4 @@ minimumReleaseAgeExclude:
   - '@sveltejs/ts-content-mapper@0.2.0'
   - svelte-check@4.8.0
   - svelte2tsx@0.7.65
+  - math@0.0.0-canary-20261216-4fdbb02a
