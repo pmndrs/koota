@@ -242,7 +242,7 @@ export const move = system((world) => {
 ```
 
 > [!NOTE]
-> The plugin looks inside a function passed directly to a top-level `system()` or `createActions()` declaration. In TypeScript it also looks inside a top-level function whose first parameter is typed `World`. It knows the traits defined earlier in the file and those imported by name from a relative file that imports only packages or files that themselves import only packages.
+> The plugin looks inside a function passed directly to a top-level `system()` or `createActions()` declaration. In TypeScript it also looks inside a top-level function whose first parameter is typed `World`. It knows the traits defined earlier in the file and those imported by name from a relative file that imports only packages or files that themselves import only packages. The plugin warns about a file of traits that imports more than that. An `import type` does not count.
 
 ### Queries and callbacks
 

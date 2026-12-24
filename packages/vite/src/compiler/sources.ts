@@ -10,6 +10,8 @@ export type Source = {
   code: string;
   program: ESTree.Program;
   leads: Map<ESTree.Node, string | boolean>;
+  /** Whether the user was told that the traits in the file are out of reach. */
+  warned?: boolean;
 };
 
 /** Reads a file for the module being compiled, which rests on the file from then on. */
@@ -31,6 +33,8 @@ export async function leadsOf(context: Rolldown.PluginContext, id: string, progr
     program.body.map(async (node) => {
       if (!('source' in node) || !node.source) return;
       if (node.type === 'ImportDeclaration' && node.importKind === 'type') return;
+      // The statements keep the order of the file, whichever is resolved first.
+      leads.set(node, false);
       leads.set(node, await lead(context, id, node.source.value));
     })
   );
@@ -48,27 +52,29 @@ export async function readSource(context: Rolldown.PluginContext, file: string) 
   }
 }
 
-/** Whether a file imports only packages and passes nothing on from another file. */
-function importsPackages({ program, leads }: Source) {
-  return program.body.every(
+/** The first statement that names a file, or that passes something on from anywhere. */
+function strays({ program, leads }: Source) {
+  return program.body.find(
     (item) =>
-      item.type !== 'ExportAllDeclaration' &&
-      !(item.type === 'ExportNamedDeclaration' && item.source) &&
-      (leads.get(item) ?? true) === true
+      item.type === 'ExportAllDeclaration' ||
+      (item.type === 'ExportNamedDeclaration' && item.source) ||
+      (leads.get(item) ?? true) !== true
   );
 }
 
 /**
- * Whether nothing a module imports can import it back, since each import is a package or a file
- * that imports only packages. Such a module has run before any module that imports it.
+ * The statements that lead from a module to one that could import it back. There are none when
+ * each import is a package or a file that imports only packages. Such a module has run before
+ * any module that imports it.
  */
-export async function importsLeaves(leads: Source['leads'], read: ReadSource) {
-  const leaves = await Promise.all(
-    [...leads.values()].map(async (lead) => {
-      if (typeof lead !== 'string') return lead;
-      const source = await read(lead);
-      return !!source && importsPackages(source);
+export async function wayBack(leads: Source['leads'], read: ReadSource) {
+  const ways = await Promise.all(
+    [...leads].map(async ([node, lead]) => {
+      if (lead === true) return;
+      const source = lead ? await read(lead) : undefined;
+      const next = source && strays(source);
+      if (!source || next) return next ? [node, next] : [node];
     })
   );
-  return !leaves.includes(false);
+  return ways.find((way) => way);
 }

@@ -156,6 +156,51 @@ describe('Vite transforms', () => {
     }
   });
 
+  it('warns once about a file of traits that imports too much to be followed', async () => {
+    const files = {
+      'steps.ts': 'export const step = 5',
+      'speeds.ts': "import { step } from './steps'\nexport const speed = step",
+      'fast.ts': `import { trait } from 'koota'
+        import { speed } from './speeds'
+        export const Fast = trait({ x: speed })`,
+      // The file it takes a type from is not loaded for it.
+      'slow.ts': `import { trait } from 'koota'
+        import type { speed } from './speeds'
+        export const Slow = trait({ x: 0 as typeof speed })`,
+      'race.ts': `import { system } from 'koota'
+        import { Fast } from './fast'
+        import { Slow } from './slow'
+        export const race = system(world => world.query(Fast, Slow).length)`,
+      'count.ts': `import { system } from 'koota'
+        import { Fast } from './fast'
+        export const count = system(world => world.query(Fast).length)`,
+      'track.ts': "import './race'\nimport './count'",
+      // Nothing here could be optimized for the trait.
+      'name.ts': "import { Fast } from './fast'\nconsole.log(Fast.id, new Map().get('fast'))",
+    };
+    for (const [file, code] of Object.entries(files)) writeFileSync(join(root, file), code);
+    const warnings = async (entry: string, plugin = koota()) => {
+      const messages: string[] = [];
+      await build({
+        ...config,
+        plugins: [plugin],
+        build: {
+          write: false,
+          rolldownOptions: {
+            input: join(root, entry),
+            onwarn: ({ message }) => messages.push(message),
+          },
+        },
+      });
+      return messages;
+    };
+    expect(await warnings('track.ts')).toEqual([
+      expect.stringContaining("fast.ts imports './speeds', which imports './steps'"),
+    ]);
+    expect(await warnings('name.ts')).toEqual([]);
+    expect(await warnings('track.ts', koota({ optimize: false }))).toEqual([]);
+  });
+
   it('sends a system to the page again when a change to its traits reaches its code', async () => {
     const body = (schema: string) =>
       `import { trait } from 'koota'\nexport const P = trait(${schema})`;

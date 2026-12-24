@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
+import { relative } from 'node:path';
 import { parseSync, type ESTree, type Rolldown } from 'vite';
 import { kootaImports } from '../imports.ts';
-import { importsLeaves, lead, type ReadSource } from './sources.ts';
+import { lead, wayBack, type ReadSource, type Source } from './sources.ts';
 
 export type Definition = {
   kind: string;
@@ -221,10 +222,31 @@ function stored(
   return { kind, keys, fields, tuples, typed, open, objects, tag };
 }
 
+/** A file with definitions, and the statements that lead from it to one that could import it back. */
+type Unfollowed = { file: string; source: Source; way: ESTree.Node[] };
+
+/**
+ * Says why code that uses the traits in a file is not optimized for them. Many modules can import
+ * the file, so it is said once until the file changes.
+ */
+export function warnUnfollowed(context: Rolldown.PluginContext, { file, source, way }: Unfollowed) {
+  if (source.warned) return;
+  source.warned = true;
+  const steps = way.map((node) => {
+    const verb = node.type === 'ImportDeclaration' ? 'imports' : 're-exports from';
+    return `${verb} '${(node as ESTree.ImportDeclaration).source.value}'`;
+  });
+  context.warn(
+    `${relative(context.environment.config.root, file)} ${steps.join(', which ')}, so the plugin cannot optimize code for its traits. ` +
+      'Import only packages there, or files that import only packages. Import types with import type.'
+  );
+}
+
 /**
  * Follow a direct relative import to its declaration. Restrict this to modules that nothing they
  * import can import back, so lifting a reference never reads through a cycle. A re-export or a
- * mutable binding stays dynamic.
+ * mutable binding stays dynamic. A name declared in any other module is given with that file and
+ * the statements that lead on from it.
  */
 export async function importedDefinitions(
   context: Rolldown.PluginContext,
@@ -232,7 +254,8 @@ export async function importedDefinitions(
   program: ESTree.Program,
   read: ReadSource
 ) {
-  const result = new Map<string, Definition>();
+  const definitions = new Map<string, Definition>();
+  const unfollowed = new Map<string, Unfollowed>();
   await Promise.all(
     program.body.map(async (node) => {
       if (
@@ -244,7 +267,8 @@ export async function importedDefinitions(
       const file = await lead(context, id, node.source.value);
       if (typeof file !== 'string') return;
       const found = await read(file);
-      if (!found?.code.includes('koota') || !(await importsLeaves(found.leads, read))) return;
+      if (!found?.code.includes('koota')) return;
+      const way = await wayBack(found.leads, read);
       const source = found.program;
       const imports = kootaImports(source);
       const functions = namedFunctions(source);
@@ -264,14 +288,16 @@ export async function importedDefinitions(
               spec.type === 'ImportSpecifier' &&
               spec.imported.type === 'Identifier' &&
               spec.imported.name === declared.name
-            )
-              result.set(spec.local.name, value);
+            ) {
+              if (way) unfollowed.set(spec.local.name, { file, source: found, way });
+              else definitions.set(spec.local.name, value);
+            }
           }
         }
       }
     })
   );
-  return result;
+  return { definitions, unfollowed };
 }
 
 /**
