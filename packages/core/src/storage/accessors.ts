@@ -18,7 +18,7 @@ import type {
  * Source that rejects a tuple value of another length, with assertions on. A shorter one would
  * leave elements unset and a longer one would be cut short.
  */
-function tupleLengthCheck(value: string, stride: number, key: string) {
+export function tupleLengthCheck(value: string, stride: number, key: string) {
   if (!assertsEnabled) return '';
   const message = JSON.stringify(
     `Koota: [TUPLE_LENGTH] ${key} takes a tuple of ${stride}. Received one of `

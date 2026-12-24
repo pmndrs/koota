@@ -114,6 +114,8 @@ export type Relation<T extends Trait = Trait, Exclusive extends boolean = boolea
     sharedTargetPageCount: number;
     autoDestroy: 'source' | 'target' | false;
     scopedIdentifiers: Identifier[] | undefined;
+    /** Undefined without a store. Compiled when a world first registers the relation. */
+    records: PairRecordAccessors | undefined;
   };
 } & RelationCall<T, Exclusive>;
 
@@ -132,6 +134,25 @@ export type RelationDefinition<S extends RelationSchema> = {
   autoRemoveTarget?: boolean;
   store?: S & CheckTuples<S>;
 };
+
+/**
+ * How a relation reads and writes the records of its pairs. The store is the one of a world's
+ * instance and the index is where the target sits among those of the source. An exclusive relation
+ * has one record per source and no use for the index.
+ */
+export interface PairRecordAccessors {
+  /** Write the record of a new pair. A default that throws leaves the store as it was. */
+  init(store: any, eid: number, index: number, value: Record<string, unknown> | undefined): void;
+  /** Write the fields a value has. A store factory's record is replaced. */
+  set(store: any, eid: number, index: number, value: Record<string, unknown>): void;
+  get(store: any, eid: number, index: number): unknown;
+  /** Read like get, but fill a record of the caller. */
+  getInto(store: any, eid: number, index: number, out: Record<string, unknown>): unknown;
+  /** Drop one record. The last one moves into the gap. */
+  remove(store: any, eid: number, index: number, last: number): void;
+  /** Drop every record of a source, which may have none. */
+  clear(store: any, eid: number): void;
+}
 
 /** The sources of one target, tagged with the handle of that target. */
 export type RelationSources = Entity[] & { target?: Entity };

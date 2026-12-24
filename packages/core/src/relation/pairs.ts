@@ -32,8 +32,6 @@ import {
   clearPairRecords,
   getPairRecord,
   initPairRecord,
-  prepareScopedPair,
-  removePairRecordAt,
   setPairRecord,
   setPairRecordAt,
 } from './records';
@@ -92,8 +90,8 @@ export /* @inline */ function addRelationPair(
   if (relationCtx.exclusive && held !== undefined) /* @cold */ {
     replaceExclusiveTarget(ctx, entity, relation, instance, held as Entity, target, params, batch);
   } else {
-    if (relationTrait[$internal].type !== 'tag') {
-      initPairRecord(ctx, entity, relation, instance, held?.length ?? 0, params);
+    if (relationCtx.records !== undefined) {
+      initPairRecord(entity, instance, held?.length ?? 0, params);
     }
     commitRelationPair(ctx, instance, entity, target, relationCtx.exclusive, undefined, batch);
   }
@@ -118,7 +116,7 @@ export function replaceExclusiveTarget(
   }
   instance.version++;
   try {
-    initPairRecord(ctx, entity, relation, instance, 0, params);
+    initPairRecord(entity, instance, 0, params);
   } catch (error) {
     // The record factory can throw after the old edge is gone.
     dropEntityMembership(getEntityId(entity), instance);
@@ -142,7 +140,9 @@ export function setScopedRelationPair(
   const instance = ensureTraitInstance(ctx, trait);
   const previous = getExclusiveTarget(ctx, relation, entity);
   if (previous === target) return true;
-  if (!prepareScopedPair(ctx, relation, entity, target, instance, params)) return false;
+  // A default can run user code, but its changes wait for this command, so the checked keys hold.
+  if (!validateScopeMove(ctx, relation, entity, target)) return false;
+  if (target !== undefined) initPairRecord(entity, instance, 0, params);
   const present = hasTraitMembership(ctx, entity, trait);
   commitScopedRelationTarget(ctx, instance, entity, previous, target);
   moveScopedIdentifiers(ctx, relation, entity, target);
@@ -564,7 +564,7 @@ function commitScopedRelationTarget(
   const page = data.relationTargets?.[pageId] ?? createTargetPage(ctx, data, pageId);
   if (previous !== undefined) {
     removeFromRelationSources(data, entity, previous, 0);
-    if (target === undefined) clearPairRecords(data, eid, true);
+    if (target === undefined) clearPairRecords(data, eid);
   }
   page[eid & 1023] = target;
   if (target !== undefined) addToRelationSources(ctx, data, entity, target);
@@ -603,7 +603,7 @@ function removeRelationTarget(
 function clearExclusiveTarget(data: TraitInstance, entity: Entity, eid: number, target: Entity) {
   removeFromRelationSources(data, entity, target, 0);
   data.relationTargets![eid >>> 10][eid & 1023] = undefined;
-  clearPairRecords(data, eid, true);
+  clearPairRecords(data, eid);
 }
 
 /**
@@ -627,8 +627,7 @@ function removeTargetAt(
     if (idx !== lastIdx) slots[idx] = slots[lastIdx];
     slots.pop();
   }
-  const type = data.trait[$internal].type;
-  if (type !== 'tag') removePairRecordAt(data.store, type, eid, idx, lastIdx);
+  data.context.relation![$internal].records?.remove(data.store, eid, idx, lastIdx);
 }
 
 /**
@@ -653,7 +652,7 @@ export function removeDyingPairs(ctx: WorldContext, entity: Entity, instance: Tr
   reconcileDyingTraitQueries(ctx, entity, instance, targets);
   const eid = getEntityId(entity);
   const exclusive = relationCtx.exclusive;
-  if (clearDyingTargets(instance, eid, exclusive)) clearPairRecords(instance, eid, exclusive);
+  if (clearDyingTargets(instance, eid, exclusive)) clearPairRecords(instance, eid);
 }
 
 /**
@@ -673,7 +672,7 @@ export function releaseDyingPairs(entity: Entity, instance: TraitInstance) {
   const eid = getEntityId(entity);
   const exclusive = instance.context.relation![$internal].exclusive;
   detachRelationTargets(instance, entity, getStoredRelationTargets(instance, entity));
-  if (clearDyingTargets(instance, eid, exclusive)) clearPairRecords(instance, eid, exclusive);
+  if (clearDyingTargets(instance, eid, exclusive)) clearPairRecords(instance, eid);
 }
 
 function notifyViewChanged(_ctx: WorldContext, _child: Entity, view: RelationView) {
