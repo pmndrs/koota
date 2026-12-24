@@ -1,6 +1,11 @@
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import type { Entity } from 'koota';
-import { IsDevtoolsHovered, IsDevtoolsHovering, IsDevtoolsSelected } from 'koota/devtools/react';
+import {
+  IsDevtoolsHovered,
+  IsDevtoolsHovering,
+  IsDevtoolsInspecting,
+  IsDevtoolsSelected,
+} from 'koota/devtools/react';
 import { useTag, useWorld } from 'koota/react';
 import { useRef } from 'react';
 import { DoubleSide, type Group } from 'three';
@@ -13,10 +18,12 @@ export function useHighlightOpacity(entity: Entity) {
   return isHovering && !isHovered && !isSelected ? 0.15 : 1;
 }
 
-/** Points the devtools at the entity under the mouse, and opens it there when it is clicked. */
-export function pointAt(entity: Entity) {
+/** While the devtools inspect, points them at the entity under the mouse and opens it on a click. */
+export function useInspect(entity: Entity) {
+  const isInspecting = useTag(useWorld(), IsDevtoolsInspecting);
+  if (!isInspecting) return null;
   return {
-    onPointerOver: (event: ThreeEvent<PointerEvent>) => {
+    onPointerMove: (event: ThreeEvent<PointerEvent>) => {
       // Only the nearest of the entities under the mouse is meant.
       event.stopPropagation();
       if (entity.isAlive()) entity.add(IsDevtoolsHovered);
@@ -30,6 +37,18 @@ export function pointAt(entity: Entity) {
       if (entity.isAlive()) entity.add(IsDevtoolsSelected);
     },
   };
+}
+
+/**
+ * Looks again at what is under the mouse every frame while the devtools inspect, since entities
+ * also move while the mouse rests.
+ */
+export function InspectPointer() {
+  const isInspecting = useTag(useWorld(), IsDevtoolsInspecting);
+  useFrame(({ events, gl }) => {
+    if (isInspecting && gl.domElement.matches(':hover')) events.update?.();
+  });
+  return null;
 }
 
 /** Marks an entity that is hovered or selected in the devtools. */

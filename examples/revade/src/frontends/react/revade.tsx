@@ -12,7 +12,7 @@ import { Controls } from '../../input/traits';
 import { Transform } from '../../motion/traits';
 import { IsPlayer } from '../../player/traits';
 import { ExplosionParticles } from './explosion-particles';
-import { Highlight, pointAt, useHighlightOpacity } from './highlight';
+import { Highlight, InspectPointer, useHighlightOpacity, useInspect } from './highlight';
 import { attachKeyboard } from '../keyboard';
 import { renderFrame } from '../schedule';
 import { SceneObject } from '../traits';
@@ -30,6 +30,7 @@ export function Revade() {
       <ambientLight intensity={0.2} />
       <directionalLight position={[10, 10, 10]} intensity={0.4} />
       <Frameloop />
+      <InspectPointer />
       <PlayerShip />
       <Enemies />
       <Bullets />
@@ -109,7 +110,7 @@ function EntityGroup({ entity, children }: { entity: Entity; children: ReactNode
     [entity]
   );
   return (
-    <group ref={attach} {...pointAt(entity)}>
+    <group ref={attach} {...useInspect(entity)}>
       {children}
     </group>
   );
