@@ -13,7 +13,7 @@ import type { Hook, Slot, Subscriber } from './types';
 export const listeners = { revision: 0 };
 
 export function createHook(): Hook {
-  return { all: new Set(), byEntity: [], count: 0, entityCount: 0 };
+  return { all: new Set(), only: null, byEntity: [], count: 0, entityCount: 0 };
 }
 
 /** @inline @pure */
@@ -25,15 +25,21 @@ export function hasSubscribers(hook: Hook): boolean {
 export function subscribeAll(hook: Hook, callback: Subscriber<any>): () => void {
   if (!hook.all.has(callback)) {
     hook.all.add(callback);
+    hook.only = loneSubscriber(hook.all);
     hook.count++;
     listeners.revision++;
   }
   return () => {
     if (hook.all.delete(callback)) {
+      hook.only = loneSubscriber(hook.all);
       hook.count--;
       listeners.revision++;
     }
   };
+}
+
+function loneSubscriber(subscribers: Set<Subscriber<any>>): Subscriber<any> | null {
+  return subscribers.size === 1 ? subscribers.values().next().value! : null;
 }
 
 /**
@@ -117,7 +123,12 @@ export function emit(hook: Hook, entity: Entity, target?: string | number) {
  */
 export function emitSubscribers(hook: Hook, entity: Entity, target?: string | number) {
   if (target !== undefined) return emitTargetSubscribers(hook, entity, target);
-  if (hook.all.size !== 0) emitEach(hook.all, entity);
+  const only = hook.only;
+  if (only !== null) {
+    only(entity);
+    // A subscriber that came or went during the call leaves the others to the set.
+    if (hook.only !== only) emitOthers(hook.all, only, entity);
+  } else if (hook.all.size !== 0) emitEach(hook.all, entity);
   const slot = getSlot(hook, entity);
   if (slot === undefined) return;
   if (typeof slot === 'function') slot(entity);
@@ -127,6 +138,10 @@ export function emitSubscribers(hook: Hook, entity: Entity, target?: string | nu
 /** A loop over a set carries the iterator protocol, so each one is a function of its own. */
 function emitEach(subscribers: Set<Subscriber<any>>, entity: Entity) {
   for (const sub of subscribers) sub(entity);
+}
+
+function emitOthers(subscribers: Set<Subscriber<any>>, called: Subscriber<any>, entity: Entity) {
+  for (const sub of subscribers) if (sub !== called) sub(entity);
 }
 
 function emitTargetSubscribers(hook: Hook, entity: Entity, target: string | number) {
