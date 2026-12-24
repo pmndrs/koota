@@ -372,6 +372,35 @@ describe('Query', () => {
     expect(velocityChanged).toHaveBeenCalledTimes(1);
   });
 
+  it('each reports the rows it wrote to subscribers, to Changed queries and to both', () => {
+    const Changed = createChanged();
+    const Heard = trait({ n: 0 });
+    const Stamped = trait({ n: 0 });
+    const Both = trait({ n: 0 });
+    const rows = [0, 1, 2, 3].map(() => world.spawn(Heard, Stamped, Both));
+    world.query(Changed(Stamped));
+    world.query(Changed(Both));
+    const heard: Entity[] = [];
+    const both: Entity[] = [];
+    world.onChange(Heard, (entity) => heard.push(entity));
+    world.onChange(Both, (entity) => both.push(entity));
+
+    // Each walk leaves out one row, so a report of every row would show.
+    const write = (skip: number) => {
+      let row = 0;
+      return (value: { n: number }) => {
+        if (row++ !== skip) value.n++;
+      };
+    };
+    world.query(Heard).each(write(1));
+    world.query(Stamped).each(write(2));
+    world.query(Both).each(write(3));
+    expect(heard).toEqual([rows[0], rows[2], rows[3]]);
+    expect(members(world.query(Changed(Stamped)))).toEqual(members([rows[0], rows[1], rows[3]]));
+    expect(both).toEqual([rows[0], rows[1], rows[2]]);
+    expect(members(world.query(Changed(Both)))).toEqual(members([rows[0], rows[1], rows[2]]));
+  });
+
   it('each detects changes for observers added after an untracked walk', () => {
     const Changed = createChanged();
     const entity = world.spawn(Position);

@@ -304,7 +304,7 @@ class WorldView extends RowView {
     beginDefer(ctx);
     // The walk reads no entity for these arguments, so one step needs no list. It ends itself
     // when the callback throws.
-    buffers.iterators!.each(ctx, buffers.changedEntities, 1, callback, buffers, binding.stores);
+    buffers.iterators!.each(ctx, buffers.noEntities, 1, callback, buffers, binding.stores);
     endEach(ctx, buffers);
     return this;
   }

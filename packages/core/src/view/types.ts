@@ -405,8 +405,15 @@ export type IterationBuffers = {
   /** Whether each written trait has a change observer for this walk. */
   tracked: boolean[];
   atomicSnapshots: { keys: string[]; values: any[]; count: number }[];
-  changedEntities: Entity[];
-  changedTraits: Trait[];
+  /** An empty list for a walk that reads no entity from one. */
+  noEntities: Entity[];
+  /**
+   * The writes a tracked walk found, as the entity and the place of its trait in the binding.
+   * Both are long enough for every row of the walk before it starts, so noting one is two
+   * stores into typed memory.
+   */
+  changes: Int32Array;
+  changeTraits: Uint16Array;
   /** The pool the buffers were created for and return to. */
   pool: IterationBufferPool;
   /** The sequence guard of the walk in progress. */

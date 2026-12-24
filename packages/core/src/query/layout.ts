@@ -220,7 +220,7 @@ export function layoutWalk(
   if (layout.packed && buffers.iterators!.ranged) {
     layoutRuns(query, layout);
     if (layout.runs === null) return 0;
-    lists[0] = buffers.changedEntities;
+    lists[0] = buffers.noEntities;
     lengths[0] = layout.count;
     listRuns[0] = layout.runs;
     return 1;
