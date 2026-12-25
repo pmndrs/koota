@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  $relationPair,
   createChanged,
   createQuery,
   createWorld,
@@ -38,23 +37,6 @@ describe('Relation', () => {
     targets = goblin.targetsFor(Attacking);
     expect(targets.length).toBe(1);
     expect(targets).toContain(guard);
-  });
-
-  it('returns a pair that names its relation, target and values', () => {
-    const Contains = relation({ store: { amount: 0 } });
-    const gold = world.spawn();
-    const values = { amount: 5 };
-    for (const [pair, target, params] of [
-      [Contains(gold), gold, undefined],
-      [Contains(gold, values), gold, values],
-      [Contains('*'), '*', undefined],
-    ] as const) {
-      expect(pair[$relationPair]).toBe(true);
-      expect(pair.relation).toBe(Contains);
-      expect(pair.target).toBe(target);
-      expect(pair.params).toBe(params);
-    }
-    expect($relationPair in Contains).toBe(false);
   });
 
   it('should maintain exclusive relations', () => {

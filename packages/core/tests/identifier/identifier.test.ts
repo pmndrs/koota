@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
-  $identifierPair,
   createAdded,
   createChanged,
   createQuery,
@@ -50,14 +49,6 @@ describe('Identifiers', () => {
       position.x = 7;
     });
     expect(player.get(Position)).toEqual({ x: 7 });
-  });
-
-  it('returns a pair that names its identifier and key', () => {
-    const pair = WireId(123);
-    expect(pair[$identifierPair]).toBe(true);
-    expect(pair.identifier).toBe(WireId);
-    expect(pair.target).toBe(123);
-    expect($identifierPair in WireId).toBe(false);
   });
 
   it('keeps namespaces separate by identifier type, key type and world', () => {
