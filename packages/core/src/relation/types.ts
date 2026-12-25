@@ -15,7 +15,7 @@ import type { MutableOrderedView } from '../view/types';
 import type { $orderedTargetsTrait, $relation, $relationPair } from './relation';
 
 export type RelationTarget = Entity | '*';
-export type RelationTargetPages = ((Entity | Entity[] | undefined)[] | undefined)[];
+export type RelationTargetPages = (Int32Array | (Entity | Entity[] | undefined)[] | undefined)[];
 export type RelationInputTarget =
   RelationTarget | Query<QueryParameter[]> | readonly QueryParameter[];
 

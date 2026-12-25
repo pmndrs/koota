@@ -10,7 +10,7 @@ import { $internal } from '../internal';
 import { getTraitInstance } from '../trait/registry';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { firstTargetInPages, hasTargetInPages } from './target-pages';
+import { firstTargetInPages, hasTargetInPages, NO_TARGET } from './target-pages';
 import type { Relation, RelationPair, RelationSources } from './types';
 
 export /* @inline @pure */ function getExclusiveTarget(
@@ -19,9 +19,10 @@ export /* @inline @pure */ function getExclusiveTarget(
   entity: Entity
 ): Entity | undefined {
   const eid = getEntityId(entity);
-  return ctx.traitInstances[relation[$internal].trait.id]?.relationTargets?.[eid >>> 10]?.[
+  const entry = ctx.traitInstances[relation[$internal].trait.id]?.relationTargets?.[eid >>> 10]?.[
     eid & 1023
   ] as Entity | undefined;
+  return entry === NO_TARGET ? undefined : entry;
 }
 
 /** Liveness in this index also establishes world membership. */
@@ -54,20 +55,57 @@ export function ensureRelationPage(arr: any[], pageId: number): any[] {
 const EMPTY_ENTITY_ARRAY: readonly Entity[] = Object.freeze([]) as readonly Entity[];
 
 /**
- * Marks an id that has a reverse bucket. Destroy releases sources only for an id that carries the
- * flag, so an entity nothing ever pointed at skips that work. The flag stays with the id, so a
+ * Marks an id that a relation has pointed at. Destroy releases sources only for an id that carries
+ * the flag, so an entity nothing ever pointed at skips that work. The flag stays with the id, so a
  * later entity on it only pays a check that finds nothing. It is bit 1 of the id's target flags.
  */
-function flagTarget(ctx: WorldContext, id: number) {
+export function flagTarget(ctx: WorldContext, id: number) {
   (ctx.targetFlags[id >>> 10] ??= new Uint8Array(1024))[id & 1023] |= 1;
 }
 
 /**
- * Appends the entity to the sources of a target. The target is already in the entity's own list.
- *
- * A relation starts out unindexed, and a source is found in a bucket by scanning it. Once a large
- * bucket needs a scan the relation is indexed for good. relationSlots then records where each
- * entity sits in the bucket of every target it holds, so a removal needs no search.
+ * Builds the reverse index from forward target pages on first reverse lookup or target destroy.
+ * Subsequent adds and removes keep the buckets up to date.
+ */
+export function ensureRelationSources(
+  ctx: WorldContext,
+  traitData: TraitInstance
+): RelationSources[] {
+  if (traitData.relationSourcesByTarget !== undefined) return traitData.relationSourcesByTarget;
+  const buckets: RelationSources[] = (traitData.relationSourcesByTarget = []);
+  const pages = traitData.relationTargets;
+  if (pages === undefined) return buckets;
+  const exclusive = traitData.trait[$internal].relation![$internal].exclusive;
+  const { dense, sparse } = ctx.entityIndex;
+  for (let p = 0; p < pages.length; p++) {
+    const page = pages[p];
+    if (page === undefined) continue;
+    const base = p << 10;
+    if (exclusive) {
+      const typed = page as Int32Array;
+      for (let o = 0; o < 1024; o++) {
+        const target = typed[o];
+        if (target === NO_TARGET) continue;
+        const entity = dense[sparse[base | o]];
+        openRelationSources(ctx, traitData, target as Entity).push(entity);
+      }
+    } else {
+      for (let o = 0; o < page.length; o++) {
+        const targets = page[o] as Entity[] | undefined;
+        if (targets === undefined || targets.length === 0) continue;
+        const entity = dense[sparse[base | o]];
+        for (let i = 0; i < targets.length; i++) {
+          openRelationSources(ctx, traitData, targets[i]).push(entity);
+        }
+      }
+    }
+  }
+  return buckets;
+}
+
+/**
+ * Appends the entity to the sources of a target when reverse buckets exist, and otherwise only
+ * records the target flag so destroy knows to build them.
  */
 export function addToRelationSources(
   ctx: WorldContext,
@@ -75,6 +113,13 @@ export function addToRelationSources(
   entity: Entity,
   target: Entity
 ): void {
+  if (traitData.relationSourcesByTarget === undefined) {
+    if (traitData.lastFlaggedTarget !== target) {
+      flagTarget(ctx, getEntityId(target));
+      traitData.lastFlaggedTarget = target;
+    }
+    return;
+  }
   addRelationSource(traitData, openRelationSources(ctx, traitData, target), entity, target);
 }
 
@@ -116,7 +161,7 @@ function recordRelationSlot(
   slot: number
 ): void {
   const eid = getEntityId(entity);
-  const held = traitData.relationTargets![eid >>> 10][eid & 1023];
+  const held = traitData.relationTargets![eid >>> 10]![eid & 1023];
   const page = ensureRelationPage(traitData.relationSlots!, eid >>> 10);
   // An exclusive relation keeps one target per entity and any other a list of them. A target
   // that was just added is the last of its list, so the search starts there.
@@ -165,8 +210,9 @@ export function removeFromRelationSources(
   target: Entity,
   targetIndex: number
 ): void {
+  if (traitData.relationSourcesByTarget === undefined) return;
   const bucket: RelationSources =
-    traitData.relationSourcesByTarget?.[getEntityId(target)] ?? (EMPTY_ENTITY_ARRAY as Entity[]);
+    traitData.relationSourcesByTarget[getEntityId(target)] ?? (EMPTY_ENTITY_ARRAY as Entity[]);
   const last = bucket.length - 1;
   let slot: number;
   // A dying target walks its sources from the end, so the last slot is checked first.
@@ -215,9 +261,12 @@ export function clearDyingTargets(instance: TraitInstance, eid: number, exclusiv
   const page = instance.relationTargets![p];
   const entry = page?.[o];
   if (entry === undefined) return false;
-  if (exclusive) page[o] = undefined;
-  else {
-    popAll(entry);
+  if (exclusive) {
+    if (entry === NO_TARGET) return false;
+    (page as Int32Array)[o] = NO_TARGET;
+    instance.activePairs--;
+  } else {
+    popAll(entry as unknown[]);
     popAll(instance.relationSlots?.[p]?.[o]);
   }
   return true;
@@ -254,7 +303,7 @@ export /* @inline */ function getRelationTargets(
 
   if (relationCtx.exclusive) {
     const target = page[o] as Entity | undefined;
-    return target !== undefined ? [target] : [];
+    return target !== undefined && target !== NO_TARGET ? [target] : [];
   } else {
     const targets = page[o] as number[] | undefined;
     return targets !== undefined ? (targets.slice() as Entity[]) : [];
@@ -270,7 +319,10 @@ export function getStoredRelationTargets(
   entity: Entity
 ): Entity | readonly Entity[] {
   const eid = getEntityId(entity);
-  return instance.relationTargets?.[eid >>> 10]?.[eid & 1023] ?? EMPTY_ENTITY_ARRAY;
+  const entry = instance.relationTargets?.[eid >>> 10]?.[eid & 1023];
+  return entry === undefined || entry === NO_TARGET
+    ? EMPTY_ENTITY_ARRAY
+    : (entry as Entity | readonly Entity[]);
 }
 
 export /* @inline */ function getFirstRelationTarget(
@@ -303,7 +355,8 @@ export /* @inline @pure */ function getTargetIndex(
   if (!page) return -1;
 
   if (relationCtx.exclusive) {
-    return page[eid & 1023] === target ? 0 : -1;
+    const entry = page[eid & 1023];
+    return entry !== NO_TARGET && entry === target ? 0 : -1;
   } else {
     const targets = page[eid & 1023] as number[] | undefined;
     return targets ? targets.indexOf(target) : -1;
@@ -327,7 +380,8 @@ export /* @inline @pure */ function hasRelationToTarget(
   if (!page) return false;
 
   if (relationCtx.exclusive) {
-    return page[eid & 1023] === target;
+    const entry = page[eid & 1023];
+    return entry !== NO_TARGET && entry === target;
   } else {
     const targets = page[eid & 1023] as number[] | undefined;
     return targets ? targets.includes(target) : false;
@@ -336,7 +390,9 @@ export /* @inline @pure */ function hasRelationToTarget(
 
 function getRelationSourceBucket(ctx: WorldContext, relation: Relation<Trait>, target: Entity) {
   const traitData = getTraitInstance(ctx.traitInstances, relation[$internal].trait);
-  const bucket = traitData?.relationSourcesByTarget?.[getEntityId(target)];
+  if (traitData === undefined || traitData.relationTargets === undefined) return undefined;
+  const buckets = ensureRelationSources(ctx, traitData);
+  const bucket = buckets[getEntityId(target)];
   if (bucket?.target === target) return bucket;
 }
 
@@ -368,7 +424,7 @@ export function hasRelationTargetInSet(
 
   if (relationCtx.exclusive) {
     const target = page[eid & 1023] as Entity | undefined;
-    return target !== undefined && matches.has(target);
+    return target !== undefined && target !== NO_TARGET && matches.has(target);
   }
 
   const targets = page[eid & 1023] as number[] | undefined;

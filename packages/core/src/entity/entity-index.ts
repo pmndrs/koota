@@ -1,5 +1,5 @@
 import type { WorldContext } from '../world/types';
-import { GENERATION_MASK, getEntityGeneration, getEntityId } from './handle';
+import { ENTITY_ID_MASK, GENERATION_MASK, getEntityGeneration, getEntityId } from './handle';
 import { leasePage, releasePage } from './page-allocator';
 import type { Entity, EntityIndex, PageAllocator } from './types';
 
@@ -102,7 +102,9 @@ export function releaseReservation(index: EntityIndex, entity: Entity) {
 
 function recycleEntity(index: EntityIndex, entity: Entity, free: number) {
   const entityId = getEntityId(entity);
-  const nextGen = (getEntityGeneration(entity) + 1) & GENERATION_MASK;
+  let nextGen = (getEntityGeneration(entity) + 1) & GENERATION_MASK;
+  // Reserve -1 (0xffffffff) as an empty sentinel for Int32Array entity tables.
+  if (nextGen === GENERATION_MASK && entityId === ENTITY_ID_MASK) nextGen = 0;
   index.allocator.generations[entityId >>> 10][entityId & 1023] = nextGen;
   index.sparse[entityId] = free;
   index.dense[free] = ((nextGen << 24) | entityId) as Entity;
