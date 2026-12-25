@@ -4,8 +4,8 @@ import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
 import type { DefinitionMeta } from '@koota/core';
 import { walk } from 'estree-walker';
 import { getLocator } from 'locate-character';
+import MagicString from 'magic-string';
 import { parseSync, type ESTree, type Plugin } from 'vite';
-import { applyEdits, type Edit } from './apply-edits';
 
 type BeforeReloadEvent = CustomEvent<{
   url: string;
@@ -182,15 +182,9 @@ function transformModule(
   const managed = new Set<string>();
   const queries = new Set<string>();
   const exported: string[] = [];
+  const output = new MagicString(code);
   let scope = '__koota';
   while (code.includes(scope)) scope += '_';
-  const edits: Edit[] = [];
-  const replace = (start: number, end: number, text: string) => edits.push({ start, end, text });
-  const insert = (offset: number, text: string) => replace(offset, offset, text);
-  insert(
-    0,
-    `import { begin as ${scope}Begin } from "virtual:koota-vite-client";\nconst ${scope} = ${scope}Begin(import.meta.hot, import.meta.url);\n`
-  );
   let boundary = true;
   let listeners = 0;
   let startup = false;
@@ -246,13 +240,13 @@ function transformModule(
       return;
     if (storage !== undefined) {
       if (kind !== 'trait') return;
-      replace(call.end, expression.end, '');
+      output.remove(call.end, expression.end);
     }
     if (kind === 'createQuery') queries.add(name);
     managed.add(name);
     const original = code.slice(callee.start, callee.end);
     const source = JSON.stringify(sourceAt(callee.start));
-    replace(
+    output.overwrite(
       callee.start,
       callee.end,
       `${scope}.wrap(${JSON.stringify(name)}, "${kind}", ${original}, ${source}${storage === undefined ? '' : ', ' + storage})`
@@ -276,7 +270,11 @@ function transformModule(
         method
       )
     ) {
-      replace(callee.start, callee.end, `${scope}.listen(${callee.object.name}, "${method}")`);
+      output.overwrite(
+        callee.start,
+        callee.end,
+        `${scope}.listen(${callee.object.name}, "${method}")`
+      );
       listeners++;
     }
   }
@@ -340,17 +338,20 @@ function transformModule(
         }
         if (input?.type !== 'Identifier' || !queries.has(input.name)) return;
         const { start, end } = expression;
-        insert(start, `${scope}.query(() => `);
-        insert(end, ')');
+        output.prependLeft(start, `${scope}.query(() => `);
+        output.appendRight(end, ')');
       },
     });
   }
+  output.prepend(
+    `import { begin as ${scope}Begin } from "virtual:koota-vite-client";\nconst ${scope} = ${scope}Begin(import.meta.hot, import.meta.url);\n`
+  );
   const others = exported.filter((name) => !managed.has(name));
   const accepts = code.includes('import.meta.hot.accept');
   // Other exports leave the module's edits to its importers. Name them when that happens.
   const mixed =
     !startup && !accepts && (others.length > 0 || !boundary) && others.length < exported.length;
-  insert(code.length, `\n${scope}.commit(${mixed ? JSON.stringify(others) : ''});\n`);
+  output.append(`\n${scope}.commit(${mixed ? JSON.stringify(others) : ''});\n`);
   if (startup) {
     // Keep the startup module cached when an imported definition accepts its own edit.
     // A dependency update that reaches startup needs a fresh game. Vite passes the
@@ -358,15 +359,13 @@ function transformModule(
     const imports = JSON.stringify(
       program.body.flatMap((node) => (node.type === 'ImportDeclaration' ? [node.source.value] : []))
     );
-    insert(
-      code.length,
+    output.append(
       `import.meta.hot.accept(${imports}, (modules) => ${scope}.restartWorld(${imports}.filter((_, i) => modules[i])));\n`
     );
-    insert(
-      code.length,
+    output.append(
       `import.meta.hot.on(${JSON.stringify('koota:world:' + id)}, () => ${scope}.restartWorld());\n`
     );
   } else if (boundary && others.length === 0 && !accepts)
-    insert(code.length, 'if (import.meta.hot) import.meta.hot.accept();\n');
-  return { ...applyEdits(code, edits), startup };
+    output.append('if (import.meta.hot) import.meta.hot.accept();\n');
+  return { code: output.toString(), map: output.generateMap({ hires: true }), startup };
 }
