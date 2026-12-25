@@ -33,6 +33,23 @@ export /* @inline @pure */ function holdsTrait(
 }
 
 /**
+ * Source for compiled code that asks the same of the trait instance an expression names. A table
+ * trait is asked by the id of the entity's archetype. Any other is asked by the page and the
+ * offset of the entity's id.
+ */
+export function compileHoldsTrait(
+  instance: string,
+  splits: boolean,
+  archetype: string,
+  page: string,
+  offset: string
+): string {
+  return splits
+    ? `${instance}.inArchetype[${archetype}] === true`
+    : `(${instance}.masks[${page}][${offset} << 2] & ${instance}.bitflag) !== 0`;
+}
+
+/**
  * Records that an entity gained a trait and advances the trait's revision. A table trait is
  * recorded by the row the move has already placed.
  */

@@ -5,7 +5,7 @@ import { compileRowLookup } from '../archetype/row-pages';
 import { getArchetypeColumns } from '../archetype/rows';
 import { endDefer } from '../command/buffer';
 import { compileFunction } from '../compile-function';
-import { ENTITY_ID_MASK, getEntityId } from '../entity/handle';
+import { ENTITY_ID_MASK } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { sameParams } from '../query/query';
 import { requiresTrait } from '../query/sources';
@@ -20,7 +20,7 @@ import {
 } from '../storage/table-iteration';
 import type { CursorKind, TableCursor } from '../storage/types';
 import { notifyTraitChanged, notifyWalkChanges } from '../trait/hooks';
-import { holdsTrait } from '../trait/membership';
+import { compileHoldsTrait } from '../trait/membership';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { storageEpoch } from '../trait/trait';
@@ -202,24 +202,30 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
       self = true;
       return 'entity';
     }
-    if (part.type === 'globalAbsent') {
-      gates.push(`if (!lacksGlobal(ctx, instances[${j}]))`);
-      return '';
-    }
-    if (part.type === 'global' || part.type === 'globalRead') {
+    if (part.type === 'globalAbsent' || part.type === 'global' || part.type === 'globalRead') {
+      // Whether the world holds the trait is asked of its row for a table trait and of its
+      // entity id for any other.
+      const instance = `instances[${j}]`;
+      if (part.instance.splits) tabled = true;
+      else paged = true;
+      const held = compileHoldsTrait(instance, part.instance.splits, 'ga', 'gp', 'go');
+      gates.push(part.type === 'globalAbsent' ? `if (${held})` : `if (!(${held}))`);
+      if (part.type === 'globalAbsent') return '';
       const { cursor, type, storage } = part.instance.context;
       const once = part.type === 'globalRead';
-      gates.push(
-        `var gk${j} = readGlobal(ctx, instances[${j}], buffers, ${j}, ${once}); if (gk${j} === 0)`
-      );
       // A tag has no value, so it gates the walk and adds no argument.
       if (type === 'tag') return '';
       if (cursor === undefined) {
-        globals.push(`var gv${j} = buffers.globals[${j}];`);
+        // A trait without columns hands over its stored value. A change observer has it compared
+        // after the walk, and a value only read is never compared.
+        globals.push(
+          `var gf${j} = ${instance}.context.get, gv${j} = (buffers.globals[${j}] = gf${j}(ctx, index, ${instance}.store));`
+        );
         if (!once) {
-          globalFlush.push(
-            `if (gk${j} === 2) commitAtomicGlobal(ctx, instances[${j}], buffers, ${j});`
+          globals.push(
+            `var gk${j} = ${instance}.watched; if (gk${j}) snapshotAtomic(gv${j}, buffers.atomicSnapshots, buffers.binding.traits.length + ${j});`
           );
+          globalFlush.push(`if (gk${j}) commitAtomicGlobal(ctx, ${instance}, buffers, ${j});`);
         }
         return `gv${j}`;
       }
@@ -262,12 +268,16 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   });
 
   // World traits are read before the first row. A walk whose world lacks a required one or holds
-  // a forbidden one returns with no row walked and its caller ends it as usual. A plain walk
-  // hands back nothing and a tracked one reports no changes.
+  // a forbidden one returns with no row walked and its caller ends it as usual, and so does the
+  // walk of a destroyed world. A plain walk hands back nothing and a tracked one reports no
+  // changes. A tag and a trait with columns are read by code written into the walk, with no
+  // call. V8 has one budget for what it inlines into a walk, and a call here would be inlined
+  // ahead of the callback's own calls and leave less of it for them.
   if (tabled || paged) {
-    globals.push(`var index = ctx.worldEntity & ${ENTITY_ID_MASK};`);
-    if (tabled) globals.push(`${compileRowLookup('ctx.archetypes.rows')} var ga = p, gr = o;`);
-    if (paged) globals.push('var gp = index >>> 10, go = index & 1023;');
+    const row = tabled ? `${compileRowLookup('ctx.archetypes.rows')} var ga = p, gr = o;` : '';
+    const page = paged ? 'var gp = index >>> 10, go = index & 1023;' : '';
+    gates[0] = `var index = gw & ${ENTITY_ID_MASK}; ${row} ${page} ${gates[0]}`;
+    gates.unshift('var gw = ctx.worldEntity; if (gw === null)');
     globals.push(...globalBind);
   }
   if (countIndex) globals.push('var ordinal = 0;');
@@ -541,8 +551,6 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     'endEach',
     'guardWalk',
     'callTrackWalk',
-    'readGlobal',
-    'lacksGlobal',
     'readTable',
     'commitGlobal',
     'commitAtomicGlobal',
@@ -580,8 +588,6 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     endEach,
     guardWalk,
     callTrackWalk,
-    readGlobal,
-    lacksGlobal,
     readTable,
     commitGlobal,
     commitAtomicGlobal,
@@ -590,37 +596,6 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     getArchetypeColumns,
     readRowMarks
   ) as ViewIterators;
-}
-
-/**
- * Returns 0 when the world does not hold the trait and 1 when it does. A trait with columns is
- * walked with the cursor the buffers keep and a tag has nothing to read. Any other trait hands
- * over its stored value, and returns 2 when a change observer needs it compared after the walk.
- * A value only read is never compared.
- */
-function readGlobal(
-  ctx: WorldContext,
-  instance: TraitInstance,
-  buffers: IterationBuffers,
-  slot: number,
-  once: boolean
-): number {
-  const world = ctx.worldEntity;
-  if (world === null) return 0;
-  const eid = getEntityId(world);
-  if (!holdsTrait(ctx, eid, instance)) return 0;
-  const { get, cursor, type } = instance.context;
-  if (type === 'tag' || cursor !== undefined) return 1;
-  const value = (buffers.globals[slot] = get(ctx, eid, instance.store));
-  if (once || !instance.watched) return 1;
-  snapshotAtomic(value, buffers.atomicSnapshots, buffers.binding!.traits.length + slot);
-  return 2;
-}
-
-/** Whether there is a world and it lacks the trait. A destroyed world has nothing to walk. */
-function lacksGlobal(ctx: WorldContext, instance: TraitInstance): boolean {
-  const world = ctx.worldEntity;
-  return world !== null && !holdsTrait(ctx, getEntityId(world), instance);
 }
 
 /** Publishes a world trait a walk wrote through its cursor. */
