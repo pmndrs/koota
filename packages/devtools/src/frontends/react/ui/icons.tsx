@@ -110,14 +110,6 @@ export function FitIcon(props: IconProps) {
   );
 }
 
-export function CheckIcon(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="M13.9 3.6a.9.9 0 0 1 0 1.3l-7 7.2a.9.9 0 0 1-1.3 0L2.1 8.6a.9.9 0 1 1 1.3-1.3l2.8 2.9 6.4-6.6a.9.9 0 0 1 1.3 0z" />
-    </Svg>
-  );
-}
-
 export function AddIcon(props: IconProps) {
   return (
     <Svg {...props}>
@@ -156,7 +148,14 @@ export function SourceIcon(props: IconProps) {
 export function Chevron({ open, accent }: { open: boolean; accent?: boolean }) {
   return (
     <Svg className={cx(styles.chevron, open && styles.open, accent && styles.accent)}>
-      <path d="M6.2 5v6l4.2-3z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+      <path
+        d="M6.4 4.9l3.2 3.1-3.2 3.1"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </Svg>
   );
 }

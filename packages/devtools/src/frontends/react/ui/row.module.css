@@ -4,6 +4,13 @@
   gap: 6px;
   height: var(--row-height);
   padding: 0 var(--edge) 0 calc(var(--edge) + var(--level) * var(--indent));
+  white-space: nowrap;
+  cursor: default;
+  outline: none;
+  transition: background-color 0.1s;
+}
+
+.tree {
   background: repeating-linear-gradient(
       90deg,
       transparent 0 6px,
@@ -11,10 +18,11 @@
       transparent 7px var(--indent)
     )
     var(--edge) 0 / calc(var(--level) * var(--indent)) 100% no-repeat;
-  white-space: nowrap;
-  cursor: default;
-  outline: none;
-  transition: background-color 0.1s;
+}
+
+/* Apart from the row after them */
+.inside {
+  padding-bottom: 4px;
 }
 
 .clickable {
@@ -73,11 +81,6 @@
   height: 14px;
   margin-top: 4px;
   align-items: center;
-}
-
-/* In line with the first of several lines of values */
-.tall > .key {
-  line-height: var(--row-height);
 }
 
 .stack {

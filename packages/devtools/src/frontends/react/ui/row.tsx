@@ -4,8 +4,8 @@ import { CutText } from './cut-text';
 import { cx } from './cx';
 import styles from './row.module.css';
 
-/** How many rows the ones below are inside of. */
-const Depth = createContext(0);
+/** How far the rows below are set in. Null outside of any row. */
+const Depth = createContext<number | null>(null);
 
 export interface RowProps extends HTMLAttributes<HTMLDivElement> {
   /** How many levels to set the row in by, for a tree that comes as a flat list. */
@@ -17,24 +17,28 @@ export interface RowProps extends HTMLAttributes<HTMLDivElement> {
   tall?: boolean;
 }
 
-function clickOnEnter(e: KeyboardEvent<HTMLDivElement>) {
-  if (e.key === 'Enter' && e.target === e.currentTarget) e.currentTarget.click();
+function clickOnKey(e: KeyboardEvent<HTMLDivElement>) {
+  if ((e.key !== 'Enter' && e.key !== ' ') || e.target !== e.currentTarget) return;
+  // Space would scroll, and either would be typed into an input that opens.
+  e.preventDefault();
+  e.currentTarget.click();
 }
 
 /**
- * One line of the panel. Every list, property and value is a row made of the parts below. A row
- * inside others has a line for each, straight down from its arrow.
+ * One line of the panel. Every list, property and value is a row made of the parts below. In a tree
+ * it has a line for each row it is under, straight down from the arrow of that row.
  */
 export function Row({ depth = 0, active, disabled, tall, onClick, ...props }: RowProps) {
-  const level = useContext(Depth) + depth;
+  const level = (useContext(Depth) ?? 0) + depth;
   const isClickable = onClick !== undefined && !disabled;
 
   return (
     <div
+      {...(isClickable && { onClick, onKeyDown: clickOnKey, role: 'button', tabIndex: 0 })}
       {...props}
-      {...(isClickable && { onClick, onKeyDown: clickOnEnter, role: 'button', tabIndex: 0 })}
       className={cx(
         styles.row,
+        depth > 0 && styles.tree,
         isClickable && styles.clickable,
         active && styles.active,
         disabled && styles.disabled,
@@ -121,9 +125,15 @@ export function RowActions(props: PartProps) {
   return <span {...props} className={styles.actions} onClick={(e) => e.stopPropagation()} />;
 }
 
-/** The rows inside a row, set in below it. */
+/** The rows inside a row. They keep to its columns, and only what is inside of those is set in. */
 export function RowChildren({ children }: { children: ReactNode }) {
-  return <Depth.Provider value={useContext(Depth) + 1}>{children}</Depth.Provider>;
+  const depth = useContext(Depth);
+  if (depth !== null) return <Depth.Provider value={depth + 1}>{children}</Depth.Provider>;
+  return (
+    <div className={styles.inside}>
+      <Depth.Provider value={0}>{children}</Depth.Provider>
+    </div>
+  );
 }
 
 /** Says that there is nothing to list, where the first row would be. */

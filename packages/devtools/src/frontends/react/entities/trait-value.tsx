@@ -9,6 +9,7 @@ import { useAppWorld } from '../use-app-world';
 import { useWorldVersion } from '../use-app-data';
 import { Empty } from '../ui/row';
 import { Field, Fields } from './fields';
+import styles from './fields.module.css';
 
 /** The live value of one trait on one entity. */
 export function TraitValue({ entity, trait }: { entity: Entity; trait: Trait }) {
@@ -31,6 +32,13 @@ export function TraitValue({ entity, trait }: { entity: Entity; trait: Trait }) 
   // A plain object is no more than its fields. Anything else has a class or a length to show.
   const isPlain = getConstructorName(value) === 'Object' && getChildEntries(value).length > 0;
   const isTuple = (key: string) => isTupleField(trait, key);
-  if (isPlain) return <Fields data={value} onEdit={edit} isTuple={isTuple} />;
-  return <Field name="value" data={value} onEdit={edit} defaultOpen />;
+  return (
+    <div className={styles.fields}>
+      {isPlain ? (
+        <Fields data={value} onEdit={edit} isTuple={isTuple} />
+      ) : (
+        <Field name="value" data={value} onEdit={edit} defaultOpen />
+      )}
+    </div>
+  );
 }

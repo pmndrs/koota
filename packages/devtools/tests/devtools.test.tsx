@@ -183,24 +183,27 @@ describe('Devtools', () => {
     render(<Devtools world={world} />);
     fireEvent.click(screen.getByText(getTraitName(Ship), { selector: '[aria-expanded] *' }));
 
-    const type = (label: string, value: string, key: string) => {
+    // A name and its values share a row, which has inputs only while it is edited.
+    const row = (name: string) => screen.getByText(name).parentElement!;
+    const edit = (clicked: HTMLElement, label: string, value: string, key: string) => {
+      fireEvent.click(clicked);
       const input = screen.getByLabelText<HTMLInputElement>(label);
-      act(() => input.focus());
+      expect(document.activeElement).toBe(input);
       fireEvent.change(input, { target: { value } });
       fireEvent.keyDown(input, { key });
-      return input.value;
+      expect(screen.queryByLabelText(label)).toBeNull();
     };
-    expect(type('speed', '2.5', 'Enter')).toBe('2.5');
-    expect(type('speed', '9', 'Escape')).toBe('2.5');
-    expect(type('speed', 'fast', 'Enter')).toBe('2.5');
-    type('position 1', '-4', 'Enter');
-    fireEvent.click(screen.getByLabelText('isFiring'));
+    edit(row('speed'), 'speed', '2.5', 'Enter');
+    edit(row('speed'), 'speed', '9', 'Escape');
+    edit(row('speed'), 'speed', 'fast', 'Enter');
+    edit(within(row('position')).getByText('2'), 'position 1', '-4', 'Enter');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'isFiring' }));
     expect(ship.get(Ship)).toEqual({ speed: 2.5, isFiring: true, position: [1, -4, 3] });
 
     // Follows the app.
     ship.set(Ship, { speed: 7 });
     refresh();
-    expect(screen.getByLabelText<HTMLInputElement>('speed').value).toBe('7');
+    expect(within(row('speed')).getByText('7')).toBeTruthy();
   });
 
   it('keeps what is typed in the panel from the app', () => {
@@ -274,9 +277,9 @@ describe('Devtools', () => {
     // jsdom has no layout, so nothing is ever cut.
     vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(100);
 
-    const input = screen.getByLabelText('label');
-    fireEvent.mouseEnter(input);
-    fireEvent.mouseMove(input);
+    const value = screen.getByText('"the canvas of the frame rate panel"');
+    fireEvent.mouseEnter(value);
+    fireEvent.mouseMove(value);
     const tooltip = screen.getByText('the canvas of the frame rate panel');
     const isShown = () => tooltip.closest('[data-tooltips=true]') !== null;
     expect(isShown()).toBe(false);
