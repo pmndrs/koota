@@ -121,7 +121,7 @@ function findPairIndex(
 
 function discardPart(eid: number, instance: TraitInstance) {
   const { relation, remove } = instance.context;
-  if (relation !== null) clearPairRecords(instance, eid, relation[$internal].exclusive);
+  if (relation !== null) clearPairRecords(instance, eid);
   else if (instance.identifier === undefined) remove(eid, instance.store);
 }
 
