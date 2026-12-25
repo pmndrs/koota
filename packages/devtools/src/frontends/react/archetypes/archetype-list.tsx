@@ -172,7 +172,7 @@ export function ArchetypeList({ archetypes, sparse }: ArchetypeListProps) {
     return (
       <Row aria-expanded={isOpen} onClick={() => toggle(id)}>
         <RowIcon>
-          {type === 'fold' ? <Chevron open={isOpen} /> : <UnfoldIcon open={isOpen} />}
+          {type === 'fold' ? <Chevron nested open={isOpen} /> : <UnfoldIcon open={isOpen} />}
         </RowIcon>
         <RowKey>
           {type === 'toggle' && (isOpen ? 'hide ' : 'show ')}
