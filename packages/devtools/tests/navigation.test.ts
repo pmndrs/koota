@@ -1,0 +1,171 @@
+import { $internal, createWorld as createAppWorld, trait, type World } from '@koota/core';
+import { createWorld as createIsolatedWorld } from '@koota/core/src/isolated';
+import { describe, expect, it } from 'vitest';
+import {
+  createWorld,
+  navigationActions,
+  panelActions,
+  runSchedule,
+  Screen,
+  worldActions,
+} from '../src';
+import { getScreen, getTab, isAtHome } from '../src/navigation/screen';
+import { ShowsEntity, tabs, type Tab } from '../src/navigation/traits';
+import { getPanel } from '../src/panel/panel';
+import { IsOpen } from '../src/panel/traits';
+import { getWorldEntity } from '../src/worlds/world-info';
+import { AppWorlds } from '../src/worlds/traits';
+
+const Position = trait({ x: 0 });
+const { states } = Screen;
+
+/** The devtools with no frontend. */
+function openDevtools(...apps: World[]) {
+  const world = createWorld(apps);
+  const panel = getPanel(world);
+  return {
+    ...navigationActions(world),
+    list: worldActions(world).list,
+    listed: () => world.get(panel, AppWorlds)!.toArray(),
+    screen: () => getScreen(world),
+    tab: () => getTab(world),
+    isAtHome: (tab: Tab) => isAtHome(world, tab),
+    togglePanel: panelActions(world).toggle,
+    entity: () => world.get(panel, ShowsEntity)?.entity,
+    isOpen: () => world.has(panel, IsOpen),
+    tick: () => runSchedule(world),
+  };
+}
+
+describe('navigation', () => {
+  it('starts on the world, or on the list when there are several', () => {
+    const app = createAppWorld();
+    expect(openDevtools(app).screen()).toBe(states.world);
+    expect(openDevtools(app, createAppWorld()).screen()).toBe(states.worlds);
+  });
+
+  it('opens each thing on its page and leads back to the list through its tab', () => {
+    const app = createAppWorld();
+    const entity = app.spawn(Position);
+    app.query(Position);
+    const [archetype] = app[$internal].archetypes.nodes;
+    const [query] = app[$internal].queriesHashMap.values();
+    const devtools = openDevtools(app);
+
+    const pages: [Tab, () => void][] = [
+      ['entities', () => devtools.openEntity(entity)],
+      ['traits', () => devtools.openTrait(Position)],
+      ['archetypes', () => devtools.openArchetype(archetype)],
+      ['queries', () => devtools.openQuery(query)],
+    ];
+    for (const [tab, open] of pages) {
+      devtools.showTab(tab);
+      open();
+      expect(devtools.tab()).toBe(tab);
+      expect(devtools.isAtHome(tab)).toBe(false);
+      devtools.pickTab(tab);
+      expect(devtools.screen()).toBe(tabs[tab][0]);
+    }
+  });
+
+  it('opens the entity of a world as that world', () => {
+    const app = createAppWorld();
+    const devtools = openDevtools(app);
+
+    devtools.showTab('entities');
+    devtools.openEntity(getWorldEntity(app)!);
+    expect(devtools.screen()).toBe(states.world);
+    expect(devtools.tab()).toBe('worlds');
+    // A single world has no list to go back to.
+    expect(devtools.isAtHome('worlds')).toBe(true);
+  });
+
+  it('leaves a page once the app no longer has what it is about', () => {
+    const app = createAppWorld();
+    const [entity, other] = [app.spawn(Position), app.spawn(Position)];
+    app.query(Position);
+    const [query] = app[$internal].queriesHashMap.values();
+    const devtools = openDevtools(app);
+
+    devtools.openEntity(entity);
+    other.destroy();
+    devtools.tick();
+    expect(devtools.entity()).toBe(entity);
+    entity.destroy();
+    devtools.tick();
+    expect(devtools.screen()).toBe(states.entities);
+    // Also when it was gone before it opened.
+    devtools.openEntity(entity);
+    expect(devtools.screen()).toBe(states.entities);
+
+    for (const [tab, open] of [
+      ['traits', () => devtools.openTrait(Position)],
+      ['queries', () => devtools.openQuery(query)],
+    ] as const) {
+      app.query(Position);
+      devtools.showTab(tab);
+      open();
+      app.reset();
+      devtools.tick();
+      expect(devtools.screen()).toBe(tabs[tab][0]);
+    }
+  });
+
+  it('leaves a page of one world when it looks into another', () => {
+    // Isolated worlds use the same entity ids.
+    const [first, second] = [createIsolatedWorld(), createIsolatedWorld()];
+    const entity = first.spawn();
+    second.spawn();
+    const devtools = openDevtools(first, second);
+
+    devtools.openEntity(entity);
+    first.destroy();
+    devtools.tick();
+    expect(devtools.screen()).toBe(states.entities);
+
+    // The one world that is left is no list.
+    devtools.showTab('worlds');
+    expect(devtools.screen()).toBe(states.world);
+  });
+
+  it('follows the list of worlds an app gives', () => {
+    const [a, b, c] = [createAppWorld(), createAppWorld(), createAppWorld()];
+    const devtools = openDevtools(a, b);
+    const [entityA, entityB] = devtools.listed();
+
+    devtools.openWorld(entityB);
+    devtools.list([c, b]);
+    expect(devtools.listed()).toHaveLength(2);
+    expect(devtools.listed()[1]).toBe(entityB);
+    expect(devtools.listed()).not.toContain(entityA);
+    expect(devtools.screen()).toBe(states.world);
+
+    devtools.showTab('worlds');
+    devtools.list([b]);
+    devtools.tick();
+    expect(devtools.screen()).toBe(states.world);
+  });
+
+  it('inspects until something is picked, it is turned off or the panel is put away', () => {
+    const app = createAppWorld();
+    const entity = app.spawn();
+    const devtools = openDevtools(app);
+
+    devtools.togglePanel();
+    devtools.toggleInspect();
+    expect(devtools.isOpen()).toBe(true);
+    expect(devtools.screen()).toBe(states.picker);
+    expect(devtools.tab()).toBe('entities');
+    devtools.openEntity(entity);
+    expect(devtools.entity()).toBe(entity);
+
+    devtools.toggleInspect();
+    devtools.toggleInspect();
+    expect(devtools.screen()).toBe(states.entities);
+
+    devtools.toggleInspect();
+    devtools.togglePanel();
+    expect(devtools.isOpen()).toBe(false);
+    expect(devtools.screen()).toBe(states.entities);
+  });
+});

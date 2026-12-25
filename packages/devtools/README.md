@@ -25,19 +25,29 @@ An entity is named by its identifier, so one with `Name('kris')` shows as kris. 
 
 ## Layout
 
-The UI is split into layers that only depend downward.
+The devtools are a Koota app that keeps its state in an isolated world of its own, so they take no entity ids from the app they look into. The source is split by domain. A domain only depends on the ones above it in this table, and none of them imports from the frontend.
 
-| Layer                   | Knows about  | Purpose                                                                                                        |
-| ----------------------- | ------------ | -------------------------------------------------------------------------------------------------------------- |
-| `devtools/ui`           | React        | Primitives. Panel, sheet, scroll area, toolbar, page, row, button, input.                                      |
-| `devtools/model`        | koota        | Plain functions that read a world and describe its traits and entities. No React.                              |
-| `devtools/state`        | koota, React | Hooks that follow the world, the navigation machine, and highlight tags.                                       |
-| `devtools/views`        | all of above | The screens: a list and a detail for worlds, entities, archetypes, traits and queries, and the relation graph. |
-| `devtools/devtools.tsx` | views, state | Composition root. Owns navigation and hands each screen the events it can send.                                |
+| Domain            | What it owns                                                                                                                |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `tags`            | The tags that the devtools and an app share.                                                                                |
+| `panel`           | The one entity of the panel, and whether it is open.                                                                        |
+| `traits`          | What a trait of the app is: its name, type, source, storage and churn.                                                      |
+| `changes`         | Whether something in a world of the app has changed.                                                                        |
+| `worlds`          | The worlds of the app, and the one the panel inspects.                                                                      |
+| `archetypes`      | The archetypes of a world, and the kinds they form.                                                                         |
+| `entities`        | What an entity of the app holds, who holds a trait, and every edit to them.                                                 |
+| `queries`         | What the queries of the app find.                                                                                           |
+| `relations`       | The graph and the trees that relations form.                                                                                |
+| `storage`         | How a world lays out its entities, and the memory that takes.                                                               |
+| `navigation`      | The screen the panel is on, and everywhere it can go.                                                                       |
+| `highlight`       | The entity that is hovered and the one that is selected, in the panel and in the app.                                       |
+| `frontends/react` | Draws the devtools and passes on what the user does. It has a folder for each kind of page, and the primitives are in `ui`. |
+
+`world.ts` puts the domains together, `schedule.ts` orders their systems, and `index.ts` is what runs without a frontend. `tests/navigation.test.ts` and `tests/highlight.test.ts` use the devtools that way.
 
 ## Look
 
-The panel is small, dark and quiet. Every screen is composed from the primitives in `ui`, and a view only has styles of its own for what no other view shows.
+The panel is small, dark and quiet. Every screen is composed from the primitives in `frontends/react/ui`, and a view only has styles of its own for what no other view shows.
 
 - Every line is a `Row`. Rows share one height and one right edge for figures, so lists, properties and values line up on every screen.
 - A page starts with a `PageHeader` made of a glyph, a `PageTitle` and `PageActions`, which are icons. The title has the color of a row and is hardly larger, since the facts below it are what there is to read. `PageFacts` below it is a row of `Fact`s, each a rounded block with a quiet label above a value. A picture among them has the label and no block. A name in one can be a `Link`. Sections follow. Each piece is optional, and a page adds only what it needs.
@@ -51,7 +61,7 @@ The panel is small, dark and quiet. Every screen is composed from the primitives
 - There is one `Button` for tabs, toggles, filters and actions. It has no background until it is hovered or active. One that is only an icon has a `tooltip`, which names it once the mouse rests on it. From then on the others show theirs at once, until the mouse has been off them for a moment. Text that is cut off shows all of itself in the same way, wherever it is, since every part of a row or page that can run out of room is a `CutText`. A label that is there to be read off, as in the storage diagram, does not wait and is on no timer.
 - Filters narrow a list. When none is active everything shows.
 
-`ui/theme.module.css` is the only place colors, sizes and radii are defined.
+`frontends/react/ui/theme.module.css` is the only place colors, sizes and radii are defined.
 
 ## Discovery
 
@@ -74,7 +84,9 @@ Hovering a tab names it. A tab shortens a large count, as in 9.2k. Archetypes, q
 
 ## Navigation
 
-`state/nav.ts` is a finite state machine. The events and where each leads are listed in a table next to `transition()`, and `tests/nav.test.ts` tries every event from every screen. Screens never decide where to go. A row sends an event with `useSend` and the machine answers.
+`Screen` in `navigation/traits.ts` is a machine on the entity of the panel. Its states are the screens, and one that is about something carries it, as in `ShowsEntity({ entity })`. The table of the machine says which screens each one can lead to, and anything else throws. `navigationActions` has everywhere the panel can go, so a thing opens on the same screen whatever led to it. The entity that a world keeps its traits on opens the page of that world.
+
+A screen never outlives what it is about. When its entity, trait, archetype or query is gone, or the panel turns to another world, it goes back to the list. Minimizing the panel ends inspecting.
 
 ## Hotkeys
 
@@ -89,7 +101,7 @@ The search field of the entity list names the key for inspecting and says when i
 
 ## Highlighting
 
-`state/highlight.ts` mirrors what the panel is doing onto the world as tags an app can query: `IsDevtoolsHovered` and `IsDevtoolsSelected` on entities, and `IsDevtoolsInspecting`, `IsDevtoolsHovering`, `IsDevtoolsSelecting` and `IsDevtoolsHighlighting` on the world. Import them from the same entry as the panel. One controller owns the hovered entity so rows can come and go without leaving a stale tag behind.
+The `highlight` domain mirrors what the panel is doing onto the world as tags an app can query: `IsDevtoolsHovered` and `IsDevtoolsSelected` on entities, and `IsDevtoolsInspecting`, `IsDevtoolsHovering`, `IsDevtoolsSelecting` and `IsDevtoolsHighlighting` on the world. Import them from the same entry as the panel. What the panel points at is a machine of its own, so rows can come and go without leaving a stale tag behind.
 
 It works the other way as well, so an entity can be picked in the app like an element in the browser's devtools. The panel owns the hotkey and tags the world while it inspects. Only the app knows what is under the mouse, so it adds the tags to the entity.
 
@@ -109,7 +121,7 @@ Only one entity is hovered and one selected at a time. While the panel is mounte
 
 The panel sits next to a real-time loop, so it follows four rules.
 
-- Never subscribe to the app's traits. A trait with a hook takes the slower path that publishes every change. The only hooks are on the panel's own two entity tags, and only for adding them, since a hook on removal would slow down a reset of the world. `model/revision.ts` reads the counters koota already keeps, and `state/clock.ts` checks them ten times a second on one timer for the whole panel. A view only reads the world again when its counter moved.
-- Never read membership through `world.query`. It skips the world entity, and a query the devtools create is registered in the world for good. `model/membership.ts` reads the archetypes and the bits of sparse traits instead.
-- Never run a query of the app. A run takes the changes a `Changed` or `Added` query holds. `model/queries.ts` works out what a query finds from its archetypes.
+- Never subscribe to the app's traits. A trait with a hook takes the slower path that publishes every change. The only hooks are on the panel's own two entity tags, and only for adding them, since a hook on removal would slow down a reset of the world. `changes/revision.ts` reads the counters koota already keeps, and `frontends/react/clock.ts` checks them ten times a second on one timer for the whole panel. A view only reads the world again when its counter moved.
+- Never read membership through `world.query`. It skips the world entity, and a query the devtools create is registered in the world for good. `entities/membership.ts` reads the archetypes and the bits of sparse traits instead.
+- Never run a query of the app. A run takes the changes a `Changed` or `Added` query holds. `queries/queries.ts` works out what a query finds from its archetypes.
 - Never move the app's rows. The highlight tags use sparse storage, so pointing at an entity leaves it in its archetype.

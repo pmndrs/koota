@@ -1,11 +1,7 @@
 import { $internal, createWorld, relation, trait } from '@koota/core';
 import { describe, expect, it } from 'vitest';
-import { getWorldEntity } from '../src/devtools/model/entity-info';
-import {
-  readEntityTraits,
-  readTraitCounts,
-  readTraitEntities,
-} from '../src/devtools/model/membership';
+import { getWorldEntity } from '../src/worlds/world-info';
+import { readEntityTraits, readTraitCounts, readTraitEntities } from '../src/entities/membership';
 
 const Position = trait({ x: 0, y: 0 });
 const IsPlayer = trait();
