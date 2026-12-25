@@ -1,6 +1,6 @@
 # Vite plugin
 
-Add `koota()` to your Vite 8 config to enable hot module replacement (HMR). It runs in the browser during development. You can use it alongside a framework plugin or on its own.
+Add `koota()` to your Vite 8 config to [compile entity calls for isolated client worlds](#compiling-for-isolated-worlds) and enable hot module replacement (HMR) in development.
 
 ```ts
 // vite.config.ts
@@ -11,6 +11,8 @@ export default defineConfig({ plugins: [koota()] })
 ```
 
 With React, keep Fast Refresh enabled and use `plugins: [react(), koota()]` with `react` from `@vitejs/plugin-react`. Keep components and Koota declarations in separate modules so each plugin can handle its own edits.
+
+The compiler requires TypeScript 7.1.1-rc or later. A client with JavaScript modules, unmapped components or a call the compiler cannot resolve [falls back to shared worlds](#calls-the-compiler-cannot-resolve) with a warning. For HMR alone, use `koota({ isolated: false })`.
 
 ## Hot module replacement (HMR)
 
@@ -207,3 +209,98 @@ To edit subscriptions live, put them in a separate module that imports a named `
 The plugin replaces these subscriptions on save and unsubscribes when Vite drops the module. Managed query listeners follow a changed query even when the listener lives in another module. Clean up subscriptions inside functions and components yourself.
 
 Vite still evaluates other top-level code on an update. Manage timers, DOM events and other external resources in your app, for example with `import.meta.hot?.dispose(cleanup)`. A failed module evaluation cannot undo arbitrary side effects. A full page reload or a dev server restart that reloads the page starts a new world.
+
+## Compiling for isolated worlds
+
+Keep importing from `koota` and include your client source in one TypeScript project. The plugin follows project references such as a root `tsconfig.json` pointing to `tsconfig.app.json`.
+
+```ts
+import { createWorld, trait } from 'koota'
+
+const Health = trait({ value: 100 })
+const world = createWorld()
+const player = world.spawn(Health)
+player.set(Health, { value: 90 }) // Compiles to world.set(player, Health, { value: 90 })
+```
+
+In development and production, `koota()` redirects client imports of `createWorld` to `koota/isolated` and leaves `Number.prototype` alone. Without the plugin, the same source uses shared worlds. With `isolated: false`, the plugin keeps that runtime and skips entity compilation for the entire client.
+
+**Keep each entity with the world that spawned it.** The compiler checks scope. Only the app can guarantee ownership. Two worlds can assign the same handle to different entities, so keep maps keyed by entity per world and never pass entities between worlds. This rule applies with or without the compiler.
+
+For calls that need a world, the compiler uses the one `World` in scope. Pass it as a parameter, import it, or initialize a `const` before the call. Use explicit world methods if several worlds are in scope.
+
+Components need no world of their own. When none is in scope, a React component or hook and a Svelte component read the world from context, the way `useTrait` does. Provide it with `WorldProvider` or `provideWorld`.
+
+```tsx
+function HealthBar({ player }: { player: Entity }) {
+  // Compiles to world.get(player, Health) with the world from useWorld()
+  return <progress value={player.get(Health)!.value} max={100} />
+}
+```
+
+The compiler recognizes React components and hooks by name, such as `HealthBar` and `useHealth`, in `.tsx` files and in files that import React.
+
+Each file compiles on its own. Two more cases inside a file need no world in your source.
+
+- A callback that Koota calls with the world, such as the one passed to `createActions` or `system`, can leave the parameter out.
+- A function or class used only inside its file receives the world of its callers there. A function must only ever be called directly, and a class only constructed with `new` and never extended.
+
+```ts
+export const heal = system((world) => {
+  world.query(Health).forEach((entity) => restore(entity))
+})
+
+// Compiles to restore(world, entity) and world.set(entity, Health, { value: 100 })
+function restore(entity: Entity) {
+  entity.set(Health, { value: 100 })
+}
+```
+
+Nothing crosses a file boundary. An exported function or class has callers its file cannot see, so it takes the world explicitly.
+
+```ts
+export function captureRef(world: World, entity: Entity) {
+  return (object: Object3D) => void world.set(entity, Ref, object)
+}
+```
+
+Use direct, typed calls, including `player?.get(Health)`. A missing player skips the arguments and returns `undefined`. Narrow mixed unions first. The compiler cannot resolve untyped method calls with entity method names, indexed access or destructuring of entity methods.
+
+### Calls the compiler cannot resolve
+
+The plugin never fails a build that shared worlds would have built. When something keeps a module from compiling, the plugin logs a warning with the reason and uses shared worlds for the whole client, as if you had set `isolated: false`. That covers an entity call with no world its file can supply, a file outside the TypeScript project, a missing `tsconfig.json` and a TypeScript version older than 7.1.1-rc. The client stays on shared worlds for the rest of the build or dev session. Fix the cause and restart the dev server to return to isolated worlds, or set `isolated: false` to choose shared worlds without the warning.
+
+The plugin compiles TypeScript files under the Vite root, including React components in `.tsx` files. Linked TypeScript source outside the root, such as a workspace package, compiles too when the app's TypeScript project reaches it, with the world passed explicitly or in scope. In dependencies and other uncompiled code, pass in the owning world and call its methods directly. For example, a library can use `world.get(player, Health)` in either mode. If a dependency requires runtime entity methods, use `koota({ isolated: false })` for the app.
+
+### JavaScript modules
+
+JavaScript has no types to compile from. When a `.js` or `.jsx` module under the Vite root is part of the client, the plugin logs a warning that names the file and uses shared worlds for the whole client, as if you had set `isolated: false`. Convert the file to TypeScript to keep isolated worlds, or set `isolated: false` to choose shared worlds without the warning. In development, the page reloads once if the module loads after the app has started.
+
+### Svelte components
+
+The plugin compiles the script and markup of a component when TypeScript can read it through a [content mapper](https://github.com/sveltejs/language-tools/tree/master/packages/typescript-content-mapper). For Svelte, install `@sveltejs/ts-content-mapper` and add it to the `tsconfig.json` that includes your components.
+
+```json
+{
+  "contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }],
+  "include": ["src/**/*.ts", "src/**/*.svelte"]
+}
+```
+
+```svelte
+<script lang="ts">
+  import type { Entity } from 'koota'
+  import { Health } from './traits'
+  import { world } from './world'
+
+  let { player }: { player: Entity } = $props()
+</script>
+
+<!-- Compiles to world.destroy(player) and world.has(player, Health) -->
+<button onclick={() => player.destroy()}>Remove</button>
+<p>{player.has(Health)}</p>
+```
+
+The same rules apply as in TypeScript. With no `World` in scope, the component reads the one from `provideWorld`. A `<script module>` block has no context and needs a world of its own. An optional call cannot contain `await`. Assign the awaited entity to a `const` first. Without a content mapper, a `.svelte` or `.vue` component moves the client to shared worlds with the same warning as a JavaScript module.
+
+Server rendering runs without the transform. For a separately bundled production worker, add `worker: { plugins: () => [koota()] }` to the Vite config. Keep entities local to each environment.

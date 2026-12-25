@@ -15,11 +15,11 @@
   const world = useWorld();
   const { interactWith, stopMining } = useActions(itemActions);
   const loaded = useTexture(TEXTURE_URLS);
-  const batch = $derived($loaded && new BlockBatch(createBlockTextures($loaded)));
+  const batch = $derived($loaded && new BlockBatch(world, createBlockTextures($loaded)));
 
   $effect(() => {
     if (!batch) return;
-    const unsubscribe = batch.subscribe(world);
+    const unsubscribe = batch.subscribe();
     world.add(BlockInstances(batch));
     return () => {
       world.remove(BlockInstances);

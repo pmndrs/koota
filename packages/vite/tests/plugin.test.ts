@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { build, createServer } from 'vite';
@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { koota } from '../src/index';
 
 describe('Vite transforms', () => {
-  const root = mkdtempSync(join(tmpdir(), 'koota-transform-'));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'koota-transform-')));
   const config = {
     root,
     configFile: false as const,
@@ -18,6 +18,12 @@ describe('Vite transforms', () => {
     export default scope((world, dt: number) => world.id + dt)
   `;
   beforeAll(() => {
+    writeFileSync(
+      join(root, 'tsconfig.json'),
+      JSON.stringify({
+        compilerOptions: { module: 'esnext', moduleResolution: 'bundler', strict: true },
+      })
+    );
     mkdirSync(join(root, 'node_modules'));
     symlinkSync(
       resolve(import.meta.dirname, '../../publish'),
@@ -61,8 +67,8 @@ describe('Vite transforms', () => {
       expect(mixed).toContain('.wrap("default", "system"');
       expect(mixed).not.toContain('import.meta.hot.accept()');
       expect(mixed).toContain('.commit(["limit"])');
-      expect(await transform('/plain.ts')).not.toContain('__koota');
-      expect(await transform('/events.ts')).not.toContain('__koota');
+      expect(await transform('/plain.ts')).not.toContain('koota-vite-client');
+      expect(await transform('/events.ts')).not.toContain('koota-vite-client');
       const ssr = await server.environments.ssr.transformRequest('/system.ts');
       expect(ssr!.code).not.toContain('__koota');
     } finally {
@@ -74,7 +80,7 @@ describe('Vite transforms', () => {
     const server = await createServer({ ...config, server: { middlewareMode: true, ws: false } });
     try {
       const factory = await server.transformRequest('/factory.ts');
-      expect(factory!.code).not.toContain('__koota');
+      expect(factory!.code).not.toContain('koota-vite-client');
       const setup = await server.transformRequest('/setup.ts');
       expect(setup!.code).toContain('.wrap("world", "createWorld"');
       expect(setup!.code).toContain('.restartWorld(["koota","./mixed"].filter(');
@@ -83,14 +89,32 @@ describe('Vite transforms', () => {
     }
   });
 
-  it('respects disabled HMR', async () => {
+  it('keeps isolated compilation on the client when HMR is disabled', async () => {
+    writeFileSync(
+      join(root, 'game.ts'),
+      `
+'use client'
+      import {createWorld, type Entity} from 'koota'
+      const world = createWorld()
+      const player: Entity | undefined = world.spawn()
+      player.id()
+      player?.destroy()
+    `
+    );
     const server = await createServer({
       ...config,
       server: { middlewareMode: true, hmr: false, ws: false },
     });
     try {
-      const result = await server.transformRequest('/system.ts');
-      expect(result!.code).not.toContain('__koota');
+      const result = await server.transformRequest('/game.ts');
+      expect(result!.code).not.toContain('koota-vite-client');
+      expect(result!.code).toMatch(/world\.destroy\(__kootaEntity\)/);
+      // Helper lines go below a directive so it stays first in the file.
+      expect(result!.code).toMatch(/^\s*['"]use client['"]/);
+      expect(result!.code).toMatch(/import \{ getEntityId as __kootagetEntityId \}/);
+      const ssr = await server.environments.ssr.transformRequest('/game.ts');
+      expect(ssr!.code).toContain('player?.destroy()');
+      expect(ssr!.code).not.toContain('koota:isolated');
     } finally {
       await server.close();
     }

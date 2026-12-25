@@ -125,6 +125,7 @@
     "@types/react": "catalog:peers",
     "react": "catalog:peers",
     "svelte": "catalog:peers",
+    "typescript": ">=5.0.0 || >=7.1.1-rc",
     "vite": ">=8.0.0"
   },
   "peerDependenciesMeta": {
@@ -135,6 +136,9 @@
       "optional": true
     },
     "svelte": {
+      "optional": true
+    },
+    "typescript": {
       "optional": true
     },
     "vite": {

@@ -4,7 +4,7 @@ description: World API
 nav: 1
 ---
 
-The world is where all data is stored. Each world has its own set of entities that do not overlap with another. Typically you only need one world.
+A world stores the data for its entities. Most apps need only one world. If you use several, keep each entity with the world that spawned it. Two worlds can use the same numeric handle for different entities.
 
 ```js
 import { createWorld } from 'koota'

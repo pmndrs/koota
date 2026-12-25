@@ -1,11 +1,13 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
 import type { DefinitionMeta } from '@koota/core';
 import { walk } from 'estree-walker';
 import { getLocator } from 'locate-character';
 import MagicString from 'magic-string';
-import { parseSync, type ESTree, type Plugin } from 'vite';
+import { parseSync, type ESTree, type Plugin, type Rollup } from 'vite';
 
 type BeforeReloadEvent = CustomEvent<{
   url: string;
@@ -30,10 +32,15 @@ declare global {
   }
 }
 
-/** Keep Koota declarations alive across client updates in the Vite development server. */
-export function koota(): Plugin {
+type Options = {
+  /** Compile typed entity calls for isolated client worlds by default. Set false for shared worlds. */
+  isolated?: boolean;
+};
+
+/** Compile isolated client worlds and enable hot updates in development. */
+export function koota({ isolated = true }: Options = {}): Plugin[] {
   const activeModules = new Map<string, 'startup' | 'live'>();
-  return {
+  const plugin: Plugin = {
     name: 'koota',
     apply: 'serve',
     enforce: 'post',
@@ -106,6 +113,179 @@ export function koota(): Plugin {
       return { code: result.code, map: result.map };
     },
   };
+  if (!isolated) return [plugin];
+  // Redirect the entire client graph. Isolated ids cannot use shared entity methods.
+  const entry = '\0koota:isolated';
+  let compiler: ReturnType<typeof import('./isolated.ts').createCompiler> | undefined;
+  // The compiler opens the project of the first typed module under the root. Its
+  // TypeScript process outlives edits. A change marks the program stale and the
+  // next module to compile takes a new snapshot.
+  let stale = false;
+  let unavailable = false;
+  const reset = () => {
+    compiler?.close();
+    compiler = undefined;
+    unavailable = stale = false;
+  };
+  const typed = (file: string) => /\.[cm]?tsx?$/.test(file);
+  // One module that cannot be compiled moves the whole client to shared worlds
+  // for the rest of the build or dev session. Compiled modules run in either kind.
+  let shared = false;
+  let loaded = false;
+  function share(context: Rollup.PluginContext, reason: string) {
+    if (shared) return;
+    shared = true;
+    context.warn(
+      `${reason} This client uses shared worlds instead. Use koota({ isolated: false }) to silence this warning.`
+    );
+    // A page that already created isolated worlds starts over.
+    const environment = context.environment;
+    if (!loaded || environment.mode !== 'dev') return;
+    environment.moduleGraph.invalidateAll();
+    environment.hot.send({ type: 'full-reload' });
+  }
+  // The plugin never fails a build that shared worlds would have built. Whatever
+  // keeps a module from compiling moves the client to shared worlds with a warning.
+  function attempt(
+    context: Rollup.PluginContext,
+    compiler: ReturnType<typeof import('./isolated.ts').createCompiler>,
+    code: string,
+    file: string
+  ) {
+    try {
+      return compiler.transform(code, file);
+    } catch (error) {
+      share(context, (error as Error).message);
+    }
+  }
+  // Koota's own source implements the entity methods and is never compiled.
+  const owners = new Map<string, boolean>();
+  function internal(file: string): boolean {
+    const directory = dirname(file);
+    if (directory === file) return false;
+    if (!owners.has(directory)) {
+      const manifest = join(directory, 'package.json');
+      owners.set(
+        directory,
+        existsSync(manifest)
+          ? /^(koota|@koota\/.*)$/.test(JSON.parse(readFileSync(manifest, 'utf8')).name)
+          : internal(directory)
+      );
+    }
+    return owners.get(directory)!;
+  }
+  function untyped(file: string) {
+    return `[koota] ${file} has no types to compile from. Convert it to TypeScript or add its content mapper to tsconfig.json for isolated worlds.`;
+  }
+  // Modules transform in parallel. They wait for one compiler.
+  let opening: Promise<void> | undefined;
+  async function compilerFor(context: Rollup.PluginContext, root: string, file: string) {
+    await (opening ??= open(context, root, file).finally(() => (opening = undefined)));
+    return compiler;
+  }
+  async function open(context: Rollup.PluginContext, root: string, file: string) {
+    if (unavailable || (compiler && !stale)) return;
+    if (!compiler && !(typed(file) && file.startsWith(root + '/'))) return;
+    try {
+      if (compiler) compiler.refresh();
+      else {
+        const { createCompiler } = await import('./isolated.ts').catch(() => {
+          throw Error('[koota] Compiling isolated worlds needs TypeScript 7.1.1-rc or later.');
+        });
+        compiler = createCompiler(root, file);
+      }
+      stale = false;
+    } catch (error) {
+      reset();
+      unavailable = true;
+      const { message } = error as Error;
+      // A project with no typed Koota imports has nothing to compile.
+      if (!(error as { absent?: boolean }).absent)
+        share(
+          context,
+          message.startsWith('[koota]')
+            ? message
+            : `[koota] TypeScript could not open the project of ${file} (${message}).`
+        );
+    }
+  }
+  return [
+    {
+      name: 'koota:isolated',
+      enforce: 'pre',
+      applyToEnvironment: (environment) => environment.config.consumer === 'client',
+      async resolveId(id, importer) {
+        if (id !== 'koota' || importer === entry) return;
+        const root = this.environment.config.root;
+        const file = importer?.split('?')[0];
+        // An uncompiled module would call entity methods that isolated ids do not have.
+        if (!file || file.includes('/node_modules/')) return entry;
+        if (
+          file.startsWith(root + '/') &&
+          !typed(file) &&
+          (/\.[cm]?jsx?$/.test(file) || !(await compilerFor(this, root, file))?.maps(file))
+        )
+          share(this, untyped(file));
+        // Typed source that imports koota must be compiled. That includes linked
+        // source outside the root when the project reaches it.
+        if (typed(file) && !internal(file) && !(await compilerFor(this, root, file))?.has(file))
+          share(this, `[koota] ${file} is not compiled by the TypeScript project of this app.`);
+        return entry;
+      },
+      async load(id) {
+        if (id !== entry) return;
+        // A build picks one runtime for the whole client. Load the rest of the
+        // graph first so JavaScript found on any branch can still select shared worlds.
+        if (this.environment.mode === 'build') {
+          const seen = new Set([entry]);
+          const visit = async (id: string): Promise<void> => {
+            // An external import keeps its bare name and has no module to load.
+            if (seen.has(id) || id.includes('/node_modules/') || !/^(\0|\/|[A-Za-z]:)/.test(id))
+              return;
+            seen.add(id);
+            const info = await this.load({ id, resolveDependencies: true });
+            await Promise.all([...info.importedIds, ...info.dynamicallyImportedIds].map(visit));
+          };
+          await Promise.all([...this.getModuleIds()].map(visit));
+        }
+        loaded = true;
+        return shared
+          ? "export * from 'koota';"
+          : "export * from 'koota'; export { createWorld } from 'koota/isolated';";
+      },
+      watchChange() {
+        stale = true;
+        unavailable = false;
+      },
+      closeBundle: reset,
+      transform: {
+        order: 'pre',
+        async handler(code, id) {
+          const root = this.environment.config.root;
+          const [file, query] = id.split('?');
+          if (
+            shared ||
+            file.includes('/node_modules/') ||
+            (query && !new URLSearchParams(query).has('worker_file'))
+          )
+            return;
+          // Linked source outside the root is compiled when the project includes it.
+          if (!file.startsWith(root + '/')) {
+            const linked =
+              typed(file) && !internal(file) ? await compilerFor(this, root, file) : undefined;
+            return linked?.has(file) ? attempt(this, linked, code, file) : undefined;
+          }
+          if (/\.[cm]?jsx?$/.test(file)) return share(this, untyped(file));
+          const active = await compilerFor(this, root, file);
+          // A component can use entities it never imports from koota.
+          if (!active || (!typed(file) && !active.maps(file)))
+            return /\.(svelte|vue)$/.test(file) ? share(this, untyped(file)) : undefined;
+          return attempt(this, active, code, file);
+        },
+      },
+    },
+    plugin,
+  ];
 }
 
 function property(node: ESTree.Expression) {
