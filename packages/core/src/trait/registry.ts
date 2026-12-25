@@ -109,6 +109,7 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
     relationSourcesByTarget: trait[$internal].relation?.[$internal].ordersSources ? [] : undefined,
     lastFlaggedId: -1,
     activePairs: 0,
+    exitedAt: 0,
     orderedTraits: undefined,
     machine: undefined,
     identifier: undefined,

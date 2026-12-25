@@ -56,7 +56,8 @@ export function ensureRelationPage(arr: any[], pageId: number): any[] {
   return arr[pageId];
 }
 
-const EMPTY_ENTITY_ARRAY: readonly Entity[] = Object.freeze([]) as readonly Entity[];
+/** Exported so the build can expand the functions that hand it out into other modules. */
+export const EMPTY_ENTITY_ARRAY: readonly Entity[] = Object.freeze([]) as readonly Entity[];
 
 /**
  * Marks an id that a relation has pointed at. Destroy releases sources only for an id that carries

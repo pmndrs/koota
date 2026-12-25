@@ -511,7 +511,7 @@ function reconcileMachineQueries(
     for (let i = 0; i < 3; i++) {
       const instance = i === 0 ? before : i === 1 ? after : marker;
       if (instance !== undefined && instance.anchorRelations.length !== 0)
-        reconcileAnchoredQueries(ctx, entity, instance, false, 0);
+        reconcileAnchoredQueries(ctx, entity, instance, 0);
     }
 }
 
@@ -526,38 +526,31 @@ export function exitTraitlessQueries(ctx: WorldContext, entity: Entity) {
 }
 
 /**
- * Re-evaluate the anchored queries that read a trait after an event on an entity. The entity can
- * only be in the ones anchored to a target it holds, and a dying entity only leaves them. A
- * query already matched under the id in seen is skipped, and 0 marks nothing.
+ * Re-evaluate the anchored queries that read a trait after an event on a living entity. The
+ * entity can only be in the ones anchored to a target it holds. A query already matched under the
+ * id in seen is skipped, and 0 marks nothing.
  */
 function reconcileAnchoredQueries(
   ctx: WorldContext,
   entity: Entity,
   instance: TraitInstance,
-  dying: boolean,
   seen: number
 ) {
   const relations = instance.anchorRelations;
   for (let r = 0; r < relations.length; r++) {
     const targets = getStoredRelationTargets(relations[r], entity);
     if (typeof targets === 'number') {
-      reconcileTargetQueries(ctx, entity, targets, dying, seen);
+      reconcileTargetQueries(ctx, entity, targets, seen);
     } else {
       for (let i = 0; i < targets.length; i++) {
-        reconcileTargetQueries(ctx, entity, targets[i], dying, seen);
+        reconcileTargetQueries(ctx, entity, targets[i], seen);
       }
     }
   }
 }
 
-/** Re-evaluate an entity against the anchored queries that name a target. */
-function reconcileTargetQueries(
-  ctx: WorldContext,
-  entity: Entity,
-  target: Entity,
-  dying: boolean,
-  seen: number
-) {
+/** Re-evaluate a living entity against the anchored queries that name a target. */
+function reconcileTargetQueries(ctx: WorldContext, entity: Entity, target: Entity, seen: number) {
   const targetId = getEntityId(target);
   const queries = ctx.targetQueries[targetId >>> 10]?.[targetId & 1023];
   if (queries === undefined) return;
@@ -568,14 +561,50 @@ function reconcileTargetQueries(
       if (query.seenAt === seen) continue;
       query.seenAt = seen;
     }
-    if (dying) removeEntityFromQuery(query, entity);
-    else reconcileStaticQuery(ctx, entity, query);
+    reconcileStaticQuery(ctx, entity, query);
+  }
+}
+
+/**
+ * A dying entity leaves the anchored queries that read a trait. It is only in the ones anchored
+ * to a target it holds, and one pass over a relation leaves them all, whichever trait they read.
+ * A relation that is leaving has taken its pairs out already, so it hands over the targets it had.
+ */
+function exitAnchoredQueries(
+  ctx: WorldContext,
+  entity: Entity,
+  instance: TraitInstance,
+  taken: Entity | readonly Entity[] | undefined
+) {
+  const relations = instance.anchorRelations;
+  for (let r = 0; r < relations.length; r++) {
+    const relation = relations[r];
+    if (relation.exitedAt === ctx.destroyId) continue;
+    relation.exitedAt = ctx.destroyId;
+    const targets =
+      taken !== undefined && relation === instance
+        ? taken
+        : getStoredRelationTargets(relation, entity);
+    if (typeof targets === 'number') exitTargetQueries(ctx, entity, targets);
+    else for (let i = 0; i < targets.length; i++) exitTargetQueries(ctx, entity, targets[i]);
+  }
+}
+
+/** A dying entity leaves the anchored queries that name a target. */
+function exitTargetQueries(ctx: WorldContext, entity: Entity, target: Entity) {
+  const targetId = getEntityId(target);
+  const queries = ctx.targetQueries[targetId >>> 10]?.[targetId & 1023];
+  if (queries === undefined) return;
+  for (let i = queries.length - 1; i >= 0; i--) {
+    const query = queries[i];
+    if (query.anchored) removeEntityFromQuery(query, entity);
   }
 }
 
 /**
  * Re-evaluate the queries that filter on or track the pairs of a relation after a pair event. A
  * pair write or a dying entity leaves static membership alone and only concerns tracking queries.
+ * Anchored queries are not among them. The write that changed the pair matches those.
  */
 export /* @inline */ function reconcileRelationQueries(
   ctx: WorldContext,
@@ -586,11 +615,7 @@ export /* @inline */ function reconcileRelationQueries(
   trackingOnly: boolean
 ): void {
   // Most relations have no such query, so the check stays with the caller and the work is a call.
-  if (
-    instance.relationQueries.length !== 0 ||
-    instance.anchorRelations.length !== 0 ||
-    instance.relationQueryIdentifiers !== undefined
-  ) {
+  if (instance.relationQueries.length !== 0 || instance.relationQueryIdentifiers !== undefined) {
     reconcilePairQueries(ctx, instance, entity, target, eventType, trackingOnly);
   }
 }
@@ -604,12 +629,6 @@ export function reconcilePairQueries(
   eventType: EventType,
   trackingOnly: boolean
 ): void {
-  if (instance.anchorRelations.length !== 0) {
-    // The entity no longer lists a target it lost, so the queries of that target are named here.
-    // A removal that only concerns trackers is one of a dying entity, which can only leave.
-    if (eventType === 'remove') reconcileTargetQueries(ctx, entity, target, trackingOnly, 0);
-    if (!trackingOnly) reconcileAnchoredQueries(ctx, entity, instance, false, 0);
-  }
   const queries = instance.relationQueries;
   for (let i = 0; i < queries.length; i++) {
     const query = queries[i];
@@ -682,12 +701,9 @@ function exitDyingQueries(
 ) {
   exitStaticQueries(ctx, entity, instance.queries);
   if (targets !== undefined) exitStaticQueries(ctx, entity, instance.relationQueries);
-  if (instance.anchorRelations.length !== 0) reconcileAnchoredQueries(ctx, entity, instance, true, 0);
+  if (instance.anchorRelations.length !== 0) exitAnchoredQueries(ctx, entity, instance, targets);
   if (instance.trackingQueries.length !== 0) exitTrackingQueries(entity, instance);
-  if (
-    targets !== undefined &&
-    (instance.relationQueries.length !== 0 || instance.anchorRelations.length !== 0)
-  ) {
+  if (targets !== undefined && instance.relationQueries.length !== 0) {
     if (typeof targets === 'number')
       reconcilePairQueries(ctx, instance, entity, targets, 'remove', true);
     else for (const t of targets) reconcilePairQueries(ctx, instance, entity, t, 'remove', true);
@@ -742,7 +758,7 @@ export function reconcileTraitQueries(
     reconcileQueries(ctx, entity, instance.queries, instance.generationId, instance.bitflag);
   }
   if (instance.anchorRelations.length !== 0) {
-    reconcileAnchoredQueries(ctx, entity, instance, false, 0);
+    reconcileAnchoredQueries(ctx, entity, instance, 0);
   }
   if (instance.trackingQueries.length !== 0) {
     reconcileTrackingQueries(ctx, entity, instance, eventType);
@@ -777,7 +793,7 @@ function reconcileListedQueries(
     }
   }
   if (instance.anchorRelations.length !== 0) {
-    reconcileAnchoredQueries(ctx, entity, instance, false, seen);
+    reconcileAnchoredQueries(ctx, entity, instance, seen);
   }
   if (instance.trackingQueries.length !== 0) {
     reconcileTrackingQueries(ctx, entity, instance, eventType);
@@ -894,6 +910,7 @@ function reconcileBatchWrites(
 /**
  * The reconcile phase of every pair write. The entity lost the previous target, gained the new
  * one, or both, and `kept` tells whether it held the relation before the write and still does.
+ * The anchored queries of the targets it holds are matched by the first step that reaches them.
  */
 export function reconcileRelationMove(
   ctx: WorldContext,
@@ -906,16 +923,24 @@ export function reconcileRelationMove(
   if (instance.subscribedQueryCount && ctx.queryRoot === undefined) {
     return batchQueryUpdates(ctx, entity, reconcileRelationMove, instance, previous, target, kept);
   }
-  if (previous !== undefined)
+  let anchored = instance.anchorRelations.length !== 0;
+  if (previous !== undefined) {
+    if (anchored) {
+      // The entity no longer lists the target it lost, so the queries of that target are named.
+      reconcileTargetQueries(ctx, entity, previous, 0);
+      reconcileAnchoredQueries(ctx, entity, instance, 0);
+      anchored = false;
+    }
     reconcileRelationQueries(ctx, instance, entity, previous, 'remove', false);
+  }
   if (target === undefined) {
     if (!kept) reconcileTraitQueries(ctx, entity, instance, 'remove');
     return;
   }
-  // The pair check below also updates anchored queries.
   if (!kept && (instance.queries.length || instance.trackingQueries.length)) {
+    // The trait check matches the anchored queries as well.
     reconcileTraitQueries(ctx, entity, instance, 'add');
-  }
+  } else if (anchored) reconcileAnchoredQueries(ctx, entity, instance, 0);
   reconcileRelationQueries(ctx, instance, entity, target, 'add', false);
   if (kept && instance.trackingQueries.length !== 0) {
     reconcileTrackingQueries(ctx, entity, instance, 'add');

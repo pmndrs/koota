@@ -380,6 +380,8 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   lastFlaggedId: number;
   /** How many entities hold a target of an exclusive relation, kept by putTarget and clearTarget. */
   activePairs: number;
+  /** The destroy in which the dying entity left the queries anchored to this relation. */
+  exitedAt: number;
   /** Ordered projections of the sources of each target. */
   orderedTraits: TraitInstance<OrderedRelation>[] | undefined;
 }
