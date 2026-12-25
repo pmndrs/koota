@@ -23,14 +23,15 @@ import type { RelationPair } from './types';
  */
 export function preparePairBatch(ctx: WorldContext, pair: RelationPair): boolean {
   if (pair.params !== undefined || !isLiveRelationTarget(ctx, pair.target)) return false;
-  const { trait } = pair.relation[$internal];
+  const relationCtx = pair.relation[$internal];
+  const { trait } = relationCtx;
   let instance = getTraitInstance(ctx.traitInstances, trait);
   if (instance === undefined) {
     // Registration callbacks can install hooks on a trait that was found quiet before this pair.
     if (ctx.traitRegisteredSubscriptions.size !== 0) return false;
     instance = ensureTraitInstance(ctx, trait);
   }
-  return canPairsChangeQuietly(instance) && pair.relation[$internal].records?.direct !== false;
+  return canPairsChangeQuietly(instance, relationCtx) && relationCtx.records?.direct !== false;
 }
 
 /** Adds a pair to every entity of the archetypes that lacks it. An exclusive one moves its target. */
@@ -67,8 +68,9 @@ export function addPairToArchetypes(ctx: WorldContext, archetypes: Archetype[], 
 /** Whether every entity of whole archetypes can lose a pair without telling anyone. */
 export function canBatchRemovePair(ctx: WorldContext, { relation, target }: RelationPair): boolean {
   if (target === undefined) return false;
-  const instance = getTraitInstance(ctx.traitInstances, relation[$internal].trait);
-  return instance === undefined || canPairsChangeQuietly(instance);
+  const relationCtx = relation[$internal];
+  const instance = getTraitInstance(ctx.traitInstances, relationCtx.trait);
+  return instance === undefined || canPairsChangeQuietly(instance, relationCtx);
 }
 
 /**
