@@ -29,7 +29,7 @@ export function QueryDetail({ query }: { query: Query }) {
         <RowIcon>
           <QueryIcon />
         </RowIcon>
-        <PageTitle title={name}>{name}</PageTitle>
+        <PageTitle>{name}</PageTitle>
       </PageHeader>
       <Section label="Terms" meta={terms.length}>
         {terms.length === 0 && <Empty>{name}</Empty>}

@@ -41,8 +41,6 @@
 }
 
 .name {
-  overflow: hidden;
-  text-overflow: ellipsis;
   font-size: var(--text-md);
 }
 
@@ -77,6 +75,11 @@
   align-items: center;
 }
 
+/* In line with the first of several lines of values */
+.tall > .key {
+  line-height: var(--row-height);
+}
+
 .stack {
   display: block;
   flex: 1;
@@ -108,6 +111,11 @@
   color: inherit;
 }
 
+/* Goes on in the lines of the name */
+.name > .key {
+  white-space: inherit;
+}
+
 /* The text goes on below it */
 .name > .count {
   float: right;
@@ -134,8 +142,6 @@
 /* With nothing after it, a detail can be long */
 .meta:last-child {
   flex-shrink: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .key {
@@ -146,10 +152,7 @@
 /* A long value is cut before the name in front of it */
 .value {
   flex-shrink: 1000;
-  min-width: 0;
   margin-left: auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   user-select: text;

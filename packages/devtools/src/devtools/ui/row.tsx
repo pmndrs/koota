@@ -1,5 +1,6 @@
 import type { CSSProperties, HTMLAttributes, KeyboardEvent, ReactNode } from 'react';
 import { createContext, useContext } from 'react';
+import { CutText } from './cut-text';
 import { cx } from './cx';
 import styles from './row.module.css';
 
@@ -58,7 +59,7 @@ interface RowNameProps extends PartProps {
 
 export function RowName({ quiet, added, ...props }: RowNameProps) {
   return (
-    <span {...props} className={cx(styles.name, quiet && styles.quiet, added && styles.added)} />
+    <CutText {...props} className={cx(styles.name, quiet && styles.quiet, added && styles.added)} />
   );
 }
 
@@ -72,17 +73,17 @@ export function RowIcon(props: PartProps) {
 
 /** A quiet detail after a name, such as a generation, a key or a state. */
 export function RowMeta(props: PartProps) {
-  return <span {...props} className={styles.meta} />;
+  return <CutText {...props} className={styles.meta} />;
 }
 
 /** The label of a value. */
 export function RowKey(props: PartProps) {
-  return <span {...props} className={styles.key} />;
+  return <CutText {...props} className={styles.key} />;
 }
 
 /** A value at the right edge. */
 export function RowValue(props: PartProps) {
-  return <span {...props} className={styles.value} />;
+  return <CutText {...props} className={styles.value} />;
 }
 
 interface RowStackProps extends PartProps {

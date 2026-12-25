@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { useState } from 'react';
+import { CutText } from './cut-text';
 import { cx } from './cx';
 import { Chevron } from './icons';
 import styles from './page.module.css';
@@ -16,7 +17,7 @@ export function PageHeader({ children }: { children: ReactNode }) {
 }
 
 export function PageTitle(props: PartProps) {
-  return <span {...props} className={styles.title} />;
+  return <CutText {...props} className={styles.title} />;
 }
 
 /** What there is to do here, as icons at the right edge. */
@@ -40,7 +41,7 @@ export function Fact({ label, plain, title, children }: FactProps) {
   return (
     <div className={cx(styles.fact, plain && styles.plain)} title={title}>
       <div className={styles.factLabel}>{label}</div>
-      <div className={styles.factValue}>{children}</div>
+      <CutText className={styles.factValue}>{children}</CutText>
     </div>
   );
 }

@@ -1,8 +1,10 @@
-import { useLayoutEffect, useRef, useState } from 'react';
-import { getChildEntries, previewValue } from '../../model/value-preview';
+import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react';
+import { getChildEntries, previewValue, roundNumber } from '../../model/value-preview';
+import { CutText, useWholeText } from '../../ui/cut-text';
 import { cx } from '../../ui/cx';
 import { Fold } from '../../ui/fold';
-import { RowKey, RowValue } from '../../ui/row';
+import { CheckIcon } from '../../ui/icons';
+import { RowKey } from '../../ui/row';
 import styles from './fields.module.css';
 
 export type ValuePath = string[];
@@ -18,15 +20,9 @@ function canEdit(parent: object, key: string): boolean {
 }
 
 /** Reads typed text as the type the value already has. Undefined when it does not fit. */
-function parseAs(current: Primitive, text: string): Primitive | undefined {
-  const trimmed = text.trim().toLowerCase();
+function parseAs(current: number | string, text: string): number | string | undefined {
   if (typeof current === 'string') return text;
-  if (typeof current === 'number') {
-    return trimmed === '' || Number.isNaN(Number(trimmed)) ? undefined : Number(trimmed);
-  }
-  if (trimmed === 'true' || trimmed === '1') return true;
-  if (trimmed === 'false' || trimmed === '0') return false;
-  return undefined;
+  return text.trim() === '' || Number.isNaN(Number(text)) ? undefined : Number(text);
 }
 
 interface FieldsProps {
@@ -34,10 +30,12 @@ interface FieldsProps {
   /** Path from the root value to this one, used to address edits. */
   path?: ValuePath;
   onEdit: (path: ValuePath, value: unknown) => void;
+  /** Whether what is under a key always has the same length, so it can go on the line. */
+  isTuple?: (key: string) => boolean;
 }
 
 /** Everything inside a value, one row each. */
-export function Fields({ data, path = [], onEdit }: FieldsProps) {
+export function Fields({ data, path = [], onEdit, isTuple }: FieldsProps) {
   return getChildEntries(data).map(([key, child]) => (
     <Field
       key={key}
@@ -46,51 +44,61 @@ export function Fields({ data, path = [], onEdit }: FieldsProps) {
       path={[...path, key]}
       onEdit={onEdit}
       editable={canEdit(data as object, key)}
+      inline={isTuple?.(key)}
     />
   ));
 }
 
-interface FieldProps extends FieldsProps {
+interface FieldProps extends Omit<FieldsProps, 'isTuple'> {
   name: string;
   editable?: boolean;
+  /** Puts up to four numbers on the line of their name. */
+  inline?: boolean;
   defaultOpen?: boolean;
 }
 
-/** One named value. Clicking the row does the one thing it can do, open or edit. */
-export function Field({
-  name,
-  data,
-  path = [],
-  onEdit,
-  editable = false,
-  defaultOpen = false,
-}: FieldProps) {
-  const [isEditing, setIsEditing] = useState(false);
-  const isLeaf = isPrimitive(data);
+/** One named value. What can be edited is in a box, and everything else is only text. */
+export function Field(props: FieldProps) {
+  const { name, data, path = [], onEdit, editable, inline, defaultOpen } = props;
+  const entries = getChildEntries(data);
+  const isInline = inline && entries.length <= 4 && entries.every(([, n]) => typeof n === 'number');
+  // Four in one line would be too narrow to read.
+  const columns = entries.length === 4 ? 2 : entries.length;
 
   return (
     <Fold
-      canOpen={getChildEntries(data).length > 0}
+      canOpen={entries.length > 0 && !isInline}
       defaultOpen={defaultOpen}
-      onClick={isLeaf && editable ? () => setIsEditing(true) : undefined}
+      tall={isInline && columns < entries.length}
       row={
         <>
           <RowKey>{name}</RowKey>
-          <RowValue>
-            {isLeaf && isEditing ? (
-              <ValueInput
-                value={data}
-                onDone={(next) => {
-                  setIsEditing(false);
-                  if (next !== undefined && next !== data) onEdit(path, next);
-                }}
-              />
-            ) : (
-              <span className={cx(!isLeaf && styles.quiet, isLeaf && editable && styles.editable)}>
-                {previewValue(data)}
-              </span>
-            )}
-          </RowValue>
+          {isInline ? (
+            <span
+              className={cx(styles.value, styles.tuple)}
+              style={{ '--columns': columns } as CSSProperties}
+            >
+              {entries.map(([key, value]) => (
+                <ValueInput
+                  key={key}
+                  label={`${name} ${key}`}
+                  value={value as number}
+                  size={columns > 2 ? 5 : 8}
+                  onEdit={(next) => onEdit([...path, key], next)}
+                />
+              ))}
+            </span>
+          ) : (
+            <span className={styles.value}>
+              {isPrimitive(data) && editable ? (
+                <Editor name={name} value={data} onEdit={(next) => onEdit(path, next)} />
+              ) : (
+                <CutText className={cx(styles.text, !isPrimitive(data) && styles.quiet)}>
+                  {previewValue(data)}
+                </CutText>
+              )}
+            </span>
+          )}
         </>
       }
     >
@@ -99,42 +107,96 @@ export function Field({
   );
 }
 
-interface ValueInputProps {
-  /** Only where the text starts. Later changes never reach what is being typed. */
+interface EditorProps {
+  name: string;
   value: Primitive;
-  /** Enter and leaving the field hand over a value, Escape does not. */
-  onDone: (value?: Primitive) => void;
+  onEdit: (value: Primitive) => void;
 }
 
-function ValueInput({ value, onDone }: ValueInputProps) {
+function Editor({ name, value, onEdit }: EditorProps) {
+  if (typeof value !== 'boolean') return <ValueInput label={name} value={value} onEdit={onEdit} />;
+  return (
+    <button
+      role="checkbox"
+      aria-checked={value}
+      aria-label={name}
+      className={styles.check}
+      onClick={() => onEdit(!value)}
+    >
+      {value && <CheckIcon size={9} />}
+    </button>
+  );
+}
+
+/** Leaves out decimals until a number fits. The digits before the point always stay. */
+function fitNumber(value: number, size: number): string {
+  let text = roundNumber(value, 6);
+  for (let decimals = size - 2; text.length > size && decimals >= 0; decimals--) {
+    text = String(Number(value.toFixed(decimals)));
+  }
+  return text;
+}
+
+interface ValueInputProps {
+  label: string;
+  value: number | string;
+  /** How many characters of a number there is room for. */
+  size?: number;
+  onEdit: (value: number | string) => void;
+}
+
+/**
+ * Follows the value until it is focused, and then holds all of it for editing. Enter and leaving
+ * the box hand over what was typed, Escape does not.
+ */
+function ValueInput({ label, value, size = 12, onEdit }: ValueInputProps) {
   const ref = useRef<HTMLInputElement>(null);
-  const isDone = useRef(false);
+  const [draft, setDraft] = useState<string | null>(null);
+  /** What the draft started as. The app can change the value while it is being edited. */
+  const start = useRef('');
+  const isEditing = draft !== null;
+  const text = typeof value === 'number' ? fitNumber(value, size) : value;
+  const [hover, tooltip] = useWholeText(String(value), text !== String(value));
 
-  // The autofocus attribute only works once per document.
   useLayoutEffect(() => {
-    ref.current!.focus();
-    ref.current!.select();
-  }, []);
+    if (isEditing) ref.current!.select();
+  }, [isEditing]);
 
-  // Removing the focused input can blur it, which must not report a second time.
-  const finish = (next?: Primitive) => {
-    if (isDone.current) return;
-    isDone.current = true;
-    onDone(next);
+  const finish = () => {
+    const next = draft === null || draft === start.current ? undefined : parseAs(value, draft);
+    setDraft(null);
+    if (next !== undefined) onEdit(next);
   };
 
   return (
-    <input
-      ref={ref}
-      className={styles.input}
-      defaultValue={String(value)}
-      onBlur={(e) => finish(parseAs(value, e.currentTarget.value))}
-      onClick={(e) => e.stopPropagation()}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') finish(parseAs(value, e.currentTarget.value));
-        else if (e.key === 'Escape') finish();
-        e.stopPropagation();
-      }}
-    />
+    <>
+      <input
+        {...hover}
+        ref={ref}
+        type="text"
+        aria-label={label}
+        className={styles.input}
+        value={draft ?? text}
+        onMouseDown={(e) => {
+          // The first click selects everything and would put the caret down right after.
+          if (isEditing) return;
+          e.preventDefault();
+          e.currentTarget.focus();
+        }}
+        onFocus={() => setDraft((start.current = String(value)))}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={finish}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' && e.key !== 'Escape') return;
+          if (e.key === 'Escape') {
+            // Only leaves the box, and with nothing changed there is nothing to hand over.
+            start.current = draft!;
+            e.stopPropagation();
+          }
+          e.currentTarget.blur();
+        }}
+      />
+      {!isEditing && tooltip}
+    </>
   );
 }

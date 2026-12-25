@@ -1,12 +1,69 @@
-.editable {
-  cursor: text;
+/* One column at the right edge, however deep a field is */
+.value {
+  display: flex;
+  flex: 0 0 110px;
+  min-width: 0;
+  margin-left: auto;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.tuple {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  gap: 3px;
+  margin-block: 3px;
 }
 
 .input {
   all: unset;
-  field-sizing: content;
-  min-width: 3ch;
-  border-bottom: 1px solid var(--text-secondary);
+  box-sizing: border-box;
+  width: 100%;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  text-overflow: ellipsis;
+  cursor: text;
+}
+
+.tuple .input {
+  padding: 0 3px;
+  font-size: var(--text-xs);
+}
+
+.input:hover {
+  background: var(--surface-2);
+}
+
+.input:focus {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.check {
+  all: unset;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  cursor: pointer;
+}
+
+.check:hover {
+  background: var(--surface-3);
+}
+
+.check:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* In line with the text in the boxes */
+.text {
+  padding: 0 5px;
+  user-select: text;
 }
 
 .quiet {
