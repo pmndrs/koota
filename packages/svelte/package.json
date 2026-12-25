@@ -24,12 +24,12 @@
   "devDependencies": {
     "@config/oxlint": "workspace:*",
     "@config/typescript": "workspace:*",
-    "@sveltejs/ts-content-mapper": "^0.2.0",
+    "@sveltejs/ts-content-mapper": "^0.2.2",
     "@sveltejs/vite-plugin-svelte": "catalog:",
     "@testing-library/svelte": "catalog:",
     "jsdom": "catalog:",
     "svelte": "catalog:",
-    "svelte-check": "^4.8.0",
+    "svelte-check": "^4.8.2",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },
