@@ -9,6 +9,32 @@ import { isRelationQuiet, releaseDyingPairs } from './pairs';
 import { createPairRecordAccessors } from './record-accessors';
 import type { Relation, RelationDefinition, RelationPair } from './types';
 
+export const $relationPair = Symbol.for('relationPair');
+export const $relation = Symbol.for('relation');
+export const $orderedTargetsTrait = Symbol.for('orderedTargetsTrait');
+
+/**
+ * A relation called with an entity, which code does for every pair it touches. The mark of a pair
+ * is on the prototype, so making one is three plain writes. In a literal with a computed key each
+ * field is a call into the engine until the code around it is fully optimized.
+ */
+class TargetPair<T extends Trait> {
+  declare readonly [$relationPair]: true;
+  declare readonly relation: Relation<T>;
+  declare readonly target: Entity;
+  declare readonly params: RelationPair<T>['params'];
+
+  constructor(relation: Relation<T>, target: Entity, params: RelationPair<T>['params']) {
+    this.relation = relation;
+    this.target = target;
+    this.params = params;
+  }
+
+  static {
+    Object.defineProperty(this.prototype, $relationPair, { value: true });
+  }
+}
+
 function createRelation<S extends RelationSchema = Record<string, never>>(
   definition: RelationDefinition<S> & { exclusive: true }
 ): Relation<Trait<S>, true>;
@@ -69,12 +95,7 @@ function createRelation<S extends RelationSchema = Record<string, never>>(
     if (firstArg === '*') return wildcard;
 
     if (typeof firstArg === 'number') {
-      return {
-        [$relationPair]: true,
-        relation: relationFn as unknown as Relation<Trait<S>>,
-        target: firstArg as Entity,
-        params: args[1],
-      };
+      return new TargetPair(relation, firstArg as Entity, args[1]);
     }
 
     if (firstArg === undefined) throw Error('Relation target is undefined');
@@ -143,10 +164,6 @@ function sameTerms(a: readonly unknown[], b: readonly unknown[]): boolean {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
   return true;
 }
-
-export const $relationPair = Symbol.for('relationPair');
-export const $relation = Symbol.for('relation');
-export const $orderedTargetsTrait = Symbol.for('orderedTargetsTrait');
 
 export /* @inline @pure */ function isRelationPair(value: unknown): value is RelationPair {
   return !!(value as RelationPair | null | undefined)?.[$relationPair];
