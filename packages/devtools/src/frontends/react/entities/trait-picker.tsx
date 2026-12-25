@@ -84,7 +84,7 @@ function TraitPicker({ entity, onSelect, onClose }: TraitPickerProps) {
         <TextInput value={text} onChange={setText} placeholder="Search traits" />
       </Toolbar>
       <ScrollArea>
-        {matches.length === 0 && <Empty>No traits match</Empty>}
+        {matches.length === 0 && <Empty>No traits</Empty>}
         {matches.map((trait) => {
           const type = getTraitType(trait);
           const isRequired = isTraitRequired(trait);

@@ -8,8 +8,7 @@ import { isTupleField } from '../../../traits/trait-info';
 import { useAppWorld } from '../use-app-world';
 import { useWorldVersion } from '../use-app-data';
 import { Empty } from '../ui/row';
-import { Field, Fields } from './fields';
-import styles from './fields.module.css';
+import { Field, FieldList, Fields } from './fields';
 
 /** The live value of one trait on one entity. */
 export function TraitValue({ entity, trait }: { entity: Entity; trait: Trait }) {
@@ -33,12 +32,12 @@ export function TraitValue({ entity, trait }: { entity: Entity; trait: Trait }) 
   const isPlain = getConstructorName(value) === 'Object' && getChildEntries(value).length > 0;
   const isTuple = (key: string) => isTupleField(trait, key);
   return (
-    <div className={styles.fields}>
+    <FieldList>
       {isPlain ? (
         <Fields data={value} onEdit={edit} isTuple={isTuple} />
       ) : (
         <Field name="value" data={value} onEdit={edit} defaultOpen />
       )}
-    </div>
+    </FieldList>
   );
 }

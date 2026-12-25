@@ -69,9 +69,11 @@ export function getTraitSource(trait: Trait): Source | undefined {
 
 /**
  * Where the world keeps a trait. One that declares no storage starts in the tables, and the world
- * moves it out when it is added and removed too often or splits its entities too finely.
+ * moves it out when it is added and removed too often or splits its entities too finely. The state
+ * of a machine is always outside of them.
  */
 export function getTraitStorage(world: World, trait: Trait): TraitStorage | 'moved to sparse' {
+  if (isMachineState(trait)) return 'sparse';
   const instance = world[$internal].traitInstances[trait.id];
   if (instance === undefined) return trait.storage;
   if (instance.splits) return 'table';

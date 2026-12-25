@@ -9,7 +9,7 @@ import { navigationActions } from '../../../navigation/actions';
 import { useAppWorld } from '../use-app-world';
 import { useWorldVersion } from '../use-app-data';
 import { Button } from '../ui/button';
-import { FilterIcon, FitIcon } from '../ui/icons';
+import { FilterIcon, FitIcon, GraphIcon, GroupIcon, TreeIcon } from '../ui/icons';
 import { Empty } from '../ui/row';
 import { ScrollArea } from '../ui/scroll-area';
 import { Select } from '../ui/select';
@@ -89,29 +89,18 @@ export function RelationGraph({ relationTraits }: RelationGraphProps) {
   return (
     <div className={styles.container}>
       <Toolbar>
-        <Button
-          active={mode === 'graph'}
-          title="Entities and how they relate"
-          onClick={() => setMode('graph')}
-        >
-          Graph
+        <Button icon active={mode === 'graph'} tooltip="Graph" onClick={() => setMode('graph')}>
+          <GraphIcon />
         </Button>
-        <Button
-          active={mode === 'tree'}
-          title="Hierarchy of one relation"
-          onClick={() => setMode('tree')}
-        >
-          Tree
+        <Button icon active={mode === 'tree'} tooltip="Tree" onClick={() => setMode('tree')}>
+          <TreeIcon />
         </Button>
         <Spacer />
         {mode === 'graph' && (
           <>
             {pinned.size > 0 && (
-              <Button
-                title="Merge pinned entities back into their groups"
-                onClick={() => setPicked([])}
-              >
-                Regroup
+              <Button icon tooltip="Regroup entities" onClick={() => setPicked([])}>
+                <GroupIcon />
               </Button>
             )}
             <Button icon tooltip="Fit to view" onClick={() => setFitSignal(fitSignal + 1)}>
@@ -168,7 +157,7 @@ export function RelationGraph({ relationTraits }: RelationGraphProps) {
           onNodeClick={(node) => setOpenNodeId(node.id)}
           onNodeHover={hoverNode}
         >
-          <Empty>{relations.length === 0 ? 'No relations defined' : 'No relations in use'}</Empty>
+          <Empty>{relations.length === 0 ? 'No relations' : 'No relations in use'}</Empty>
         </GraphCanvas>
       )}
 
@@ -177,7 +166,7 @@ export function RelationGraph({ relationTraits }: RelationGraphProps) {
           {treeRelation ? (
             <RelationTree key={treeRelation.trait.id} relation={treeRelation} />
           ) : (
-            <Empty>No relations defined</Empty>
+            <Empty>No relations</Empty>
           )}
         </ScrollArea>
       )}

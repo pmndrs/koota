@@ -5,6 +5,7 @@ import {
   f32,
   getEntityId,
   identifier,
+  machine,
   relation,
   type Trait,
   trait,
@@ -150,7 +151,7 @@ describe('Devtools', () => {
     second.remove(IsDevtoolsSelected);
     refresh();
     expect(getTitle(second)).toBeNull();
-    expect(screen.getByText('+ Add')).toBeTruthy();
+    expect(screen.getByLabelText('Spawn entity')).toBeTruthy();
   });
 
   it('names an entity by its identifier and finds it by name or id', () => {
@@ -244,11 +245,11 @@ describe('Devtools', () => {
 
     pressAlt('KeyI');
     pressAlt('KeyM');
-    expect(screen.queryByText('+ Add')).toBeNull();
+    expect(screen.queryByLabelText('Spawn entity')).toBeNull();
     expect(world.has(IsDevtoolsInspecting)).toBe(false);
 
     pressAlt('KeyM');
-    expect(screen.getByText('+ Add')).toBeTruthy();
+    expect(screen.getByLabelText('Spawn entity')).toBeTruthy();
   });
 
   it('spawns an entity from the list and destroys it from its page', () => {
@@ -257,7 +258,7 @@ describe('Devtools', () => {
     const before = [...world.entities];
 
     openTab('Entities');
-    fireEvent.click(screen.getByText('+ Add'));
+    fireEvent.click(screen.getByLabelText('Spawn entity'));
     const [spawned] = world.entities.filter((entity) => !before.includes(entity));
     expect(screen.getByText(`Entity ${getEntityId(spawned)}`)).toBeTruthy();
 
@@ -290,16 +291,19 @@ describe('Devtools', () => {
   });
 
   it('leads from an entity to its archetype', () => {
+    // Lists only render the rows in view, and jsdom has no layout.
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(500);
     const world = createWorld();
     const entity = world.spawn(Health, IsDevtoolsSelected);
     world.spawn(Health);
     render(<Devtools world={world} />);
     expect(within(getFact('id')).getByText(getEntityId(entity))).toBeTruthy();
-    expect(within(getFact('archetype')).getByText(getTraitName(Health))).toBeTruthy();
+    // Two numbers of about 8 bytes.
+    expect(within(getFact('size')).getByText('~16 B')).toBeTruthy();
 
     entity.add(IsPlayer);
     refresh();
-    fireEvent.click(within(getFact('archetype')).getByText(getTraitName(IsPlayer)));
+    fireEvent.click(screen.getByTitle(`${getTraitName(Health)}, ${getTraitName(IsPlayer)}`));
     expect(within(getFact('rows')).getByText('1')).toBeTruthy();
     expect(within(getFact('spare')).getByText('3')).toBeTruthy();
   });
@@ -380,19 +384,24 @@ describe('Devtools', () => {
     const world = createWorld();
     const Selected = trait({ since: f32(0) }).setStorage('sparse');
     const Likes = relation();
-    const [a, b] = [world.spawn(Selected), world.spawn()];
-    world.spawn(Likes(a), Likes(b));
+    const ChildOf = relation({ exclusive: true });
+    const Idle = trait();
+    const Work = machine({ states: { Idle }, initial: Idle });
+    const [a, b] = [world.spawn(Selected, Work), world.spawn()];
+    world.spawn(Likes(a), Likes(b), ChildOf(a));
     render(<Devtools world={world} />);
 
     fireEvent.click(screen.getByText('Sparse'));
     const getRow = (trait: Trait) =>
-      screen.getByText(getTraitName(trait)).closest('[role=button]')!.textContent;
-    expect(getRow(Selected)).toMatch(/1$/);
+      screen.getByText(getTraitName(trait)).closest<HTMLElement>('[role=button]')!;
+    expect(getRow(Selected).textContent).toMatch(/1$/);
     // A typed field takes 4 bytes for each of 1024 entity ids.
-    expect(screen.getByTitle('Kept by entity id, 4 KB')).toBeTruthy();
-    // One entity is linked to two others.
-    expect(getRow(Likes[$internal].trait)).toMatch(/1$/);
+    expect(within(getRow(Selected)).getByTitle('Kept by entity id, 4 KB')).toBeTruthy();
+    // One entity is linked to two others by one relation, and never to more than one by the other.
+    expect(getRow(Likes[$internal].trait).textContent).toMatch(/1$/);
     expect(getFact('links').textContent).toBe('links2');
+    // The state of a machine starts out here.
+    expect(getRow(Idle).textContent).not.toContain('moved here');
 
     fireEvent.click(screen.getByText('Sparse'));
     expect(screen.queryByText('links')).toBeNull();
@@ -463,7 +472,7 @@ describe('Devtools', () => {
 
     fireEvent.click(screen.getByLabelText('More'));
     fireEvent.click(screen.getByText('Relations'));
-    expect(screen.getByText('Graph')).toBeTruthy();
+    expect(screen.getByLabelText('Graph')).toBeTruthy();
     expect(screen.getByLabelText('Relations')).toBeTruthy();
 
     openTab('World');

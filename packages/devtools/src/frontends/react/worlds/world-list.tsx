@@ -11,7 +11,7 @@ export function WorldList() {
       items={useTrait(usePanel(), AppWorlds)!}
       keyOf={(appWorld) => appWorld}
       renderRow={(appWorld) => <WorldRow appWorld={appWorld} />}
-      emptyMessage="No worlds yet"
+      emptyMessage="No worlds"
     />
   );
 }

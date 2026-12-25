@@ -1,4 +1,5 @@
-import { type MouseEvent, useLayoutEffect, useRef, useState } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { ValuePath } from '../../../entities/edits';
 import { CutText, useWholeText } from '../ui/cut-text';
 import { cx } from '../ui/cx';
@@ -22,6 +23,26 @@ function canEdit(parent: object, key: string): boolean {
 function parseAs(current: number | string, text: string): number | string | undefined {
   if (typeof current === 'string') return text;
   return text.trim() === '' || Number.isNaN(Number(text)) ? undefined : Number(text);
+}
+
+/** Fields, which are closer together than rows that lead somewhere. */
+export function FieldList({ children }: { children: ReactNode }) {
+  return <div className={styles.fields}>{children}</div>;
+}
+
+interface FieldTextProps {
+  name: string;
+  children: string;
+}
+
+/** The parts of a field that is only text. */
+export function FieldText({ name, children }: FieldTextProps) {
+  return (
+    <>
+      <CutText className={styles.name}>{name}</CutText>
+      <CutText className={styles.preview}>{children}</CutText>
+    </>
+  );
 }
 
 interface FieldsProps {
@@ -80,12 +101,7 @@ export function Field(props: FieldProps) {
     <Fold
       canOpen={entries.length > 0}
       defaultOpen={defaultOpen}
-      row={
-        <>
-          <CutText className={styles.name}>{name}</CutText>
-          <CutText className={styles.preview}>{previewValue(data)}</CutText>
-        </>
-      }
+      row={<FieldText name={name}>{previewValue(data)}</FieldText>}
     >
       <Fields data={data} path={path} onEdit={onEdit} />
     </Fold>

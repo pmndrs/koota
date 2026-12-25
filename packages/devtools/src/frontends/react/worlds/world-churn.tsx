@@ -5,7 +5,7 @@ import { useWorldChurn } from '../use-app-data';
 import { useAppWorld } from '../use-app-world';
 import { Level } from '../ui/bar';
 import { Fold } from '../ui/fold';
-import { formatCount, formatPercent } from '../ui/format-count';
+import { formatPercent } from '../ui/format-count';
 import { Link } from '../ui/link';
 import { Section } from '../ui/page';
 import { Empty, RowCount, RowName, RowStack } from '../ui/row';
@@ -21,12 +21,7 @@ export function WorldChurn() {
   const churning = useWorldChurn(useAppWorld()).filter(({ level }) => level > 0);
 
   return (
-    <Section
-      label="Churning"
-      meta={formatCount(churning.length)}
-      info={<ChurnInfo />}
-      defaultOpen={false}
-    >
+    <Section label="Churning" meta={churning.length} info={<ChurnInfo />} defaultOpen={false}>
       {churning.length === 0 && <Empty>No traits</Empty>}
       {churning.map((churn) => (
         <Fold

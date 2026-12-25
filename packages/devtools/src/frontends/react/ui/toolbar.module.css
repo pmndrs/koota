@@ -4,9 +4,15 @@
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
-  min-height: var(--header-height);
-  padding: 5px var(--edge);
+  min-height: 29px;
+  margin: 0 var(--edge) 2px;
+  padding: 5px 0;
   border-bottom: 1px solid var(--border);
+}
+
+/* A word is in line with the edge, as the glyph of an icon is */
+.toolbar > button:first-child:not([aria-label]) {
+  margin-left: -6px;
 }
 
 .spacer {

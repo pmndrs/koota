@@ -1,6 +1,6 @@
 import { getArchetypeName } from '../../../archetypes/archetype-groups';
 import { type Archetype, getArchetypeTraits } from '../../../archetypes/archetypes';
-import { hasObjects, readTableSize } from '../../../storage/memory';
+import { hasObjects, readRowSize, readTableSize } from '../../../storage/memory';
 import { readQueryArchetypes } from '../../../queries/queries';
 import { getTraitColumns } from '../../../traits/trait-info';
 import { useArchetypeSparse, useWorldQueries } from '../use-app-data';
@@ -26,7 +26,7 @@ export function ArchetypeDetail({ archetype }: { archetype: Archetype }) {
   const { label, title } = getArchetypeName(world, archetype);
   const { id, entities, capacity } = archetype;
   const size = readTableSize(archetype);
-  const rowSize = formatSize({ ...size, bytes: size.bytes / capacity });
+  const rowSize = formatSize(readRowSize(archetype));
   const objects = hasObjects(archetype) ? ' and its objects' : '';
 
   return (
@@ -60,7 +60,7 @@ export function ArchetypeDetail({ archetype }: { archetype: Archetype }) {
           {sparse.map(([trait, { count, shares }]) => (
             <TraitRow key={trait.id} trait={trait} bar={<Marks shares={shares} />}>
               <RowCount title={`${formatCount(count)} of ${formatAmount(entities.length, 'row')}`}>
-                {formatCount(count)}
+                {count}
               </RowCount>
             </TraitRow>
           ))}

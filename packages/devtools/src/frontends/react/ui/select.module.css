@@ -6,6 +6,11 @@
   min-width: 0;
 }
 
+/* The arrow is what lines up with the edge */
+.root:last-child {
+  margin-right: -6px;
+}
+
 .select {
   all: unset;
   field-sizing: content;

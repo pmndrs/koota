@@ -156,7 +156,7 @@ export function ArchetypeList({ archetypes, sparse }: ArchetypeListProps) {
         />
         <RowStack bar={capacity > 0 && bar} length={length} title={title}>
           <RowName quiet={count === 0} added={place !== null}>
-            <RowCount title={title}>{formatCount(count)}</RowCount>
+            <RowCount title={title}>{count}</RowCount>
             {place ? names.join(', ') : first}
             {!place && others.length > 0 && <RowKey>, {others.join(', ')}</RowKey>}
           </RowName>

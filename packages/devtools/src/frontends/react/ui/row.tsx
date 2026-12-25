@@ -2,6 +2,7 @@ import type { CSSProperties, HTMLAttributes, KeyboardEvent, ReactNode } from 're
 import { createContext, useContext } from 'react';
 import { CutText } from './cut-text';
 import { cx } from './cx';
+import { formatCount } from './format-count';
 import styles from './row.module.css';
 
 /** How far the rows below are set in. Null outside of any row. */
@@ -76,8 +77,12 @@ export function RowIcon(props: PartProps) {
 }
 
 /** A quiet detail after a name, such as a generation, a key or a state. */
-export function RowMeta(props: PartProps) {
-  return <CutText {...props} className={styles.meta} />;
+export function RowMeta({ children, ...props }: PartProps) {
+  return (
+    <CutText {...props} className={styles.meta}>
+      {typeof children === 'number' ? formatCount(children) : children}
+    </CutText>
+  );
 }
 
 /** The label of a value. */
@@ -116,8 +121,12 @@ export function RowStack({ bar, length = 1, title, children }: RowStackProps) {
 }
 
 /** How many of something there are, at the right edge. */
-export function RowCount(props: PartProps) {
-  return <span {...props} className={styles.count} />;
+export function RowCount({ children, ...props }: PartProps) {
+  return (
+    <span {...props} className={styles.count}>
+      {typeof children === 'number' ? formatCount(children) : children}
+    </span>
+  );
 }
 
 /** Controls at the right edge that appear when the row is hovered. Their clicks stay with them. */

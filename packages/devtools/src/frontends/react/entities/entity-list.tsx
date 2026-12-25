@@ -8,6 +8,7 @@ import { navigationActions } from '../../../navigation/actions';
 import { useWorldEntities } from '../use-app-data';
 import { useAppWorld } from '../use-app-world';
 import { Button } from '../ui/button';
+import { AddIcon } from '../ui/icons';
 import { TextInput } from '../ui/text-input';
 import { Toolbar } from '../ui/toolbar';
 import { formatAltKey } from '../ui/use-hotkeys';
@@ -58,8 +59,8 @@ export function WorldEntityList({ isInspecting }: { isInspecting: boolean }) {
           }
         />
         {getWorldEntity(world) !== null && (
-          <Button title="Spawn an entity" onClick={() => openEntity(world.spawn())}>
-            + Add
+          <Button icon tooltip="Spawn entity" onClick={() => openEntity(world.spawn())}>
+            <AddIcon />
           </Button>
         )}
       </Toolbar>

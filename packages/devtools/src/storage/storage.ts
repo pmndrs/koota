@@ -1,4 +1,5 @@
 import { $internal, type Entity, type Trait, type World } from '@koota/core';
+import { NO_TARGET } from '@koota/core/src/relation/target-pages';
 import { pickArchetypeGroups, readArchetypeGroups } from '../archetypes/archetype-groups';
 import { type Archetype, readArchetypes } from '../archetypes/archetypes';
 import { createSparseTest, readSparseCounts } from '../entities/membership';
@@ -124,7 +125,8 @@ export function readLinkCount(world: World, trait: Trait): number {
   let count = 0;
   for (const page of entityIndex.ownedPages) {
     for (const targets of pages?.[page] ?? []) {
-      if (targets !== undefined) count += Array.isArray(targets) ? targets.length : 1;
+      if (targets === undefined || targets === NO_TARGET) continue;
+      count += Array.isArray(targets) ? targets.length : 1;
     }
   }
   return count;

@@ -52,6 +52,12 @@ export function readTableSize({ id, instances }: Archetype): Size {
   return measure(instances.flatMap((instance) => getColumns(instance, id)));
 }
 
+/** What each row of a table takes, which is the same for all of its entities. */
+export function readRowSize(archetype: Archetype): Size {
+  const { bytes, isEstimate } = readTableSize(archetype);
+  return { bytes: bytes / (archetype.capacity || 1), isEstimate };
+}
+
 /** Whether a table refers to objects, which its size leaves out. */
 export function hasObjects({ id, instances }: Archetype): boolean {
   return instances
