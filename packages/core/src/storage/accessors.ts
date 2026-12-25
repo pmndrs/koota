@@ -1,5 +1,6 @@
 import { assertsEnabled } from '../build-flags';
 import { compileFunction } from '../compile-function';
+import { growPageTable, setPage } from '../entity/page-table';
 import type { TraitAccessors } from '../trait/types';
 import { createCursorCompiler } from './cursors';
 import { NumericField } from './numeric';
@@ -155,7 +156,7 @@ function createSoAAddFunction(schema: Schema): AddAccessor {
   // Pages for every key are created together, so the first key stands in for all of them.
   // Only the world's first leased page starts short. Later pages need no growth.
   const pages = keys
-    .map((key) => `store.${key}[p] = createColumn(schema.${key}, capacity);`)
+    .map((key) => `setPage(store.${key}, p, createColumn(schema.${key}, capacity));`)
     .join(' ');
   const writes = compileSoAWrites(schema);
 
@@ -164,6 +165,7 @@ function createSoAAddFunction(schema: Schema): AddAccessor {
     'schema',
     'createColumn',
     'growColumns',
+    'setPage',
     `
       ${bindDefaults(schema)}
       function ensurePage(ctx, store, p, o, page) {
@@ -180,7 +182,7 @@ function createSoAAddFunction(schema: Schema): AddAccessor {
         ${writes}
       };
       `
-  )(schema, createColumn, growColumns) as AddAccessor;
+  )(schema, createColumn, growColumns, setPage) as AddAccessor;
 }
 
 /**
@@ -371,8 +373,11 @@ function createSoARecordFunction(schema: Schema): () => any {
 function createAoSAddFunction(schema: Schema): AddAccessor {
   return (_ctx, index, store, value) => {
     const p = index >>> 10;
-    if (!store[p]) store[p] = [];
-    store[p][index & 1023] = value ?? (schema as () => unknown)();
+    const o = index & 1023;
+    const page = store[p] ?? setPage(store, p, []);
+    // The page is filled up to the entity, so it stays a packed list as a column is.
+    if (page.length < o) growPageTable(page, o, undefined);
+    page[o] = value ?? (schema as () => unknown)();
   };
 }
 

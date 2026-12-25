@@ -49,7 +49,7 @@ export type IdentifierIndex = {
   /** Remember each assignment's scope independently of relation destruction order. */
   scopeTargets: (Entity | undefined)[][] | undefined;
   /** Entity id to its shared-owner offset. Allocated only when a key is shared. */
-  positions: number[][] | undefined;
+  positions: (number | undefined)[][] | undefined;
   /** Static queries that filter by a key, so an assignment visits only the queries for its key. */
   queries: Map<IdentifierKey, QueryInstance[]>;
 };

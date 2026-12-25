@@ -2,6 +2,7 @@ import { isTraitQuiet } from '../archetype/graph';
 import { markRow, unmarkRow } from '../archetype/marks';
 import { readArchetypeId } from '../archetype/row-pages';
 import { getEntityId } from '../entity/handle';
+import { setPage } from '../entity/page-table';
 import type { Entity } from '../entity/types';
 import { listeners } from '../hook/hook';
 import { noop } from '../storage/accessors';
@@ -241,7 +242,7 @@ export /* @inline */ function writeStamp(pages: Float64Array[], eid: number, val
 
 /** The page of an entity's stamp, made when it is not there. */
 export /* @inline */ function readStampPage(pages: Float64Array[], eid: number): Float64Array {
-  return (pages[eid >>> 10] ??= new Float64Array(1096));
+  return pages[eid >>> 10] ?? setPage(pages, eid >>> 10, new Float64Array(1096));
 }
 
 /** Writes one stamp into its page, for a caller that stamps many entities of one page. */
@@ -254,7 +255,7 @@ export /* @inline */ function writePageStamp(page: Float64Array, eid: number, va
 
 /** Writes one stamp and leaves its block as it is, for a table nobody reads by block. */
 export /* @inline */ function setStamp(pages: Float64Array[], eid: number, value: number) {
-  (pages[eid >>> 10] ??= new Float64Array(1096))[eid & 1023] = value;
+  (pages[eid >>> 10] ?? setPage(pages, eid >>> 10, new Float64Array(1096)))[eid & 1023] = value;
 }
 
 /** Zero for an entity nothing was recorded for. */
@@ -282,7 +283,7 @@ export function markNewStamps(
       if (page[1088 + group] <= since) continue;
       for (let block = group << 3, end = block + 8; block < end; block++) {
         if (page[1024 + block] <= since) continue;
-        const marked = (marks[p] ??= new Uint32Array(33));
+        const marked = marks[p] ?? setPage(marks, p, new Uint32Array(33));
         const word = block >> 1;
         let bits = marked[word] | 0;
         for (let i = block << 4, last = i + 16; i < last; i++) {

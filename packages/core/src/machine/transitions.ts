@@ -1,7 +1,8 @@
 import { assertsEnabled } from '../build-flags';
 import { holdNotify, holdReconcile, notifyWrite } from '../command/batch';
 import type { WriteBatch } from '../command/types';
-import { getEntityId } from '../entity/handle';
+import { getEntityId, PAGE_SIZE } from '../entity/handle';
+import { setPage } from '../entity/page-table';
 import type { Entity } from '../entity/types';
 import { emit } from '../hook/hook';
 import { $internal } from '../internal';
@@ -234,8 +235,12 @@ function reconcileTransition(
 }
 
 function advanceMachineRevision(data: MachineInstance, eid: number) {
-  const revisions = (data.revisions[eid >>> 10] ??= []);
-  revisions[eid & 1023] = (revisions[eid & 1023] ?? 0) + 1;
+  const revisions = data.revisions[eid >>> 10] ?? openMachineRevisions(data, eid >>> 10);
+  revisions[eid & 1023]++;
+}
+
+function openMachineRevisions(data: MachineInstance, pageId: number): Int32Array {
+  return setPage(data.revisions, pageId, new Int32Array(PAGE_SIZE));
 }
 
 /** Makes the record of the first state while the entity is reserved. */
