@@ -1,5 +1,6 @@
 import { $internal, createWorld, relation, trait } from '@koota/core';
 import { describe, expect, it } from 'vitest';
+import { getWorldEntity } from '../src/devtools/model/entity-info';
 import {
   readEntityTraits,
   readTraitCounts,
@@ -49,13 +50,16 @@ describe('membership', () => {
     expect(readEntityTraits(world, bullet)).toEqual([]);
   });
 
-  it('leaves the world entity out, like a query does', () => {
+  it('finds the world entity, which a query skips', () => {
     const world = createWorld();
     world.add(IsPlayer, IsPicked);
+    const player = world.spawn(IsPlayer);
+    const worldEntity = getWorldEntity(world);
 
-    expect(readTraitEntities(world, IsPlayer)).toEqual([]);
-    expect(readTraitEntities(world, IsPicked)).toEqual([]);
-    expect(readTraitCounts(world).get(IsPlayer)).toBe(0);
+    expect(readTraitEntities(world, IsPlayer)).toEqual([worldEntity, player]);
+    expect(readTraitEntities(world, IsPicked)).toEqual([worldEntity]);
+    expect(readTraitCounts(world).get(IsPlayer)).toBe(2);
+    expect(readTraitCounts(world).get(IsPicked)).toBe(1);
   });
 
   it('is empty for traits the world has never seen', () => {
