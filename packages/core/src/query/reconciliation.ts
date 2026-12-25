@@ -910,7 +910,6 @@ function reconcileBatchWrites(
 /**
  * The reconcile phase of every pair write. The entity lost the previous target, gained the new
  * one, or both, and `kept` tells whether it held the relation before the write and still does.
- * The anchored queries of the targets it holds are matched by the first step that reaches them.
  */
 export function reconcileRelationMove(
   ctx: WorldContext,
@@ -923,13 +922,12 @@ export function reconcileRelationMove(
   if (instance.subscribedQueryCount && ctx.queryRoot === undefined) {
     return batchQueryUpdates(ctx, entity, reconcileRelationMove, instance, previous, target, kept);
   }
-  let anchored = instance.anchorRelations.length !== 0;
+  const anchored = instance.anchorRelations.length !== 0;
   if (previous !== undefined) {
     if (anchored) {
       // The entity no longer lists the target it lost, so the queries of that target are named.
       reconcileTargetQueries(ctx, entity, previous, 0);
       reconcileAnchoredQueries(ctx, entity, instance, 0);
-      anchored = false;
     }
     reconcileRelationQueries(ctx, instance, entity, previous, 'remove', false);
   }
@@ -940,7 +938,10 @@ export function reconcileRelationMove(
   if (!kept && (instance.queries.length || instance.trackingQueries.length)) {
     // The trait check matches the anchored queries as well.
     reconcileTraitQueries(ctx, entity, instance, 'add');
-  } else if (anchored) reconcileAnchoredQueries(ctx, entity, instance, 0);
+  } else if (anchored && previous === undefined) {
+    // A write that lost a target has matched them above.
+    reconcileAnchoredQueries(ctx, entity, instance, 0);
+  }
   reconcileRelationQueries(ctx, instance, entity, target, 'add', false);
   if (kept && instance.trackingQueries.length !== 0) {
     reconcileTrackingQueries(ctx, entity, instance, 'add');
