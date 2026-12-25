@@ -375,9 +375,12 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   identifier: IdentifierIndex | undefined;
   machine: MachineInstance | undefined;
   relationSourcesByTarget?: RelationSources[];
-  /** Last target whose target flag bit was written for this relation. */
-  lastFlaggedTarget: number;
-  /** Active pair count for exclusive relations. */
+  /**
+   * The id openRelationSources flagged last, so a run of pairs with one target flags it once. A
+   * handle would not do, since browsers box the larger ones.
+   */
+  lastFlaggedId: number;
+  /** How many entities hold a target of an exclusive relation, kept by putTarget and clearTarget. */
   activePairs: number;
   /** Ordered projections of the sources of each target. */
   orderedTraits: TraitInstance<OrderedRelation>[] | undefined;

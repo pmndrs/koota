@@ -72,6 +72,7 @@ function createRelation<S extends RelationSchema = Record<string, never>>(
     sharedTargets: undefined,
     sharedTargetPageCount: 0,
     autoDestroy,
+    ordersSources: autoDestroy === 'source',
     scopedIdentifiers: undefined,
     records: undefined,
   };

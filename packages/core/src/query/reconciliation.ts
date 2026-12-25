@@ -5,8 +5,7 @@ import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import type { IdentifierKey, IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
-import { NO_TARGET } from '../relation/target-pages';
-import { getRelationSources } from '../relation/targets';
+import { getRelationSources, getStoredRelationTargets } from '../relation/targets';
 import { holdsTrait, stampTrait } from '../trait/membership';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -539,12 +538,10 @@ function reconcileAnchoredQueries(
   seen: number
 ) {
   const relations = instance.anchorRelations;
-  const eid = getEntityId(entity);
   for (let r = 0; r < relations.length; r++) {
-    const targets = relations[r].relationTargets?.[eid >>> 10]?.[eid & 1023];
-    if (targets === undefined || targets === NO_TARGET) continue;
+    const targets = getStoredRelationTargets(relations[r], entity);
     if (typeof targets === 'number') {
-      reconcileTargetQueries(ctx, entity, targets as Entity, dying, seen);
+      reconcileTargetQueries(ctx, entity, targets, dying, seen);
     } else {
       for (let i = 0; i < targets.length; i++) {
         reconcileTargetQueries(ctx, entity, targets[i], dying, seen);
@@ -607,10 +604,11 @@ export function reconcilePairQueries(
   eventType: EventType,
   trackingOnly: boolean
 ): void {
-  if (!trackingOnly && instance.anchorRelations.length !== 0) {
+  if (instance.anchorRelations.length !== 0) {
     // The entity no longer lists a target it lost, so the queries of that target are named here.
-    if (eventType === 'remove') reconcileTargetQueries(ctx, entity, target, false, 0);
-    reconcileAnchoredQueries(ctx, entity, instance, false, 0);
+    // A removal that only concerns trackers is one of a dying entity, which can only leave.
+    if (eventType === 'remove') reconcileTargetQueries(ctx, entity, target, trackingOnly, 0);
+    if (!trackingOnly) reconcileAnchoredQueries(ctx, entity, instance, false, 0);
   }
   const queries = instance.relationQueries;
   for (let i = 0; i < queries.length; i++) {
@@ -686,10 +684,13 @@ function exitDyingQueries(
   if (targets !== undefined) exitStaticQueries(ctx, entity, instance.relationQueries);
   if (instance.anchorRelations.length !== 0) reconcileAnchoredQueries(ctx, entity, instance, true, 0);
   if (instance.trackingQueries.length !== 0) exitTrackingQueries(entity, instance);
-  if (targets !== undefined && instance.relationQueries.length !== 0) {
+  if (
+    targets !== undefined &&
+    (instance.relationQueries.length !== 0 || instance.anchorRelations.length !== 0)
+  ) {
     if (typeof targets === 'number')
-      reconcileRelationQueries(ctx, instance, entity, targets, 'remove', true);
-    else for (const t of targets) reconcileRelationQueries(ctx, instance, entity, t, 'remove', true);
+      reconcilePairQueries(ctx, instance, entity, targets, 'remove', true);
+    else for (const t of targets) reconcilePairQueries(ctx, instance, entity, t, 'remove', true);
   }
 }
 
@@ -1042,10 +1043,9 @@ export function bindDirectTargetFilter(
   ) => {
     for (let i = 0; i < sources.length; i++) {
       const source = sources[i];
-      const eid = getEntityId(source);
       if (
         (targetMatches ||
-          hasOtherMatchingTarget(relation.relationTargets?.[eid >>> 10]?.[eid & 1023], matches)) &&
+          hasOtherMatchingTarget(getStoredRelationTargets(relation, source), matches)) &&
         matchesQuery(ctx, query, source)
       ) {
         addEntityToQuery(query, source);
@@ -1063,10 +1063,10 @@ export function bindDirectTargetFilter(
 }
 
 function hasOtherMatchingTarget(
-  targets: number | Entity[] | undefined,
+  targets: Entity | readonly Entity[],
   matches: { has(entity: Entity): boolean }
 ) {
-  if (!Array.isArray(targets) || targets.length < 2) return false;
+  if (typeof targets === 'number' || targets.length < 2) return false;
   for (let i = 0; i < targets.length; i++) if (matches.has(targets[i])) return true;
   return false;
 }

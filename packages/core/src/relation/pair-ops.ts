@@ -8,7 +8,7 @@ import { $internal } from '../internal';
 import { EMPTY_MASK_PAGE } from '../trait/mask-table';
 import type { Trait } from '../trait/types';
 import { NO_TARGET } from './target-pages';
-import { flagTarget } from './targets';
+import { openRelationSources } from './targets';
 import type { Relation } from './types';
 
 type PairAdder = (entity: Entity, target: Entity) => void;
@@ -32,7 +32,7 @@ export function createPairAdder(relation: Relation<Trait>, written: PairAdder): 
     'written',
     'owners',
     'emptyMask',
-    'flag',
+    'open',
     'unbound',
     `// add pair ${trait.id}
     var fastCtx = unbound, fastInst = null, fastTargets = null, fastMasks = null;
@@ -84,19 +84,13 @@ export function createPairAdder(relation: Relation<Trait>, written: PairAdder): 
                 fastInst.activePairs++;
                 fastInst.membership++;
                 fastInst.version++;
-                if (fastInst.lastFlaggedTarget !== target) {
-                  flag(fastCtx, tid);
-                  fastInst.lastFlaggedTarget = target;
-                }
+                if (fastInst.lastFlaggedId !== tid) open(fastCtx, fastInst, target);
                 return;
               }
             } else {
               page[o] = target;
               fastInst.version++;
-              if (fastInst.lastFlaggedTarget !== target) {
-                flag(fastCtx, tid);
-                fastInst.lastFlaggedTarget = target;
-              }
+              if (fastInst.lastFlaggedId !== tid) open(fastCtx, fastInst, target);
               return;
             }
           }
@@ -104,7 +98,7 @@ export function createPairAdder(relation: Relation<Trait>, written: PairAdder): 
       }
       return slow(entity, target);
     };`
-  )(def, written, sharedPageOwners, EMPTY_MASK_PAGE, flagTarget, UNBOUND) as PairAdder;
+  )(def, written, sharedPageOwners, EMPTY_MASK_PAGE, openRelationSources, UNBOUND) as PairAdder;
 }
 
 /**
