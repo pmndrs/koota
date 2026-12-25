@@ -3,6 +3,7 @@ import { assertEntityAllocated } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
+import { getKeyEntry } from './entries';
 import type { Identifier, IdentifierKey, IdentifierPair, KeyEntry } from './types';
 
 /** The entry of a root key, which can be vacant. The caller may inspect it until the next mutation. */
@@ -50,7 +51,7 @@ export function lookupAllIdentifierScopes(ctx: WorldContext, pair: IdentifierPai
   const result = lookupAllIdentifiers(ctx, pair, undefined);
   const scopes = ctx.traitInstances[pair.identifier.id]?.identifier?.scopes;
   if (scopes !== undefined) {
-    for (const scope of scopes.values()) {
+    for (const scope of scopes) {
       const entry = scope.entries.get(pair.target);
       if (entry?.owner === undefined) continue;
       if (entry.owners === undefined) result.push(entry.owner);
@@ -67,7 +68,7 @@ export /* @inline @pure */ function hasIdentifier(
 ): boolean {
   const index = ctx.traitInstances[pair.identifier.id]?.identifier;
   const eid = getEntityId(entity);
-  return index?.targets[eid >>> 10]?.[eid & 1023]?.key === pair.target;
+  return index !== undefined && getKeyEntry(index, eid)?.key === pair.target;
 }
 
 export /* @inline */ function getIdentifierTarget<K extends IdentifierKey>(

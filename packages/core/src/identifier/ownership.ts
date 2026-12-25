@@ -21,7 +21,7 @@ import {
 import { getTraitInstance, registerTrait } from '../trait/registry';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { findKeyEntry, getKeyEntry, releaseKey, takeKey } from './entries';
+import { ensureKeyEntry, getKeyEntry, releaseKey, takeKey } from './entries';
 import type { IdentifierKey, IdentifierPair, KeyEntry } from './types';
 
 /**
@@ -34,7 +34,7 @@ export function addIdentifierPair(
   pair: IdentifierPair,
   batch: WriteBatch | undefined
 ) {
-  const trait = pair.identifier[$internal].trait;
+  const { trait, scope: scopeRelation, exclusive } = pair.identifier[$internal];
   let data = getTraitInstance(ctx.traitInstances, trait);
   if (!data) {
     registerTrait(ctx, trait);
@@ -45,15 +45,13 @@ export function addIdentifierPair(
   const held = getKeyEntry(index, getEntityId(entity));
   const previous = held?.key;
   if (previous === pair.target) return;
-  const { scope: scopeRelation, exclusive } = pair.identifier[$internal];
   const parent =
     scopeRelation === undefined ? undefined : getExclusiveTarget(ctx, scopeRelation, entity);
-  const entry = findKeyEntry(index, parent, pair.target);
-  if (!canClaimIdentifier(ctx, entity, pair, entry?.owner)) return;
-  if (held === undefined) return takeIdentifier(ctx, entity, data, pair, parent, entry, batch);
+  const entry = ensureKeyEntry(index, parent, pair.target);
+  if (!canClaimIdentifier(ctx, entity, pair, entry.owner)) return;
+  if (held === undefined) return takeIdentifier(ctx, entity, data, pair, entry, batch);
 
-  releaseKey(index, entity, held);
-  takeKey(index, entity, parent, pair.target, exclusive, entry);
+  takeKey(index, entity, entry, exclusive);
   reconcileWrite(ctx, entity, batch, reconcileIdentifierAssignment, data, pair, previous, false);
   notifyReplacedTarget(entity, batch, data, previous!);
   notifyTraitAdded(entity, batch, data, pair.target);
@@ -68,12 +66,10 @@ export function takeIdentifier(
   entity: Entity,
   instance: TraitInstance,
   pair: IdentifierPair,
-  parent: Entity | undefined,
-  entry: KeyEntry | undefined,
+  entry: KeyEntry,
   batch: WriteBatch | undefined
 ) {
-  const { exclusive } = pair.identifier[$internal];
-  takeKey(instance.identifier!, entity, parent, pair.target, exclusive, entry);
+  takeKey(instance.identifier!, entity, entry, pair.identifier[$internal].exclusive);
   holdTraitMembership(getEntityId(entity), instance);
   if (instance.quiet && isIdentifierQuiet(instance)) return;
   // The identifier's trait reconciles with the other traits of a batch.
@@ -110,14 +106,7 @@ export function isIdentifierQuiet(instance: TraitInstance): boolean {
 
 /** Release the mapping in both directions and return the key the entity held. */
 export function releaseIdentifier(entity: Entity, data: TraitInstance): IdentifierKey {
-  const eid = getEntityId(entity);
-  const index = data.identifier!;
-  const page = index.targets[eid >>> 10];
-  const entry = page[eid & 1023]!;
-  const { key } = entry;
-  page[eid & 1023] = undefined;
-  releaseKey(index, entity, entry);
-  return key;
+  return releaseKey(data.identifier!, entity);
 }
 
 /** Tell the subscribers of the key an entity holds, before the key is released. */

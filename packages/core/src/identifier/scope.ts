@@ -6,7 +6,7 @@ import { $internal } from '../internal';
 import type { Relation } from '../relation/types';
 import { hasTraitMembership } from '../trait/membership';
 import type { WorldContext } from '../world/types';
-import { findKeyEntry, getKeyEntry, releaseKey, takeKey } from './entries';
+import { ensureKeyEntry, findKeyEntry, getKeyEntry, takeKey } from './entries';
 import { lookupIdentifier, lookupScopedIdentifier } from './lookup';
 import { emitIdentifierRemoval, releaseIdentifierTrait } from './ownership';
 import type { IdentifierPair } from './types';
@@ -49,12 +49,9 @@ export function moveScopedIdentifiers(
   for (const identifier of relation[$internal].scopedIdentifiers!) {
     const data = ctx.traitInstances[identifier.id];
     const index = data?.identifier;
-    const entry = index && getKeyEntry(index, eid);
-    if (entry === undefined) continue;
-    const { key } = entry;
-    releaseKey(index!, entity, entry);
-    const found = findKeyEntry(index!, target, key);
-    takeKey(index!, entity, target, key, identifier[$internal].exclusive, found);
+    const key = index && getKeyEntry(index, eid)?.key;
+    if (key === undefined) continue;
+    takeKey(index!, entity, ensureKeyEntry(index!, target, key), identifier[$internal].exclusive);
     data!.version++;
   }
 }

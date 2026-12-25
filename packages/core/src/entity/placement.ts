@@ -1,5 +1,5 @@
 import { holdPlacedTrait, placeWithTraits } from '../archetype/move';
-import { findKeyEntry } from '../identifier/entries';
+import { ensureKeyEntry } from '../identifier/entries';
 import { takeIdentifier } from '../identifier/ownership';
 import type { IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
@@ -142,9 +142,8 @@ function commitPart(
     commitRelationPair(ctx, instance, entity, target, exclusive, undefined, batch);
   } else if (instance.identifier === undefined) commitInitialState(ctx, entity, instance, batch);
   else if (config !== undefined) {
-    const scope = getScope(configs, scopeSlot);
     const pair = config as IdentifierPair;
-    const entry = findKeyEntry(instance.identifier, scope, pair.target);
-    takeIdentifier(ctx, entity, instance, pair, scope, entry, batch);
+    const entry = ensureKeyEntry(instance.identifier, getScope(configs, scopeSlot), pair.target);
+    takeIdentifier(ctx, entity, instance, pair, entry, batch);
   }
 }

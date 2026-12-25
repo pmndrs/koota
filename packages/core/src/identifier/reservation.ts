@@ -9,7 +9,7 @@ import type { Relation, RelationPair } from '../relation/types';
 import { ensureTraitInstance } from '../trait/registry';
 import type { ConfigurableTrait } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { findKeyEntry, getKeyEntry, reserveKey, vacateKey } from './entries';
+import { ensureKeyEntry, getKeyEntry, reserveKey, vacateKey } from './entries';
 import { isIdentifierPair } from './identifier';
 import type { IdentifierIndex, IdentifierPair, KeyEntry } from './types';
 
@@ -56,12 +56,13 @@ function reservePairKey(ctx: WorldContext, entity: Entity, pair: IdentifierPair)
   // A command under a parent that is gone fails or lands in the root scope when it applies.
   if (scope !== undefined && !isEntityAllocated(ctx.entityIndex, scope)) return;
   const index = ensureTraitInstance(ctx, trait).identifier!;
-  const found = findKeyEntry(index, scope, pair.target);
-  if (found?.owner !== undefined) return;
+  const entry = ensureKeyEntry(index, scope, pair.target);
+  if (entry.owner !== undefined) return;
+  reserveKey(index, entity, entry, true);
   const reserved = ctx.reservedKeys;
   const count = ctx.reservedKeyCount;
   reserved[count] = index;
-  reserved[count + 1] = reserveKey(index, entity, scope, pair.target, true, found);
+  reserved[count + 1] = entry;
   reserved[count + 2] = entity;
   ctx.reservedKeyCount = count + 3;
   runAtRest(ctx, clearReservations);

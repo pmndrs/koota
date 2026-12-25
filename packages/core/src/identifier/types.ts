@@ -45,28 +45,28 @@ export type KeyEntry = {
   /** Every owner, once the key has had more than one. */
   owners: Entity[] | undefined;
   readonly scope: KeyScope;
-  /** Whether the scope's vacant list has the entry. It stays there when its key is taken again. */
-  listed: boolean;
 };
 
 /** The keys under one parent, or the root scope. */
 export type KeyScope = {
-  readonly parent: Entity | undefined;
+  parent: Entity | undefined;
   readonly entries: Map<IdentifierKey, KeyEntry>;
-  /** Entries to reuse for new keys, once each. */
-  readonly vacant: KeyEntry[];
-  /** How many entries have an owner. */
+  /** How many entries have an owner. The others are vacant. */
   owned: number;
+  /** Where the search for a vacant entry goes on. */
+  sweep: Iterator<KeyEntry, undefined> | undefined;
 };
 
 export type IdentifierIndex = {
   /** Entity id to the entry of its key, paged like trait storage. Undefined means no assignment. */
   targets: (KeyEntry | undefined)[][];
   root: KeyScope;
-  /** Parents to their scopes, allocated only for scoped identifiers. */
-  scopes: Map<Entity, KeyScope> | undefined;
-  /** Direct parent-id lookup of the same scopes. */
+  /** The scopes of parents, allocated only for scoped identifiers. */
+  scopes: Set<KeyScope> | undefined;
+  /** Parent id to the same scopes. */
   scopePages: (KeyScope | undefined)[][] | undefined;
+  /** Scopes without an owned key, for the next parents that need one. */
+  vacantScopes: KeyScope[];
   /** Entity id to its shared-owner offset. Allocated only when a key is shared. */
   positions: number[][] | undefined;
   /** Static queries that filter by a key, so an assignment visits only the queries for its key. */

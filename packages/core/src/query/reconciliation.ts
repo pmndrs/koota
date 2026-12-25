@@ -3,6 +3,7 @@ import { runHeldUpdates } from '../command/batch';
 import type { WriteBatch } from '../command/types';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
+import { getKeyEntry } from '../identifier/entries';
 import type { IdentifierKey, IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { getRelationSources } from '../relation/targets';
@@ -632,7 +633,7 @@ function reconcileIdentifiedRelationQueries(
   const eid = getEntityId(entity);
   for (const identifier of instance.relationQueryIdentifiers!) {
     const index = ctx.traitInstances[identifier.id]?.identifier;
-    const key = index?.targets[eid >>> 10]?.[eid & 1023]?.key;
+    const key = index && getKeyEntry(index, eid)?.key;
     if (key === undefined) continue;
     const queries = index!.queries.get(key);
     if (queries === undefined) continue;

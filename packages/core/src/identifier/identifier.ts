@@ -89,8 +89,9 @@ function registerIdentifier(_ctx: WorldContext, instance: TraitInstance) {
   instance.identifier = {
     targets: [],
     root: createKeyScope(undefined),
-    scopes: scoped ? new Map() : undefined,
+    scopes: scoped ? new Set() : undefined,
     scopePages: scoped ? [] : undefined,
+    vacantScopes: [],
     positions: undefined,
     queries: new Map(),
   };
