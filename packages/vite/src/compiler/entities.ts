@@ -405,3 +405,86 @@ export function readEntity(c: Compilation, call: ESTree.CallExpression) {
     output.overwrite(pair.target.end, node.end, ')');
   } else output.overwrite(callee.object.end, node.end, ')');
 }
+
+/**
+ * Compiles entity.add(Rel(target)), entity.remove(Rel('*')), entity.remove(Rel(target)), and
+ * entity.targetFor(Rel) for known relations into per-callsite functions.
+ */
+export function compileRelationOp(c: Compilation, call: ESTree.CallExpression) {
+  const { module, emit } = c;
+  const { known, late, readyAt } = module;
+  const { output, prefix } = emit;
+  const { callee, arguments: args } = call;
+  if (
+    call.optional ||
+    args.length !== 1 ||
+    callee.type !== 'MemberExpression' ||
+    callee.computed ||
+    callee.property.type !== 'Identifier' ||
+    callee.object.type === 'Super' ||
+    isWorld(c, callee.object) ||
+    (callee.object as { type: string }).type === 'ChainExpression' ||
+    chained(callee.object)
+  )
+    return;
+  const op = callee.property.name;
+  const arg = args[0];
+  if (op === 'targetFor') {
+    if (arg.type !== 'Identifier' || known(arg)?.kind !== 'relation') return;
+    const rel = arg.name;
+    if (late.has(rel)) return;
+    const early = module.runsEarly(call as unknown as Node);
+    if (early && readyAt.has(rel)) return;
+    const entityVar = `${prefix}Entity`;
+    const written = `(${entityVar}) => ${entityVar}.targetFor(${rel})`;
+    const fn = emit.lift(
+      readyAt.get(rel) ?? module.start,
+      `${emit.helper('$compiler')}.createTargetReader(${rel}, ${written})`,
+      undefined,
+      early
+    );
+    output.appendLeft(call.start, fn + '(');
+    output.overwrite(callee.object.end, call.end, ')');
+    return;
+  }
+  if (op !== 'add' && op !== 'remove') return;
+  if (
+    arg.type !== 'CallExpression' ||
+    arg.optional ||
+    arg.callee.type !== 'Identifier' ||
+    known(arg.callee)?.kind !== 'relation' ||
+    arg.arguments.length !== 1
+  )
+    return;
+  const rel = arg.callee.name;
+  if (late.has(rel)) return;
+  const early = module.runsEarly(call as unknown as Node);
+  if (early && readyAt.has(rel)) return;
+  const target = arg.arguments[0];
+  if (op === 'remove' && target.type === 'Literal' && target.value === '*') {
+    const entityVar = `${prefix}Entity`;
+    const written = `(${entityVar}) => ${entityVar}.remove(${rel}('*'))`;
+    const fn = emit.lift(
+      readyAt.get(rel) ?? module.start,
+      `${emit.helper('$compiler')}.createPairRemover(${rel}, ${written})`,
+      undefined,
+      early
+    );
+    output.appendLeft(call.start, fn + '(');
+    output.overwrite(callee.object.end, call.end, ')');
+    return;
+  }
+  if (!reference(target)) return;
+  const [entityVar, targetVar] = [`${prefix}Entity`, `${prefix}Target`];
+  const helperName = op === 'add' ? 'createPairAdder' : 'createPairTargetRemover';
+  const written = `(${entityVar}, ${targetVar}) => ${entityVar}.${op}(${rel}(${targetVar}))`;
+  const fn = emit.lift(
+    readyAt.get(rel) ?? module.start,
+    `${emit.helper('$compiler')}.${helperName}(${rel}, ${written})`,
+    undefined,
+    early
+  );
+  output.appendLeft(call.start, fn + '(');
+  output.overwrite(callee.object.end, target.start, ', ');
+  output.overwrite(target.end, call.end, ')');
+}

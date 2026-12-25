@@ -1,6 +1,12 @@
 import { createOwnParameters, createOwnQuery } from './query/query';
 import { createOwnersReader } from './identifier/owners-reader';
 import { eachColumns, eachMarked, selectOwn } from './query/view';
+import {
+  createPairAdder,
+  createPairRemover,
+  createPairTargetRemover,
+  createTargetReader,
+} from './relation/pair-ops';
 import { createPairReader } from './relation/pair-reader';
 import { createTargetQuery } from './relation/target-query';
 import { createTupleCopy } from './storage/cursors';
@@ -18,9 +24,13 @@ export const $compiler = {
   createOwnParameters,
   createOwnQuery,
   createOwnersReader,
+  createPairAdder,
   createPairReader,
+  createPairRemover,
+  createPairTargetRemover,
   createSpawner,
   createTargetQuery,
+  createTargetReader,
   createTupleCopy,
   eachColumns,
   eachMarked,
