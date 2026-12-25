@@ -5,6 +5,7 @@ import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import type { IdentifierKey, IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
+import { NO_TARGET } from '../relation/target-pages';
 import { getRelationSources } from '../relation/targets';
 import { holdsTrait, stampTrait } from '../trait/membership';
 import type { TraitInstance } from '../trait/types';
@@ -541,7 +542,7 @@ function reconcileAnchoredQueries(
   const eid = getEntityId(entity);
   for (let r = 0; r < relations.length; r++) {
     const targets = relations[r].relationTargets?.[eid >>> 10]?.[eid & 1023];
-    if (targets === undefined) continue;
+    if (targets === undefined || targets === NO_TARGET) continue;
     if (typeof targets === 'number') {
       reconcileTargetQueries(ctx, entity, targets as Entity, dying, seen);
     } else {
@@ -1062,7 +1063,7 @@ export function bindDirectTargetFilter(
 }
 
 function hasOtherMatchingTarget(
-  targets: Entity | Entity[] | undefined,
+  targets: number | Entity[] | undefined,
   matches: { has(entity: Entity): boolean }
 ) {
   if (!Array.isArray(targets) || targets.length < 2) return false;

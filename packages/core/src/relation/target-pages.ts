@@ -5,12 +5,17 @@ import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import type { RelationTarget, RelationTargetPages } from './types';
 
+/** Sentinel outside valid Entity handles for empty exclusive target slots. */
+export const NO_TARGET = -1;
+
 /** Entity methods and world methods read the same page. Isolated worlds own theirs locally. */
 export function createTargetPage(ctx: WorldContext, instance: TraitInstance, pageId: number) {
-  const page: (Entity | Entity[] | undefined)[] = [];
+  const def = instance.trait[$internal].relation![$internal];
+  const page: Int32Array | (Entity | Entity[] | undefined)[] = def.exclusive
+    ? new Int32Array(1024).fill(NO_TARGET)
+    : [];
   (instance.relationTargets ??= [])[pageId] = page;
   if (ctx.entityIndex.allocator === sharedAllocator) {
-    const def = instance.trait[$internal].relation![$internal];
     (def.sharedTargets ??= [])[pageId] = page;
     def.sharedTargetPageCount++;
   }
@@ -35,6 +40,8 @@ export function releaseWorldTargetPages(ctx: WorldContext) {
     instance.relationTargets = undefined;
     instance.relationSourcesByTarget = undefined;
     instance.relationSlots = undefined;
+    instance.lastFlaggedTarget = NO_TARGET;
+    instance.activePairs = 0;
   }
 }
 
@@ -43,7 +50,11 @@ export /* @inline @pure */ function firstTargetInPages(
   entity: Entity
 ): Entity | undefined {
   const entry = pages?.[(entity << 8) >>> 18]?.[entity & 1023];
-  return typeof entry === 'number' ? entry : entry?.[0];
+  return typeof entry === 'number'
+    ? entry === NO_TARGET
+      ? undefined
+      : (entry as Entity)
+    : entry?.[0];
 }
 
 export /* @inline @pure */ function hasTargetInPages(
@@ -54,7 +65,10 @@ export /* @inline @pure */ function hasTargetInPages(
 ): boolean {
   const entry = pages?.[(entity << 8) >>> 18]?.[entity & 1023];
   if (entry === undefined) return false;
-  if (exclusive) return target === '*' || entry === target;
+  if (exclusive) {
+    if (entry === NO_TARGET) return false;
+    return target === '*' || entry === target;
+  }
   const targets = entry as Entity[];
   return target === '*' ? targets.length !== 0 : targets.includes(target);
 }

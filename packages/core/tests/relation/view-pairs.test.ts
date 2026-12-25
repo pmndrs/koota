@@ -112,4 +112,51 @@ describe('Pairs added to and removed from a view', () => {
     world.query(Unit).add(ChildOf(parent));
     expect(world.lookup(parent, Name('arm'))).toBe(arm);
   });
+
+  it('remove exclusive pairs from a view after moves and when empty', () => {
+    const ChildOf = relation({ exclusive: true });
+    const first = world.spawn();
+    const second = world.spawn();
+    const units = [world.spawn(Unit), world.spawn(Unit, Tag)];
+
+    units[0].add(ChildOf(first));
+    units[0].add(ChildOf(second));
+    units[1].add(ChildOf(second));
+
+    world.query(Unit).remove(ChildOf('*'));
+    expect(units.map((unit) => unit.targetFor(ChildOf))).toEqual([undefined, undefined]);
+    expect(world.query(ChildOf('*')).length).toBe(0);
+
+    // Removing again when no pairs remain leaves the view clean.
+    world.query(Unit).remove(ChildOf('*'));
+    expect(units.every((unit) => !unit.has(ChildOf('*')))).toBe(true);
+  });
+
+  it('build reverse lookups and cascade destroys across pages on demand', () => {
+    const ChildOf = relation({ exclusive: true, autoDestroy: 'orphan' });
+    const first = world.spawn();
+    const second = world.spawn();
+    // Push the tracked units onto a later entity page.
+    for (let i = 0; i < 1100; i++) world.spawn();
+    const a = world.spawn(Unit);
+    const b = world.spawn(Unit);
+    const c = world.spawn(Unit);
+
+    a.add(ChildOf(first));
+    b.add(ChildOf(first));
+    c.add(ChildOf(first));
+    b.add(ChildOf(second));
+    c.remove(ChildOf('*'));
+
+    expect(a.targetFor(ChildOf)).toBe(first);
+    expect(b.targetFor(ChildOf)).toBe(second);
+    expect(c.targetFor(ChildOf)).toBeUndefined();
+    expect(members(world.query(ChildOf(first)))).toEqual([a]);
+    expect(members(world.query(ChildOf(second)))).toEqual([b]);
+
+    first.destroy();
+    expect(a.isAlive()).toBe(false);
+    expect(b.isAlive()).toBe(true);
+    expect(c.isAlive()).toBe(true);
+  });
 });

@@ -35,13 +35,14 @@ import {
   setPairRecord,
   setPairRecordAt,
 } from './records';
-import { createTargetPage } from './target-pages';
+import { createTargetPage, NO_TARGET } from './target-pages';
 import {
   addRelationSource,
   addToRelationSources,
   clearDyingTargets,
   createRelationTargetError,
   detachRelationTargets,
+  flagTarget,
   getExclusiveTarget,
   getStoredRelationTargets,
   getTargetIndex,
@@ -76,8 +77,14 @@ export /* @inline */ function addRelationPair(
   // relation, which target the new one replaces.
   const eid = getEntityId(entity);
   const known = getTraitInstance(ctx.traitInstances, relationTrait);
-  const held = known?.relationTargets?.[eid >>> 10]?.[eid & 1023];
-  if (relationCtx.exclusive ? held === target : held !== undefined && held.includes(target)) return;
+  const rawHeld = known?.relationTargets?.[eid >>> 10]?.[eid & 1023];
+  const held = relationCtx.exclusive && rawHeld === NO_TARGET ? undefined : rawHeld;
+  if (
+    relationCtx.exclusive
+      ? held === target
+      : held !== undefined && (held as Entity[]).includes(target)
+  )
+    return;
 
   if (assertsEnabled) {
     if (relationTrait[$internal].required) assertPairRecordParams(relationTrait.schema, params);
@@ -93,7 +100,7 @@ export /* @inline */ function addRelationPair(
     replaceExclusiveTarget(ctx, entity, relation, instance, held as Entity, target, params, batch);
   } else {
     if (relationCtx.records !== undefined) {
-      initPairRecord(entity, instance, held?.length ?? 0, params);
+      initPairRecord(entity, instance, (held as Entity[] | undefined)?.length ?? 0, params);
     }
     commitRelationPair(ctx, instance, entity, target, relationCtx.exclusive, undefined, batch);
   }
@@ -340,7 +347,7 @@ function detachPairs(
 ): void {
   const eid = getEntityId(entity);
   const entry = instance.relationTargets?.[eid >>> 10]?.[eid & 1023];
-  if (entry === undefined) return;
+  if (entry === undefined || entry === NO_TARGET) return;
   if (typeof entry === 'number') {
     detachPair(ctx, entity, instance, relation, entry as Entity, batch);
     return;
@@ -525,23 +532,32 @@ export /* @inline */ function assertRelationTarget(
  * Nobody is told. Returns whether the source was in the relation already.
  */
 export /* @inline */ function writeRelationPair(
+  ctx: WorldContext,
   instance: TraitInstance,
   entity: Entity,
   target: Entity,
   exclusive: boolean,
   held: Entity | Entity[] | undefined,
-  page: (Entity | Entity[] | undefined)[],
-  sources: RelationSources
+  page: Int32Array | (Entity | Entity[] | undefined)[],
+  sources: RelationSources | undefined
 ): boolean {
   const eid = getEntityId(entity);
   const present = held !== undefined && (exclusive || (held as Entity[]).length !== 0);
   if (present) instance.version++;
-  else holdEntityMembership(eid, instance);
+  else {
+    holdEntityMembership(eid, instance);
+    if (exclusive) instance.activePairs++;
+  }
   // A list made with its first target has room for just that one, and an empty list grows to 17.
-  if (exclusive) page[eid & 1023] = target;
-  else if (held === undefined) page[eid & 1023] = [target];
+  if (exclusive) (page as Int32Array)[eid & 1023] = target;
+  else if (held === undefined) (page as (Entity | Entity[] | undefined)[])[eid & 1023] = [target];
   else (held as Entity[]).push(target);
-  addRelationSource(instance, sources, entity, target);
+  if (sources !== undefined) {
+    addRelationSource(instance, sources, entity, target);
+  } else if (instance.lastFlaggedTarget !== target) {
+    flagTarget(ctx, getEntityId(target));
+    instance.lastFlaggedTarget = target;
+  }
   return present;
 }
 
@@ -561,9 +577,16 @@ export function commitRelationPair(
   const eid = getEntityId(entity);
   const p = eid >>> 10;
   const page = instance.relationTargets?.[p] ?? createTargetPage(ctx, instance, p);
-  const held = previous ?? page[eid & 1023];
-  const sources = openRelationSources(ctx, instance, target);
-  const present = writeRelationPair(instance, entity, target, exclusive, held, page, sources);
+  const rawHeld = page[eid & 1023];
+  const held = (previous ?? (exclusive && rawHeld === NO_TARGET ? undefined : rawHeld)) as
+    Entity | Entity[] | undefined;
+  const sources =
+    instance.relationSourcesByTarget !== undefined
+      ? openRelationSources(ctx, instance, target)
+      : undefined;
+  const present = writeRelationPair(ctx, instance, entity, target, exclusive, held, page, sources);
+  // Replacing an exclusive target cleared its old count before writing the new target.
+  if (previous !== undefined && exclusive) instance.activePairs++;
 
   if (hasRelationQueries(instance)) /* @cold */ {
     reconcilePair(ctx, entity, batch, instance, previous, target, present);
@@ -587,9 +610,14 @@ function commitScopedRelationTarget(
   const page = data.relationTargets?.[pageId] ?? createTargetPage(ctx, data, pageId);
   if (previous !== undefined) {
     removeFromRelationSources(data, entity, previous, 0);
-    if (target === undefined) clearPairRecords(data, eid);
+    if (target === undefined) {
+      data.activePairs--;
+      clearPairRecords(data, eid);
+    }
+  } else if (target !== undefined) {
+    data.activePairs++;
   }
-  page[eid & 1023] = target;
+  (page as Int32Array)[eid & 1023] = target === undefined ? NO_TARGET : target;
   if (target !== undefined) addToRelationSources(ctx, data, entity, target);
   data.version++;
 }
@@ -609,7 +637,7 @@ export function removeRelationTarget(
   if (!page) return -1;
   const entry = page[eid & 1023];
   if (relation[$internal].exclusive) {
-    if (entry !== target) return -1;
+    if (entry === NO_TARGET || entry !== target) return -1;
     clearExclusiveTarget(data, entity, eid, target);
     return 0;
   }
@@ -625,7 +653,8 @@ export function removeRelationTarget(
 /* @inline */
 function clearExclusiveTarget(data: TraitInstance, entity: Entity, eid: number, target: Entity) {
   removeFromRelationSources(data, entity, target, 0);
-  data.relationTargets![eid >>> 10][eid & 1023] = undefined;
+  (data.relationTargets![eid >>> 10] as Int32Array)[eid & 1023] = NO_TARGET;
+  data.activePairs--;
   clearPairRecords(data, eid);
 }
 

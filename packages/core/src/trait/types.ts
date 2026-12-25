@@ -18,6 +18,7 @@ import type {
   Relation,
   RelationPair,
   RelationSources,
+  RelationTargetPages,
 } from '../relation/types';
 import type {
   AoSFactory,
@@ -358,10 +359,10 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   relationFilterHooks: Map<RelationPair, RelationFilterHooks> | null;
   /**
    * Paged relation targets.
-   * For exclusive: relationTargets[pageId][offset] = targetId (number)
-   * For non-exclusive: relationTargets[pageId][offset] = [targetId1, targetId2, ...] (number[])
+   * For exclusive: Int32Array pages holding target handles or NO_TARGET.
+   * For non-exclusive: relationTargets[pageId][offset] = [targetId1, targetId2, ...] (number[]).
    */
-  relationTargets?: any[][];
+  relationTargets?: RelationTargetPages;
   /**
    * Where the entity sits in the sources of each target, laid out like relationTargets. Only an
    * indexed relation has it, see addToRelationSources.
@@ -372,6 +373,10 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   identifier: IdentifierIndex | undefined;
   machine: MachineInstance | undefined;
   relationSourcesByTarget?: RelationSources[];
+  /** Last target whose target flag bit was written for this relation. */
+  lastFlaggedTarget: number;
+  /** Active pair count for exclusive relations. */
+  activePairs: number;
   /** Ordered projections of the sources of each target. */
   orderedTraits: TraitInstance<OrderedRelation>[] | undefined;
 }
