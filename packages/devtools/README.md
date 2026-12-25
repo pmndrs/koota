@@ -108,6 +108,6 @@ Only one entity is hovered and one selected at a time. While the panel is mounte
 The panel sits next to a real-time loop, so it follows four rules.
 
 - Never subscribe to the app's traits. A trait with a hook takes the slower path that publishes every change. The only hooks are on the panel's own two entity tags, and only for adding them, since a hook on removal would slow down a reset of the world. `model/revision.ts` reads the counters koota already keeps, and `state/clock.ts` checks them ten times a second on one timer for the whole panel. A view only reads the world again when its counter moved.
-- Never read membership through `world.query`. A query the devtools create is registered in the world for good. `model/membership.ts` reads the archetypes and the bits of sparse traits instead.
+- Never read membership through `world.query`. It skips the world entity, and a query the devtools create is registered in the world for good. `model/membership.ts` reads the archetypes and the bits of sparse traits instead.
 - Never run a query of the app. A run takes the changes a `Changed` or `Added` query holds. `model/queries.ts` works out what a query finds from its archetypes.
 - Never move the app's rows. The highlight tags use sparse storage, so pointing at an entity leaves it in its archetype.
