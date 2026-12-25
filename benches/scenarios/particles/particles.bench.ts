@@ -119,7 +119,7 @@ function benchParticles(variant: Variant) {
     const { world } = state;
     // Sixteen frames fill every age, and from then on each frame leaves the same population.
     for (let i = 0; i < 32; i++) frame(world, state);
-    yield { bench: () => frame(world, state), snapshot: () => check(state) };
+    yield { step: () => frame(world, state), snapshot: () => check(state) };
     world.destroy();
   });
 }

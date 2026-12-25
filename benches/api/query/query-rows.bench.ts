@@ -47,7 +47,7 @@ group('rows: table 10k @query @rows', () => {
     const sum = sumX(entities, Position);
     assert.equal(sum, passes * COUNT);
     world.destroy();
-    return COUNT;
+    return { snapshot: COUNT };
   });
 });
 
@@ -77,7 +77,7 @@ for (const pattern in patterns) {
       const sum = sumX(entities, Position);
       assert.equal(sum, passes * tagged);
       world.destroy();
-      return tagged;
+      return { snapshot: tagged };
     });
   });
 }
@@ -108,7 +108,7 @@ group('rows: table 10k, 100 tags toggled before each walk @query @rows @rows-tog
       world.query(query).each(integrate);
     };
     world.destroy();
-    return entities.length;
+    return { snapshot: entities.length };
   });
 });
 
@@ -133,7 +133,7 @@ group('rows: table 10k, 100 tags toggled before each walk @query @rows @rows-tog
       }
     };
     world.destroy();
-    return entities.length;
+    return { snapshot: entities.length };
   });
 });
 
@@ -172,7 +172,7 @@ for (const churned of [false, true]) {
         const sum = sumX(entities, SparsePosition);
         assert.equal(sum, passes * COUNT);
         world.destroy();
-        return COUNT;
+        return { snapshot: COUNT };
       });
     }
   );
@@ -207,7 +207,7 @@ for (const churned of [false, true]) {
             if (walks) world.query(query).each(integrate);
           };
           world.destroy();
-          return entities.length;
+          return { snapshot: entities.length };
         });
       }
     }

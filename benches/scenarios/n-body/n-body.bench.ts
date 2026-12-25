@@ -72,7 +72,7 @@ const tables = system((world) => {
 
 group(`N-body ${BODIES} after churn @n-body @rows @hot @steady`, () => {
   for (const [name, run] of Object.entries({ each, tables })) {
-    bench(name, function* () {
+    bench(name, { baseline: run === each }, function* () {
       warmWalks();
       const world = createWorld();
       const random = mulberry32.create(42);
@@ -111,7 +111,7 @@ group(`N-body ${BODIES} after churn @n-body @rows @hot @steady`, () => {
 
       // Positions stay fixed and each pass overwrites acceleration.
       yield {
-        bench: () => run(world),
+        step: () => run(world),
         snapshot: () => {
           const actual = checksum();
           assert.equal(actual, expected);
@@ -119,6 +119,6 @@ group(`N-body ${BODIES} after churn @n-body @rows @hot @steady`, () => {
         },
       };
       world.destroy();
-    }).baseline(run === each);
+    });
   }
 });

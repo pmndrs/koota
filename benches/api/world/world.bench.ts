@@ -22,7 +22,7 @@ group(`world-first ${COUNT} @world-first`, () => {
     };
 
     world.destroy();
-    return result;
+    return { snapshot: result };
   });
 
   bench('world.set', function* () {
@@ -30,7 +30,7 @@ group(`world-first ${COUNT} @world-first`, () => {
     const entities = Array.from({ length: COUNT }, () => world.spawn(Position));
 
     yield {
-      bench: () => {
+      step: () => {
         for (let i = 0; i < entities.length; i++) {
           world.set(entities[i], Position, { x: i, y: i, z: i });
         }
@@ -49,7 +49,7 @@ group(`world-first ${COUNT} @world-first`, () => {
     world.query(Tag);
 
     yield {
-      bench: () => {
+      step: () => {
         for (let i = 0; i < entities.length; i++) {
           world.add(entities[i], Tag);
           world.remove(entities[i], Tag);
@@ -70,7 +70,7 @@ group(`world-first ${COUNT} @world-first`, () => {
     const entities: Entity[] = [];
 
     yield {
-      bench: () => {
+      step: () => {
         for (let i = 0; i < COUNT; i++) entities.push(world.spawn(Position, Velocity, Mass));
         for (let i = 0; i < entities.length; i++) world.destroy(entities[i]);
         entities.length = 0;
@@ -94,7 +94,7 @@ group('world lifecycle @world', () => {
     let worlds: World[] = [];
 
     yield {
-      bench: () => {
+      step: () => {
         worlds = Array.from({ length: 10 }, () => {
           const world = createWorld();
           const entities = Array.from({ length: 43 }, () => world.spawn(Pose));
@@ -136,7 +136,7 @@ group('world lifecycle @world', () => {
       before: () => {
         scenes = Array.from({ length: 10 }, build);
       },
-      bench: () => {
+      step: () => {
         for (let i = 0; i < scenes.length; i++) scenes[i].world.destroy();
       },
       snapshot: () => {

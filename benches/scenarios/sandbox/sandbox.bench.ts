@@ -321,7 +321,7 @@ group(`sandbox ${COUNT} @sandbox @relation`, () => {
     const { world } = state;
     for (let i = 0; i < 96; i++) frame(world, state);
     assert.equal(checksum(state), COUNT === 512 ? 1570.998230674122 : 759922.9516583545);
-    yield { bench: () => frame(world, state), snapshot: () => check(state) };
+    yield { step: () => frame(world, state), snapshot: () => check(state) };
     world.destroy();
   });
 });

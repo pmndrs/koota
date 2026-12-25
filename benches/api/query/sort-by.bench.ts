@@ -26,7 +26,7 @@ group(`sortBy ${COUNT} @sort-by`, () => {
       view.each(visit);
 
       yield {
-        bench: () => {
+        step: () => {
           // One same-value write invalidates all keys without measuring a full write pass.
           if (refresh) first.set(Revision, { current: 1 });
           frames++;
@@ -57,7 +57,7 @@ group(`sortBy ${COUNT} @sort-by`, () => {
       let result = query.sortBy(Value, selector).entities;
 
       yield {
-        bench: () => {
+        step: () => {
           if (workload === 'churn') {
             world.query(Value).first!.destroy();
             spawn();
@@ -101,7 +101,7 @@ group(`ordered children ${COUNT} @ordered-view @relation`, () => {
     let frames = 0;
 
     yield {
-      bench: () => {
+      step: () => {
         frames++;
         children.each((position, total) => {
           total.value += position.x;

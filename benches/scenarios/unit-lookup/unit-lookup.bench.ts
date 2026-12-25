@@ -96,7 +96,7 @@ function benchUnits(kinds: 1 | 12) {
     const state = createUnits(kinds);
     const { world } = state;
     for (let i = 0; i < 32; i++) resolveHits(world, state);
-    yield { bench: () => resolveHits(world, state), snapshot: () => check(state) };
+    yield { step: () => resolveHits(world, state), snapshot: () => check(state) };
     world.destroy();
   });
 }

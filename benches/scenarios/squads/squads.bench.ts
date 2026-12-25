@@ -168,7 +168,7 @@ for (const kinds of [1, 12] as const) {
           for (let i = 0; i < 96; i++) frame(world, state);
           // The checksum after 96 frames, which pins the work a frame does
           assert.equal(checksum(state), COUNT === 512 ? 156832.98416872844 : 70033854.1201963);
-          yield { bench: () => run(world, state), snapshot: () => check(state) };
+          yield { step: () => run(world, state), snapshot: () => check(state) };
           world.destroy();
         });
       }

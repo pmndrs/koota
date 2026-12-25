@@ -20,10 +20,10 @@
   "devDependencies": {
     "@clack/prompts": "^1.9.0",
     "@types/node": "^24.19.5",
-    "oxlint": "^1.97.0",
-    "oxlint-tsgolint": "^7.0.2009",
-    "prettier": "3.10.2",
-    "tsx": "4.23.15",
+    "oxlint": "^1.99.0",
+    "oxlint-tsgolint": "~7.0.2009",
+    "prettier": "3.10.3",
+    "tsx": "4.23.16",
     "typescript": "catalog:",
     "zod": "^4.6.7"
   },

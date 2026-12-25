@@ -27,7 +27,7 @@ group(`tracking queries ${COUNT} @query @tracking`, () => {
 
       world.destroy();
       assert.equal(result, false);
-      return result;
+      return { snapshot: result };
     });
   }
 
@@ -60,11 +60,11 @@ group(`tracking queries ${COUNT} @query @tracking`, () => {
 
       world.destroy();
       assert.equal(result, written);
-      return result;
+      return { snapshot: result };
     });
   }
 
-  bench('Changed, write through a held cursor', function* () {
+  bench('Changed, write through a held cursor', { batch: true }, function* () {
     const world = createWorld();
     const entity = world.spawn(Position, Active);
     for (let i = 1; i < COUNT; i++) world.spawn(Position);
@@ -79,7 +79,7 @@ group(`tracking queries ${COUNT} @query @tracking`, () => {
     assert(position.x > 0);
     assert.equal(world.queryFirst(changed, Active), entity);
     world.destroy();
-  }).batch(true);
+  });
 
   bench('Changed, a write outside the active set', function* () {
     const world = createWorld();
@@ -96,7 +96,7 @@ group(`tracking queries ${COUNT} @query @tracking`, () => {
 
     world.destroy();
     assert.equal(result, false);
-    return result;
+    return { snapshot: result };
   });
 
   // Culling flips a trait on entities that do not move, while two systems wait for a move.
@@ -121,7 +121,7 @@ group(`tracking queries ${COUNT} @query @tracking`, () => {
 
     world.destroy();
     assert.equal(result, 0);
-    return result;
+    return { snapshot: result };
   });
 
   // Every query runs through the same functions, so a reader can slow down the plain ones.
@@ -139,7 +139,7 @@ group(`tracking queries ${COUNT} @query @tracking`, () => {
 
     world.destroy();
     assert.equal(result, 1);
-    return result;
+    return { snapshot: result };
   });
 
   for (const [share, written] of [
@@ -162,7 +162,7 @@ group(`tracking queries ${COUNT} @query @tracking`, () => {
 
       world.destroy();
       assert.equal(result, written);
-      return result;
+      return { snapshot: result };
     });
   }
 
@@ -183,6 +183,6 @@ group(`tracking queries ${COUNT} @query @tracking`, () => {
 
     world.destroy();
     assert.equal(result, COUNT / 16);
-    return result;
+    return { snapshot: result };
   });
 });

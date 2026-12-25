@@ -111,7 +111,7 @@ group(`query maintenance ${COUNT} @query @maintenance`, () => {
     const world = setup();
 
     yield {
-      bench: () => {
+      step: () => {
         for (let i = 0; i < COUNT; i++) world.spawn(Position, Velocity, Health);
       },
       after: () => {
@@ -135,7 +135,7 @@ group(`query maintenance ${COUNT} @query @maintenance`, () => {
     const entities = Array.from({ length: COUNT }, () => world.spawn(Position, Velocity));
 
     yield {
-      bench: () => {
+      step: () => {
         for (let i = 0; i < entities.length; i++) entities[i].add(HasRender);
       },
       after: () => {
@@ -161,7 +161,7 @@ group(`query maintenance ${COUNT} @query @maintenance`, () => {
     );
 
     yield {
-      bench: () => {
+      step: () => {
         for (let i = 0; i < entities.length; i++) entities[i].remove(Velocity);
         return world.query(Position, Velocity).length;
       },
@@ -186,7 +186,7 @@ group(`query maintenance ${COUNT} @query @maintenance`, () => {
       before: () => {
         for (let i = orbiters.length; i < COUNT; i++) world.spawn(Orbiter, Position, Velocity);
       },
-      bench: () => {
+      step: () => {
         orbiters.destroy(COUNT / 2);
       },
       snapshot: () => {
@@ -214,7 +214,7 @@ group(`query maintenance ${COUNT} @query @maintenance`, () => {
       before: () => {
         scenes = Array.from({ length: 4 }, build);
       },
-      bench: () => {
+      step: () => {
         for (let i = 0; i < scenes.length; i++) scenes[i].expired.destroyAll();
       },
       after: () => {
@@ -238,7 +238,7 @@ group(`query maintenance ${COUNT} @query @maintenance`, () => {
     const bodies = world.query(Position, Velocity);
 
     yield {
-      bench: () => {
+      step: () => {
         bodies.add(IsSelected);
         bodies.remove(IsSelected);
         return bodies.length;

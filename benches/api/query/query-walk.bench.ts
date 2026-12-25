@@ -26,7 +26,7 @@ group(`entity walk ${COUNT} @query @query-walk`, () => {
       for (const entity of world.query(query)) sum = (sum + entity) | 0;
     };
     world.destroy();
-    return sum;
+    return { snapshot: sum };
   });
 
   bench('view each', function* () {
@@ -40,7 +40,7 @@ group(`entity walk ${COUNT} @query @query-walk`, () => {
       });
     };
     world.destroy();
-    return seen.reduce((sum, entity) => (sum + entity) | 0, 0);
+    return { snapshot: seen.reduce((sum, entity) => (sum + entity) | 0, 0) };
   });
 });
 
@@ -76,10 +76,10 @@ group(`movement ${COUNT} @query @query-walk @movement`, () => {
         entity.set(Position, { x: position.x + velocity.x, y: position.y + velocity.y });
       }
     };
-    return checksum();
+    return { snapshot: checksum() };
   });
 
-  bench('each', function* () {
+  bench('each', { batch: true }, function* () {
     warmWalks();
     const { world, query, checksum } = setup();
     yield () => {
@@ -88,10 +88,10 @@ group(`movement ${COUNT} @query @query-walk @movement`, () => {
         position.y += velocity.y;
       });
     };
-    return checksum();
-  }).batch(true);
+    return { snapshot: checksum() };
+  });
 
-  bench('each with a world trait', function* () {
+  bench('each with a world trait', { batch: true }, function* () {
     warmWalks();
     const { world, checksum } = setup();
     world.add(Time);
@@ -102,10 +102,10 @@ group(`movement ${COUNT} @query @query-walk @movement`, () => {
         position.y += velocity.y * time.delta;
       });
     };
-    return checksum();
-  }).batch(true);
+    return { snapshot: checksum() };
+  });
 
-  bench('each with read terms', function* () {
+  bench('each with read terms', { batch: true }, function* () {
     warmWalks();
     const { world, checksum } = setup();
     world.add(Time);
@@ -116,8 +116,8 @@ group(`movement ${COUNT} @query @query-walk @movement`, () => {
         position.y += velocity.y * time.delta;
       });
     };
-    return checksum();
-  }).batch(true);
+    return { snapshot: checksum() };
+  });
 
   bench('tables with read terms', function* () {
     const { world, checksum } = setup();
@@ -131,7 +131,7 @@ group(`movement ${COUNT} @query @query-walk @movement`, () => {
         }
       }
     };
-    return checksum();
+    return { snapshot: checksum() };
   });
 });
 
@@ -148,7 +148,7 @@ group(`typed movement ${COUNT} @query-walk @table-loop`, () => {
     for (let i = 0; i < count * 2; i++) p[i] += v[i];
   }
 
-  bench('hand-written arrays', function* () {
+  bench('hand-written arrays', { batch: true }, function* () {
     const position = { xy: new Float32Array(COUNT * 2) };
     const velocity = { xy: new Float32Array(COUNT * 2).fill(0.5) };
     const table = { count: COUNT };
@@ -158,10 +158,10 @@ group(`typed movement ${COUNT} @query-walk @table-loop`, () => {
       steps++;
     };
     assert.equal(position.xy[COUNT * 2 - 1], steps * 0.5);
-    return COUNT;
-  }).batch(true);
+    return { snapshot: COUNT };
+  });
 
-  bench('tables', function* () {
+  bench('tables', { batch: true }, function* () {
     const world = createWorld();
     const Position = trait({ xy: f32([0, 0]) });
     const Velocity = trait({ xy: f32([0.5, 0.5]) });
@@ -178,8 +178,8 @@ group(`typed movement ${COUNT} @query-walk @table-loop`, () => {
     };
     assert.equal(last.get(Position)!.xy[1], steps * 0.5);
     world.destroy();
-    return COUNT;
-  }).batch(true);
+    return { snapshot: COUNT };
+  });
 });
 
 /** Walks two traits while a subscriber watches one of them for changes. */
@@ -221,7 +221,7 @@ group(`observed walk ${COUNT} @query @query-walk @observed`, () => {
               };
 
       yield {
-        bench: walk,
+        step: walk,
         snapshot: () => {
           assert.equal(entities[COUNT - 1].get(A), { value: COUNT - 0.5 + frames });
           assert.equal(entities[COUNT - 1].get(B), { value: COUNT - 0.5 + frames });
@@ -250,7 +250,7 @@ group(`structural change in each ${COUNT} @query @query-walk @removal`, () => {
     };
     yield {
       // Reading the query commits the removals.
-      bench: () => {
+      step: () => {
         world.query(query).each(shed);
         return world.query(query).length;
       },
