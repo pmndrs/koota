@@ -3,5 +3,16 @@ import styles from './link.module.css';
 
 /** A name that leads to its page. */
 export function Link(props: HTMLAttributes<HTMLButtonElement>) {
-  return <button {...props} className={styles.link} />;
+  const { onClick } = props;
+  return (
+    <button
+      {...props}
+      className={styles.link}
+      // A row that it is in can do something else when it is clicked.
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick?.(e);
+      }}
+    />
+  );
 }

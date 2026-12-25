@@ -21,6 +21,15 @@ export function Bar({ used, capacity, slices = 1 }: BarProps) {
   );
 }
 
+/** How close something is to its limit, from 0 to 1. It is grey, since no storage is taken. */
+export function Level({ value }: { value: number }) {
+  return (
+    <span className={styles.bar}>
+      <span className={styles.level} style={{ width: `${100 * Math.min(1, value)}%` }} />
+    </span>
+  );
+}
+
 /** One slice of the gradient. A list can have hundreds, too many for an element each. */
 function toStop(share: number, slice: number, { length }: number[]) {
   const strength = share === 0 ? 0 : 35 + 65 * share;

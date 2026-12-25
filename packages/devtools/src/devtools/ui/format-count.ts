@@ -4,6 +4,12 @@ export function formatCount(count: number) {
   return count.toLocaleString('en', { notation: 'compact' }).toLowerCase();
 }
 
+/** A part of a whole. Only nothing is 0% and only all of it is 100%. */
+export function formatPercent(part: number) {
+  if (part <= 0 || part >= 1) return part <= 0 ? '0%' : '100%';
+  return `${Math.min(99, Math.max(1, Math.round(100 * part)))}%`;
+}
+
 /** A count with what it counts, as in 1 row and 25 rows. */
 export function formatAmount(count: number, one: string) {
   return `${formatCount(count)} ${one}${count === 1 ? '' : 's'}`;

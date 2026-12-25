@@ -3,7 +3,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { devtoolsTraits } from '../../traits';
 import { type Archetype, readArchetypes } from '../model/archetypes';
 import { readEntityTraits, readTraitCounts, readTraitEntities } from '../model/membership';
+import { readChurn } from '../model/churn';
 import {
+  churnRevision,
   countRevision,
   membershipRevision,
   queryRevision,
@@ -59,6 +61,11 @@ export function useWorldCounts(world: World) {
 
 export function useWorldStorage(world: World) {
   return useWorldValue(world, membershipRevision, readStorage);
+}
+
+/** How much each trait churns that koota could make sparse for it. */
+export function useWorldChurn(world: World) {
+  return useWorldValue(world, churnRevision, readChurn);
 }
 
 export function useWorldArchetypes(world: World): Archetype[] {

@@ -70,6 +70,13 @@
   min-height: var(--row-height);
 }
 
+/* In line with the text and not with the bar */
+.tall > .icon {
+  height: 14px;
+  margin-top: 4px;
+  align-items: center;
+}
+
 .stack {
   display: block;
   flex: 1;
@@ -89,6 +96,11 @@
   line-height: 14px;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+/* A detail stays with the name it is about */
+.line .name:has(+ .meta) {
+  flex: 0 1 auto;
 }
 
 .stack .count {

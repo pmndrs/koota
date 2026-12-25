@@ -1,6 +1,7 @@
 .link {
   all: unset;
   display: block;
+  width: fit-content;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;

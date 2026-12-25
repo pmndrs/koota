@@ -1,0 +1,21 @@
+.text {
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.term {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.name {
+  flex: 0 0 74px;
+  color: var(--text-secondary);
+}
+
+.note {
+  margin-top: 8px;
+  color: var(--text-secondary);
+}
