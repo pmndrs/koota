@@ -5,6 +5,7 @@ import {
   isEntityAlive,
 } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
+import { createSlotPage, setPage } from '../entity/page-table';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import { getTraitInstance } from '../trait/registry';
@@ -18,7 +19,13 @@ import {
   readTarget,
   readTargetList,
 } from './target-pages';
-import type { Relation, RelationPair, RelationSources, RelationTargetPages } from './types';
+import type {
+  Relation,
+  RelationPair,
+  RelationSourcePages,
+  RelationSources,
+  RelationTargetPages,
+} from './types';
 
 export /* @inline @pure */ function getExclusiveTarget(
   ctx: WorldContext,
@@ -51,9 +58,13 @@ export const createRelationTargetError = (ctx: WorldContext, target: unknown): E
   return createEntityNotAliveError(target as Entity);
 };
 
-export function ensureRelationPage(arr: any[], pageId: number): any[] {
-  if (!arr[pageId]) arr[pageId] = [];
-  return arr[pageId];
+/** The sources listed for the entity with a target id, if there are any. */
+export /* @inline @pure */ function readRelationSources(
+  buckets: RelationSourcePages,
+  targetId: number
+): RelationSources | undefined {
+  const page = buckets[targetId >>> 10];
+  return page === undefined ? undefined : page[targetId & 1023];
 }
 
 /** Exported so the build can expand the functions that hand it out into other modules. */
@@ -65,7 +76,9 @@ export const EMPTY_ENTITY_ARRAY: readonly Entity[] = Object.freeze([]) as readon
  * later entity on it only pays a check that finds nothing. It is bit 1 of the id's target flags.
  */
 function flagTarget(ctx: WorldContext, id: number) {
-  (ctx.targetFlags[id >>> 10] ??= new Uint8Array(1024))[id & 1023] |= 1;
+  const flags =
+    ctx.targetFlags[id >>> 10] ?? setPage(ctx.targetFlags, id >>> 10, new Uint8Array(1024));
+  flags[id & 1023] |= 1;
 }
 
 /**
@@ -82,7 +95,7 @@ export function findRelationSources(
     if (traitData.relationTargets === undefined) return undefined;
     listRelationSources(ctx, traitData, traitData.relationTargets);
   }
-  return traitData.relationSourcesByTarget![targetId];
+  return readRelationSources(traitData.relationSourcesByTarget!, targetId);
 }
 
 function listRelationSources(
@@ -142,10 +155,12 @@ export /* @inline */ function openRelationSources(
     }
     return undefined;
   }
-  let bucket = buckets[targetId];
+  const page =
+    buckets[targetId >>> 10] ?? setPage(buckets, targetId >>> 10, createSlotPage<RelationSources>());
+  let bucket = page[targetId & 1023];
   if (bucket === undefined) {
     // A bucket outlives its entity, so the id keeps its flag too.
-    bucket = buckets[targetId] = [];
+    bucket = page[targetId & 1023] = [];
     flagTarget(ctx, targetId);
   }
   bucket.target = target;
@@ -172,13 +187,14 @@ function recordRelationSlot(
   slot: number
 ): void {
   const eid = getEntityId(entity);
-  const page = ensureRelationPage(traitData.relationSlots!, eid >>> 10);
+  const slots = traitData.relationSlots!;
+  const page = slots[eid >>> 10] ?? setPage(slots, eid >>> 10, createSlotPage<number | number[]>());
   // An exclusive relation keeps one target per entity and any other a list of them. A target
   // that was just added is the last of its list, so the search starts there.
   if (traitData.context.relation![$internal].exclusive) page[eid & 1023] = slot;
   else {
     const targets = readTargetList(traitData.relationTargets, entity)!;
-    (page[eid & 1023] ??= [])[targets.lastIndexOf(target)] = slot;
+    ((page[eid & 1023] ??= []) as number[])[targets.lastIndexOf(target)] = slot;
   }
 }
 
@@ -186,12 +202,15 @@ function recordRelationSlot(
 function indexRelationSources(traitData: TraitInstance): void {
   traitData.relationSlots = [];
   const buckets = traitData.relationSourcesByTarget!;
-  // Buckets are keyed by target id, so the list has a hole for every entity that was never one.
-  for (let targetId = 0; targetId < buckets.length; targetId++) {
-    const bucket = buckets[targetId];
-    if (bucket === undefined) continue;
-    for (let slot = 0; slot < bucket.length; slot++) {
-      recordRelationSlot(traitData, bucket[slot], bucket.target!, slot);
+  for (let p = 0; p < buckets.length; p++) {
+    const page = buckets[p];
+    if (page === undefined) continue;
+    for (let o = 0; o < page.length; o++) {
+      const bucket = page[o];
+      if (bucket === undefined) continue;
+      for (let slot = 0; slot < bucket.length; slot++) {
+        recordRelationSlot(traitData, bucket[slot], bucket.target!, slot);
+      }
     }
   }
 }
@@ -225,7 +244,8 @@ export function removeFromRelationSources(
 ): void {
   const buckets = traitData.relationSourcesByTarget;
   if (buckets === undefined) return;
-  const bucket: RelationSources = buckets[getEntityId(target)] ?? (EMPTY_ENTITY_ARRAY as Entity[]);
+  const bucket: RelationSources =
+    readRelationSources(buckets, getEntityId(target)) ?? (EMPTY_ENTITY_ARRAY as Entity[]);
   const last = bucket.length - 1;
   let slot: number;
   // A dying target walks its sources from the end, so the last slot is checked first.

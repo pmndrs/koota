@@ -166,3 +166,5 @@ export interface PairRecordAccessors {
 
 /** The sources of one target, tagged with the handle of that target. */
 export type RelationSources = Entity[] & { target?: Entity };
+/** The sources of every target, by the page and the offset of the target's id. */
+export type RelationSourcePages = ((RelationSources | undefined)[] | undefined)[];
