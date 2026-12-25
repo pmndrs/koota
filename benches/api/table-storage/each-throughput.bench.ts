@@ -26,7 +26,7 @@ group('stable callback over 8192 dense rows @each-throughput', () => {
         if (mode === 'observe position') world.onChange(Position, onChange);
         if (mode === 'observe velocity') world.onChange(Velocity, onChange);
         yield {
-          bench: () => {
+          step: () => {
             moving.each(integrate);
             walks++;
           },
@@ -61,7 +61,7 @@ group('packed motion with edits on an unrelated entity @unrelated-motion', () =>
         moving.each(integrate);
         let passes = 1;
         yield {
-          bench() {
+          step() {
             other.add(Flag);
             other.remove(Flag);
             if (walk) {

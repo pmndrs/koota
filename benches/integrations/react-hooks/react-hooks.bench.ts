@@ -58,7 +58,7 @@ group(`React useTrait ${COUNT} @react @hooks`, () => {
       flushSync(() => root.unmount());
       world.destroy();
       assert.equal(result, step === 0 ? entities.length : Math.ceil(entities.length / step));
-      return result;
+      return { snapshot: result };
     });
   }
 });

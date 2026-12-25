@@ -25,7 +25,7 @@ group(`object traits ${COUNT} @trait @accessor`, () => {
 
     assert.equal(sum, (COUNT * (COUNT - 1)) / 2);
     world.destroy();
-    return sum;
+    return { snapshot: sum };
   });
 
   bench('entity.set', function* () {
@@ -34,7 +34,7 @@ group(`object traits ${COUNT} @trait @accessor`, () => {
     let frame = 0;
 
     yield {
-      bench: () => {
+      step: () => {
         frame ^= 1;
         for (const entity of entities) entity.set(Position, { x: frame, y: frame, z: frame });
       },
@@ -54,7 +54,7 @@ group(`object traits ${COUNT} @trait @accessor`, () => {
     let frames = 0;
 
     yield {
-      bench: () => {
+      step: () => {
         frames++;
         query.each((position) => {
           position.x++;
@@ -88,7 +88,7 @@ group(`vec3 tuple fields ${COUNT} @trait @tuple`, () => {
 
     assert.equal(sum, (COUNT * (COUNT - 1)) / 2);
     world.destroy();
-    return sum;
+    return { snapshot: sum };
   });
 
   bench('entity.set', function* () {
@@ -98,7 +98,7 @@ group(`vec3 tuple fields ${COUNT} @trait @tuple`, () => {
     let frame = 0;
 
     yield {
-      bench: () => {
+      step: () => {
         frame ^= 1;
         vec3.set(value, frame, frame, frame);
         for (const entity of entities) entity.set(Position, { value });
@@ -111,7 +111,7 @@ group(`vec3 tuple fields ${COUNT} @trait @tuple`, () => {
     world.destroy();
   });
 
-  bench('each integrate', function* () {
+  bench('each integrate', { batch: true }, function* () {
     warmWalks();
     const world = createWorld();
     for (let i = 0; i < COUNT; i++) world.spawn(Position, Velocity);
@@ -122,7 +122,7 @@ group(`vec3 tuple fields ${COUNT} @trait @tuple`, () => {
     let frames = 0;
 
     yield {
-      bench: () => {
+      step: () => {
         frames++;
         query.each((position, velocity) => {
           vec3.scaleAndAdd(p, position.value.read(p), velocity.value.read(v), 0.5);
@@ -140,5 +140,5 @@ group(`vec3 tuple fields ${COUNT} @trait @tuple`, () => {
       },
     };
     world.destroy();
-  }).batch(true);
+  });
 });

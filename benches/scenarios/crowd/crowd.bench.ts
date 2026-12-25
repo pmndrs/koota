@@ -270,7 +270,7 @@ for (const [title, pinned] of [
         // chosen their storage.
         for (let i = 0; i < 256; i++) frame(world, state);
 
-        yield { bench: () => run(world, state), snapshot: () => check(state) };
+        yield { step: () => run(world, state), snapshot: () => check(state) };
         world.destroy();
       });
     }

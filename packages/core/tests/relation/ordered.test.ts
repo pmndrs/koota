@@ -130,6 +130,17 @@ describe('Ordered relation views', () => {
     expect(children.toArray()).toEqual([child]);
   });
 
+  it('collects existing children in the order they were attached', () => {
+    const ChildOf = relation({ exclusive: true });
+    const Children = ordered(ChildOf);
+    const parent = world.spawn();
+    const [a, b, c] = [world.spawn(), world.spawn(), world.spawn()];
+    for (const child of [c, a, b]) child.add(ChildOf(parent));
+
+    parent.add(Children);
+    expect(parent.get(Children)!.toArray()).toEqual([c, a, b]);
+  });
+
   it('updates selected traits in child order', () => {
     const Position = trait({ x: 0 });
     const ChildOf = relation();

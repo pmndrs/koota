@@ -49,6 +49,7 @@ export function ordered<T extends Trait>(relation: Relation<T>): OrderedRelation
   }) as unknown as OrderedRelation<T>;
 
   orderedTrait[$internal].onRegister = registerOrdered;
+  relation[$internal].ordersSources = true;
   Object.defineProperty(orderedTrait, $orderedTargetsTrait, { value: { relation } });
   return orderedTrait;
 }

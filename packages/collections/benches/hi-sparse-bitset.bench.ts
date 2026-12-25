@@ -24,15 +24,15 @@ function filledSet(n: number, stride: number): HiSparseBitSet {
 group('insert 10k @bitset', () => {
   for (const { name, stride } of REGIMES) {
     bench(name, function* () {
-      let set: HiSparseBitSet;
+      let set!: HiSparseBitSet;
       const limit = N * stride;
       yield {
-        0: () => (set = new HiSparseBitSet()),
-        bench: (set: HiSparseBitSet) => {
+        input: () => (set = new HiSparseBitSet()),
+        step: ({ input: set }) => {
           for (let i = 0; i < limit; i += stride) set.insert(i);
         },
-        snapshot: () => set.size,
       };
+      return { snapshot: set.size };
     });
   }
 });
@@ -52,7 +52,7 @@ group('has 10k (hit) @bitset', () => {
         return hits;
       };
       assert.equal(result, N);
-      return result;
+      return { snapshot: result };
     });
   }
 });
@@ -72,7 +72,7 @@ group('has 10k (miss) @bitset', () => {
         return hits;
       };
       assert.equal(result, 0);
-      return result;
+      return { snapshot: result };
     });
   }
 });
@@ -82,15 +82,15 @@ group('has 10k (miss) @bitset', () => {
 group('remove 10k @bitset', () => {
   for (const { name, stride } of REGIMES) {
     bench(name, function* () {
-      let set: HiSparseBitSet;
+      let set!: HiSparseBitSet;
       const limit = N * stride;
       yield {
-        0: () => (set = filledSet(N, stride)),
-        bench: (set: HiSparseBitSet) => {
+        input: () => (set = filledSet(N, stride)),
+        step: ({ input: set }) => {
           for (let i = 0; i < limit; i += stride) set.remove(i);
         },
-        snapshot: () => set.size,
       };
+      return { snapshot: set.size };
     });
   }
 });
@@ -108,7 +108,7 @@ group('forEach 10k @bitset', () => {
         });
         return sum;
       };
-      return result;
+      return { snapshot: result };
     });
   }
 });
@@ -118,19 +118,19 @@ group('forEach 10k @bitset', () => {
 group('drain 10k @bitset @drain', () => {
   for (const { name, stride } of REGIMES) {
     bench(name, function* () {
-      let set: HiSparseBitSet;
+      let set!: HiSparseBitSet;
       let checksum = 0;
       yield {
-        0: () => (set = filledSet(N, stride)),
-        bench: (set: HiSparseBitSet) => {
+        input: () => (set = filledSet(N, stride)),
+        step: ({ input: set }) => {
           checksum = 0;
           set.drain((index) => {
             checksum += index;
           });
           return checksum;
         },
-        snapshot: () => [set.size, checksum],
       };
+      return { snapshot: [set.size, checksum] };
     });
   }
 });
@@ -139,25 +139,25 @@ group('drain 10k @bitset @drain', () => {
 
 group('setRange vs insert 10k @bitset', () => {
   bench('setRange', function* () {
-    let set: HiSparseBitSet;
+    let set!: HiSparseBitSet;
     yield {
-      0: () => (set = new HiSparseBitSet()),
-      bench: (set: HiSparseBitSet) => {
+      input: () => (set = new HiSparseBitSet()),
+      step: ({ input: set }) => {
         set.setRange(0, N);
       },
-      snapshot: () => set.size,
     };
+    return { snapshot: set.size };
   });
 
   bench('insert loop', function* () {
-    let set: HiSparseBitSet;
+    let set!: HiSparseBitSet;
     yield {
-      0: () => (set = new HiSparseBitSet()),
-      bench: (set: HiSparseBitSet) => {
+      input: () => (set = new HiSparseBitSet()),
+      step: ({ input: set }) => {
         for (let i = 0; i < N; i++) set.insert(i);
       },
-      snapshot: () => set.size,
     };
+    return { snapshot: set.size };
   });
 });
 
@@ -169,7 +169,7 @@ group('intersection 2-way 10k result @bitset', () => {
     bench(name, function* () {
       const a = filledSet(N, stride);
       const b = filledSet(N, stride);
-      return yield () => forEachIntersection([a, b], () => {});
+      return { snapshot: yield () => forEachIntersection([a, b], () => {}) };
     });
   }
 });
@@ -185,7 +185,7 @@ group('intersection 4-way @bitset', () => {
       const b = filledSet(Math.ceil(N / 2), stride * 2);
       const c = filledSet(Math.ceil(N / 3), stride * 3);
       const d = filledSet(Math.ceil(N / 5), stride * 5);
-      return yield () => forEachIntersection([a, b, c, d], () => {});
+      return { snapshot: yield () => forEachIntersection([a, b, c, d], () => {}) };
     });
   }
 });
@@ -199,7 +199,7 @@ group('intersection 2-way disjoint @bitset', () => {
       const b = new HiSparseBitSet();
       const limit = N * stride * 2;
       for (let i = stride; i < limit; i += stride * 2) b.insert(i);
-      return yield () => forEachIntersection([a, b], () => {});
+      return { snapshot: yield () => forEachIntersection([a, b], () => {}) };
     });
   }
 });
@@ -213,7 +213,7 @@ group('query req+forb 10k, 10% excluded @bitset', () => {
       const req = filledSet(N, stride);
       // Forbidden hits every 10th element of req
       const forb = filledSet(Math.ceil(N / 10), stride * 10);
-      return yield () => forEachQuery([req], [forb], () => {});
+      return { snapshot: yield () => forEachQuery([req], [forb], () => {}) };
     });
   }
 });
@@ -224,7 +224,7 @@ group('query 2 req + 1 forb @bitset', () => {
       const a = filledSet(N, stride);
       const b = filledSet(Math.ceil(N / 2), stride * 2);
       const forb = filledSet(Math.ceil(N / 10), stride * 10);
-      return yield () => forEachQuery([a, b], [forb], () => {});
+      return { snapshot: yield () => forEachQuery([a, b], [forb], () => {}) };
     });
   }
 });

@@ -18,7 +18,7 @@ group(`entity lifecycle ${COUNT} @entity @lifecycle`, () => {
     const entities: Entity[] = [];
 
     yield {
-      bench: () => {
+      step: () => {
         for (let i = 0; i < COUNT; i++) entities[i] = world.spawn(Position);
       },
       after: () => {
@@ -43,7 +43,7 @@ group(`entity lifecycle ${COUNT} @entity @lifecycle`, () => {
     const entities: Entity[] = [];
 
     yield {
-      bench: () => {
+      step: () => {
         for (let i = 0; i < COUNT; i++) entities[i] = world.spawn(Position, Velocity, Tag);
       },
       after: () => {
@@ -75,7 +75,7 @@ group(`entity lifecycle ${COUNT} @entity @lifecycle`, () => {
       const entities: Entity[] = [];
 
       yield {
-        bench: () => {
+        step: () => {
           for (let i = 0; i < COUNT; i++) {
             const parent = ChildOf(parents[i >> 4]);
             entities[i] = named
@@ -112,7 +112,7 @@ group(`entity lifecycle ${COUNT} @entity @lifecycle`, () => {
       before: () => {
         for (let i = 0; i < COUNT; i++) entities[i] = world.spawn(Position, Velocity, Tag);
       },
-      bench: () => {
+      step: () => {
         for (let i = 0; i < COUNT; i++) entities[i].destroy();
       },
       snapshot: () => {
@@ -143,7 +143,7 @@ group(`entity lifecycle ${COUNT} @entity @lifecycle`, () => {
             entities[i] = world.spawn(Position, Mood, ChildOf(parent), Name(i));
           }
         },
-        bench: () => {
+        step: () => {
           if (how === 'as a view') world.query(Position).destroyAll();
           else for (let i = 0; i < COUNT; i++) entities[i].destroy();
         },
@@ -168,7 +168,7 @@ group(`entity mutations ${COUNT} @entity @mutation`, () => {
     world.query(Tag);
 
     yield {
-      bench: () => {
+      step: () => {
         for (let i = 0; i < entities.length; i++) {
           entities[i].add(Tag);
           entities[i].remove(Tag);
@@ -192,7 +192,7 @@ group(`entity mutations ${COUNT} @entity @mutation`, () => {
     world.query(...traits);
 
     yield {
-      bench: () => {
+      step: () => {
         for (let i = 0; i < entities.length; i++) {
           entities[i].add(...traits);
           entities[i].remove(...traits);
@@ -220,7 +220,7 @@ group(`entity mutations ${COUNT} @entity @mutation`, () => {
     world.onEnter([Position, Velocity, Active], count);
 
     yield {
-      bench: () => {
+      step: () => {
         for (const entity of entities) entity.add(Position, Velocity, Active);
       },
       // The traits come off again outside the timing.
@@ -252,7 +252,7 @@ group(`entity accessors ${COUNT} @entity @accessor`, () => {
     };
 
     world.destroy();
-    return result;
+    return { snapshot: result };
   });
 
   bench('entity.get', function* () {
@@ -266,10 +266,10 @@ group(`entity accessors ${COUNT} @entity @accessor`, () => {
     };
 
     world.destroy();
-    return result;
+    return { snapshot: result };
   });
 
-  bench('entity.get out', function* () {
+  bench('entity.get out', { batch: true }, function* () {
     const world = createWorld();
     const entities = Array.from({ length: COUNT }, (_, i) => world.spawn(Position({ x: i })));
     const out = record(Position);
@@ -281,8 +281,8 @@ group(`entity accessors ${COUNT} @entity @accessor`, () => {
     };
 
     world.destroy();
-    return result;
-  }).batch(true);
+    return { snapshot: result };
+  });
 
   // A set with a value, with a callback, and with a subscriber told of each change.
   for (const mode of ['value', 'callback', 'subscribed'] as const) {
@@ -294,7 +294,7 @@ group(`entity accessors ${COUNT} @entity @accessor`, () => {
       if (mode === 'subscribed') world.onChange(Position, () => notifications++);
 
       yield {
-        bench: () => {
+        step: () => {
           frame++;
           notifications = 0;
           for (let i = 0; i < entities.length; i++) {

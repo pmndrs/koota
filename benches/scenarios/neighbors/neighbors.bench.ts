@@ -356,7 +356,7 @@ const runs = [
 
 group(`Neighbor reads ${COUNT} after churn @random-access @get @hot @steady`, () => {
   for (const { name, frame } of runs) {
-    bench(name, function* () {
+    bench(name, { baseline: name === 'entity.get' }, function* () {
       warmWalks();
       const world = createWorld();
       const random = mulberry32.create(42);
@@ -407,7 +407,7 @@ group(`Neighbor reads ${COUNT} after churn @random-access @get @hot @steady`, ()
       stars = 0;
 
       yield {
-        bench: () => {
+        step: () => {
           stars = frame(world, particles);
         },
         snapshot: () => {
@@ -417,6 +417,6 @@ group(`Neighbor reads ${COUNT} after churn @random-access @get @hot @steady`, ()
         },
       };
       world.destroy();
-    }).baseline(name === 'entity.get');
+    });
   }
 });

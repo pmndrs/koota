@@ -24,7 +24,7 @@ group(`named entities ${COUNT} @name @identifier`, () => {
       entities.reduce((sum, entity) => sum + entity, 0)
     );
     world.destroy();
-    return sum;
+    return { snapshot: sum };
   });
 
   bench('queryFirst by name and trait', function* () {
@@ -42,7 +42,7 @@ group(`named entities ${COUNT} @name @identifier`, () => {
 
     assert.equal(matches, COUNT);
     world.destroy();
-    return matches;
+    return { snapshot: matches };
   });
 
   bench('each by name, every name', function* () {
@@ -52,7 +52,7 @@ group(`named entities ${COUNT} @name @identifier`, () => {
     for (const update of updates) world.spawn(Name(update.id), Position);
 
     yield {
-      bench: () => {
+      step: () => {
         for (const update of updates) {
           world.query(Name(update.id), Position).each((position) => {
             position.x = update.x;
@@ -78,7 +78,7 @@ group(`named entities ${COUNT} @name @identifier`, () => {
     let prefix = '';
 
     yield {
-      bench: () => {
+      step: () => {
         prefix = prefix ? '' : 'scene/';
         for (let i = 0; i < COUNT; i++) entities[i].add(Name(`${prefix}object-${i}`));
       },
@@ -121,6 +121,6 @@ group(`named entities ${COUNT} @name @identifier`, () => {
 
     assert.equal(count, COUNT);
     world.destroy();
-    return count;
+    return { snapshot: count };
   });
 });

@@ -129,7 +129,7 @@ function benchAgents(kinds: 1 | 12) {
       for (let i = 0; i < 192; i++) frame(world, state);
 
       yield {
-        bench: () => run(world, state),
+        step: () => run(world, state),
         snapshot: () => {
           if (run === changeStates) countStates(world, state);
           return check(state);

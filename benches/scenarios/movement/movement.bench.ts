@@ -92,7 +92,7 @@ for (const [title, kinds, step, tags] of [
         const hot = COUNT === 512 ? 414293.99783409096 : 435760068.8694624;
         const cold = COUNT === 512 ? 150153.51047169397 : 153108288.64376745;
         assert.equal(checksum(entities), step === 1 ? hot : cold);
-        yield { bench: () => run(world), snapshot: () => check(entities) };
+        yield { step: () => run(world), snapshot: () => check(entities) };
         world.destroy();
       });
     }

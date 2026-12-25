@@ -192,7 +192,7 @@ function benchDungeon(name: string, run: typeof frame, withLevelFlags: boolean) 
     const state = createDungeon(withLevelFlags);
     const { world } = state;
     for (let i = 0; i < 96; i++) frame(world, state);
-    yield { bench: () => run(world, state), snapshot: () => check(state) };
+    yield { step: () => run(world, state), snapshot: () => check(state) };
     world.destroy();
   });
 }

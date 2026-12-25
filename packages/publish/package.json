@@ -115,7 +115,7 @@
     "react": "catalog:",
     "react-dom": "catalog:",
     "svelte": "catalog:",
-    "tsdown": "^0.23.10",
+    "tsdown": "^0.23.12",
     "typescript": "catalog:",
     "unplugin-inline-functions": "catalog:",
     "vite": "catalog:",

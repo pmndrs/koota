@@ -43,6 +43,24 @@ describe('relation targets in each', () => {
     world.destroy();
   });
 
+  it('passes -1 for an entity without the selected exclusive pair', () => {
+    const world = createWorld();
+    const Position = trait({ x: 0 });
+    const ChildOf = relation({ exclusive: true });
+    const parent = world.spawn();
+    const child = world.spawn(Position, ChildOf(parent));
+    const loose = Array.from({ length: 2000 }, () => world.spawn(Position));
+
+    const targets = new Map<Entity, Entity>();
+    world
+      .query(Position)
+      .select(ChildOf('*'), Self)
+      .each((target, entity) => targets.set(entity, target));
+    expect(targets.get(child)).toBe(parent);
+    expect(loose.every((entity) => targets.get(entity) === -1)).toBe(true);
+    world.destroy();
+  });
+
   it('keeps target arrays unchanged through structural commands and nested walks', () => {
     const world = createWorld();
     const Position = trait({ x: 0 });

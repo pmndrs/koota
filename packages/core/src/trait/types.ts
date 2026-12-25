@@ -18,6 +18,7 @@ import type {
   Relation,
   RelationPair,
   RelationSources,
+  RelationTargetPages,
 } from '../relation/types';
 import type {
   AoSFactory,
@@ -360,10 +361,10 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   relationFilterHooks: Map<RelationPair, RelationFilterHooks> | null;
   /**
    * Paged relation targets.
-   * For exclusive: relationTargets[pageId][offset] = targetId (number)
-   * For non-exclusive: relationTargets[pageId][offset] = [targetId1, targetId2, ...] (number[])
+   * For exclusive: Int32Array pages holding target handles or NO_TARGET.
+   * For non-exclusive: relationTargets[pageId][offset] = [targetId1, targetId2, ...] (number[]).
    */
-  relationTargets?: any[][];
+  relationTargets?: RelationTargetPages;
   /**
    * Where the entity sits in the sources of each target, laid out like relationTargets. Only an
    * indexed relation has it, see addToRelationSources.
@@ -374,6 +375,13 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   identifier: IdentifierIndex | undefined;
   machine: MachineInstance | undefined;
   relationSourcesByTarget?: RelationSources[];
+  /**
+   * The id openRelationSources flagged last, so a run of pairs with one target flags it once. A
+   * handle would not do, since browsers box the larger ones.
+   */
+  lastFlaggedId: number;
+  /** How many entities hold a target of an exclusive relation, kept by putTarget and clearTarget. */
+  activePairs: number;
   /** Ordered projections of the sources of each target. */
   orderedTraits: TraitInstance<OrderedRelation>[] | undefined;
 }

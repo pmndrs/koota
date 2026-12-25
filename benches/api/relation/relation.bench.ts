@@ -15,7 +15,7 @@ group(`relation mutations ${COUNT} @relation @mutation`, () => {
     const sources = Array.from({ length: COUNT }, () => world.spawn());
 
     yield {
-      bench: () => {
+      step: () => {
         for (let i = 0; i < sources.length; i++) {
           sources[i].add(pair);
           sources[i].remove(pair);
@@ -39,7 +39,7 @@ group(`relation mutations ${COUNT} @relation @mutation`, () => {
     let frame = 0;
 
     yield {
-      bench: () => {
+      step: () => {
         frame ^= 1;
         for (let i = 0; i < sources.length; i++) sources[i].set(pair, { weight: frame });
       },
@@ -62,7 +62,7 @@ group(`children of one parent ${COUNT} @relation @lifecycle`, () => {
     const children: Entity[] = [];
 
     yield {
-      bench: () => {
+      step: () => {
         for (let i = 0; i < COUNT; i++) children[i] = world.spawn(ChildOf(parent));
         for (let i = 0; i < COUNT; i++) children[i].destroy();
       },
@@ -81,7 +81,7 @@ group(`children of one parent ${COUNT} @relation @lifecycle`, () => {
     const ChildOf = relation({ autoDestroy: 'orphan' });
 
     yield {
-      bench: () => {
+      step: () => {
         const parent = world.spawn();
         for (let i = 0; i < COUNT; i++) world.spawn(ChildOf(parent));
         parent.destroy();
@@ -154,7 +154,7 @@ group(`relation walks ${COUNT} @relation @query`, () => {
     const seen: number[] = Array.from({ length: COUNT }, () => 0);
 
     yield {
-      bench: () => {
+      step: () => {
         world.query(Parent(parent), Self, Index).each((entity, i) => {
           seen[i] = entity;
         });
@@ -180,7 +180,7 @@ group(`relation walks ${COUNT} @relation @query`, () => {
     let frames = 0;
 
     yield {
-      bench: () => {
+      step: () => {
         frames++;
         world.query(Total, Parent('*')).each((total, target) => {
           total.value += target;
@@ -213,7 +213,7 @@ group(`relation walks ${COUNT} @relation @query`, () => {
     assert.equal(result, 1);
     assert.equal(world.entities.length, COUNT + 2);
     world.destroy();
-    return result;
+    return { snapshot: result };
   });
 });
 

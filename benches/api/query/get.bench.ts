@@ -33,7 +33,7 @@ group(`read another entity in a walk ${COUNT} @query @query-walk @get`, () => {
     return { world, query, entities, seen, checksum };
   };
 
-  bench('entity.get(Position)', function* () {
+  bench('entity.get(Position)', { batch: true }, function* () {
     warmWalks();
     const { world, query, entities, seen, checksum } = setup();
     const read = (_position: unknown, link: { to: number }, i: number) => {
@@ -43,10 +43,10 @@ group(`read another entity in a walk ${COUNT} @query @query-walk @get`, () => {
     yield () => {
       world.query(query).each(read);
     };
-    return checksum();
-  }).batch(true);
+    return { snapshot: checksum() };
+  });
 
-  bench('entity.get(Position, out)', function* () {
+  bench('entity.get(Position, out)', { batch: true }, function* () {
     warmWalks();
     const { world, query, entities, seen, checksum } = setup();
     const other = record(Position);
@@ -57,10 +57,10 @@ group(`read another entity in a walk ${COUNT} @query @query-walk @get`, () => {
     yield () => {
       world.query(query).each(read);
     };
-    return checksum();
-  }).batch(true);
+    return { snapshot: checksum() };
+  });
 
-  bench('world.get(entity, Position, out)', function* () {
+  bench('world.get(entity, Position, out)', { batch: true }, function* () {
     warmWalks();
     const { world, query, entities, seen, checksum } = setup();
     const other = record(Position);
@@ -71,10 +71,10 @@ group(`read another entity in a walk ${COUNT} @query @query-walk @get`, () => {
     yield () => {
       world.query(query).each(read);
     };
-    return checksum();
-  }).batch(true);
+    return { snapshot: checksum() };
+  });
 
-  bench('view.get(entity)', function* () {
+  bench('view.get(entity)', { batch: true }, function* () {
     warmWalks();
     const { world, query, entities, seen, checksum } = setup();
     const positions = world.query(query).select(Read(Position));
@@ -85,10 +85,10 @@ group(`read another entity in a walk ${COUNT} @query @query-walk @get`, () => {
     yield () => {
       world.query(query).each(read);
     };
-    return checksum();
-  }).batch(true);
+    return { snapshot: checksum() };
+  });
 
-  bench('view.get(entity) of two traits', function* () {
+  bench('view.get(entity) of two traits', { batch: true }, function* () {
     warmWalks();
     const { world, query, entities, seen, checksum } = setup();
     const linked = world.query(query).select(Read(Position, Link));
@@ -99,6 +99,6 @@ group(`read another entity in a walk ${COUNT} @query @query-walk @get`, () => {
     yield () => {
       world.query(query).each(read);
     };
-    return checksum();
-  }).batch(true);
+    return { snapshot: checksum() };
+  });
 });

@@ -106,7 +106,9 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
     // Declared up front so relation and plain trait instances share one hidden class.
     relationTargets: undefined,
     relationSlots: undefined,
-    relationSourcesByTarget: undefined,
+    relationSourcesByTarget: trait[$internal].relation?.[$internal].ordersSources ? [] : undefined,
+    lastFlaggedId: -1,
+    activePairs: 0,
     orderedTraits: undefined,
     machine: undefined,
     identifier: undefined,

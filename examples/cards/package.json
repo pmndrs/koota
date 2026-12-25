@@ -24,7 +24,7 @@
   },
   "devDependencies": {
     "@config/typescript": "workspace:*",
-    "@sveltejs/ts-content-mapper": "^0.2.0",
+    "@sveltejs/ts-content-mapper": "^0.2.2",
     "@sveltejs/vite-plugin-svelte": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",

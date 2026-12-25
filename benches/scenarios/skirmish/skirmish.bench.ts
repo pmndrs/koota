@@ -236,7 +236,7 @@ group(`skirmish ${COUNT} @skirmish @relation`, () => {
     const { world } = state;
     for (let i = 0; i < 96; i++) frame(world, state);
     assert.equal(checksum(state), COUNT === 512 ? -3193.5312989087747 : -54345.765027197034);
-    yield { bench: () => frame(world, state), snapshot: () => check(state) };
+    yield { step: () => frame(world, state), snapshot: () => check(state) };
     world.destroy();
   });
 });

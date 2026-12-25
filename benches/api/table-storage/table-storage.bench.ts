@@ -40,7 +40,7 @@ function movement(mode: Parameters<typeof setup>[0], passes?: number) {
     const { world, Position, Velocity, Selected, moving, selected, movers } = setup(mode);
     let frames = 0;
     yield {
-      bench: () => {
+      step: () => {
         const start = (frames++ * 32) & 8191;
         for (let i = start; i < start + 32; i++) movers[i].add(Selected);
         for (let i = start; i < start + 8; i++) movers[i].remove(Velocity);
@@ -87,7 +87,7 @@ group('selection churn and point writes @table-storage @table-selection', () => 
       const { world, Position, Selected, selected, entities } = setup(mode);
       let frames = 0;
       yield {
-        bench: () => {
+        step: () => {
           const start = frames++ * 256;
           for (let i = start; i < start + 256; i++) {
             const entity = entities[(i * 25173) & 65535];
@@ -128,7 +128,7 @@ group('spawn and destroy 1k with five traits @table-storage @table-lifecycle', (
       const batch = new Array<ReturnType<typeof world.spawn>>(1000);
       let total = 0;
       yield {
-        bench: () => {
+        step: () => {
           for (let i = 0; i < 1000; i++) {
             batch[i] = world.spawn(Position({ x: i, y: 0 }), Velocity, Mass, Solid, Awake);
           }

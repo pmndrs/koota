@@ -32,7 +32,7 @@ group(`Where ${COUNT}, 10% match @query @query-where`, () => {
       let walks = 0;
 
       yield {
-        bench: () => {
+        step: () => {
           walks++;
           for (const unit of changing) unit.set(Health, { current: walks % 2 === 0 ? 1 : 100 });
           walk();
@@ -60,7 +60,7 @@ group(`Where ${COUNT}, 10% match @query @query-where`, () => {
     let writes = 0;
 
     yield {
-      bench: () => unit.set(Health, { current: ++writes % 2 ? 0 : 100 }),
+      step: () => unit.set(Health, { current: ++writes % 2 ? 0 : 100 }),
       snapshot: () => {
         assert.equal(events, writes);
         return events / writes;

@@ -41,7 +41,7 @@ function benchDynamicTraits(declared: boolean) {
         world.query(Tag, ...[Position, Velocity, Health].slice(0, i % 4));
 
       yield {
-        bench: () => {
+        step: () => {
           for (let i = 0; i < COUNT; i++) entities[i].add(Tag);
           for (let i = 0; i < COUNT; i++) entities[i].remove(Tag);
         },
@@ -63,7 +63,7 @@ function benchDynamicTraits(declared: boolean) {
     }
 
     yield {
-      bench: () => {
+      step: () => {
         for (let i = 0; i < COUNT; i++) entities[i].add(Tag);
         for (let i = 0; i < COUNT; i++) entities[i].remove(Tag);
       },
@@ -81,7 +81,7 @@ function benchDynamicTraits(declared: boolean) {
     const { world, entities } = populate();
 
     yield {
-      bench: () => {
+      step: () => {
         for (let i = 0; i < COUNT; i++) entities[i].add(Burn({ damage: 2, left: 4 }));
         for (let i = 0; i < COUNT; i++) entities[i].remove(Burn);
       },
@@ -106,7 +106,7 @@ function benchDynamicTraits(declared: boolean) {
     empty();
 
     yield {
-      bench: () => {
+      step: () => {
         fill();
         empty();
       },
@@ -135,7 +135,7 @@ function benchDynamicTraits(declared: boolean) {
     for (let i = 0; i < COUNT; i++) entities[i].add(Burn);
 
     yield {
-      bench: () => {
+      step: () => {
         for (let i = 0; i < COUNT; i++) {
           const burn = entities[i].get(Burn)!;
           entities[i].set(Burn, { damage: burn.damage, left: burn.left + 1 });
@@ -163,7 +163,7 @@ function benchDynamicTraits(declared: boolean) {
     }
 
     yield {
-      bench: () => {
+      step: () => {
         spare.add(Tag);
         spare.remove(Tag);
         world.query(Position, Velocity, Tag).each(move);
@@ -184,7 +184,7 @@ function benchDynamicTraits(declared: boolean) {
     }
 
     yield {
-      bench: () => {
+      step: () => {
         spare.add(Burn);
         spare.remove(Burn);
         world.query(Health, Burn).each(burn);
@@ -205,7 +205,7 @@ function benchDynamicTraits(declared: boolean) {
     }
 
     yield {
-      bench: () => {
+      step: () => {
         spare.add(Tag);
         spare.remove(Tag);
         world.query(Position, Velocity, Not(Tag)).each(move);
@@ -228,7 +228,7 @@ function benchDynamicTraits(declared: boolean) {
     }
 
     yield {
-      bench: () => {
+      step: () => {
         spare.add(First);
         spare.remove(First);
         world.query(Position, Or(First, Second)).each(move);
@@ -247,7 +247,7 @@ function benchDynamicTraits(declared: boolean) {
     let total = 0;
 
     yield {
-      bench: () => {
+      step: () => {
         spare.add(Tag);
         spare.remove(Tag);
         total += world.query(Position, Tag).length;
@@ -267,7 +267,7 @@ function benchDynamicTraits(declared: boolean) {
     let total = 0;
 
     yield {
-      bench: () => {
+      step: () => {
         spare.add(Tag);
         spare.remove(Tag);
         for (const entity of world.query(Position, Tag)) total += entity;
@@ -286,7 +286,7 @@ function benchDynamicTraits(declared: boolean) {
     }
 
     yield {
-      bench: () => {
+      step: () => {
         scatter(entities, (entity) => entity.add(Tag));
         world.query(Position, Tag, Self).each(shed);
       },

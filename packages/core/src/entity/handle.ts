@@ -9,7 +9,8 @@ export const GENERATION_SHIFT = ENTITY_ID_BITS;
 
 const PAGE_BITS = 10;
 export const PAGE_SIZE = 1 << PAGE_BITS; // 1024
-export const MAX_PAGES = 1 << (ENTITY_ID_BITS - PAGE_BITS); // 16384
+/** One page less than the bits can name. Its ids are never handed out, so -1 is never a handle. */
+export const MAX_PAGES = (1 << (ENTITY_ID_BITS - PAGE_BITS)) - 1; // 16383
 
 export /* @inline @pure */ function packEntity(generation: number, entityId: number): Entity {
   return (((generation & GENERATION_MASK) << GENERATION_SHIFT) |

@@ -17,7 +17,7 @@ group('object and column iteration @table-storage @table-objects', () => {
       for (let i = 0; i < 8192; i++) world.spawn(Body({ mass: i }), Force);
       let walks = 0;
       yield {
-        bench: () => {
+        step: () => {
           query.each(applyForce);
           walks++;
         },
