@@ -144,10 +144,24 @@ export function SourceIcon(props: IconProps) {
   );
 }
 
+interface ChevronProps {
+  open: boolean;
+  /** For a row that is inside of a section. */
+  nested?: boolean;
+  accent?: boolean;
+}
+
 /** The arrow of what opens. It points to the side, and turns down once open. */
-export function Chevron({ open, accent }: { open: boolean; accent?: boolean }) {
+export function Chevron({ open, nested, accent }: ChevronProps) {
   return (
-    <Svg className={cx(styles.chevron, open && styles.open, accent && styles.accent)}>
+    <Svg
+      className={cx(
+        styles.chevron,
+        open && styles.open,
+        nested && styles.nested,
+        accent && styles.accent
+      )}
+    >
       <path
         d="M6.4 4.9l3.2 3.1-3.2 3.1"
         fill="none"

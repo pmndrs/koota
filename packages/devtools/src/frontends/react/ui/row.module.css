@@ -35,9 +35,11 @@
   background-color: var(--surface-1);
 }
 
-/* A row that opens in place only has its grey text lighten */
-.clickable[aria-expanded]:hover {
+/* A row that opens in place only has its arrow and grey text lighten */
+.clickable[aria-expanded]:hover,
+.clickable[aria-expanded]:focus-visible {
   --text-secondary: var(--text);
+  --text-muted: var(--text);
 }
 
 .active {

@@ -7,6 +7,11 @@
   transform: rotate(90deg);
 }
 
+/* Behind the arrow of the section, which has the same place */
+.nested {
+  color: var(--text-muted);
+}
+
 .accent {
   color: var(--accent);
 }

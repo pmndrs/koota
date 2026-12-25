@@ -20,7 +20,7 @@ export function Fold({ row, canOpen = true, defaultOpen = false, children, ...pr
   return (
     <>
       <Row {...props} {...toggle}>
-        <RowIcon>{canOpen && <Chevron open={isOpen} />}</RowIcon>
+        <RowIcon>{canOpen && <Chevron nested open={isOpen} />}</RowIcon>
         {row}
       </Row>
       {canOpen && isOpen && <RowChildren>{children}</RowChildren>}
