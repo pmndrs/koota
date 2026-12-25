@@ -75,6 +75,15 @@ export function addToRelationSources(
   entity: Entity,
   target: Entity
 ): void {
+  addRelationSource(traitData, openRelationSources(ctx, traitData, target), entity, target);
+}
+
+/** The bucket that takes the sources of a target. */
+export /* @inline */ function openRelationSources(
+  ctx: WorldContext,
+  traitData: TraitInstance,
+  target: Entity
+): RelationSources {
   const targetId = getEntityId(target);
   const buckets = (traitData.relationSourcesByTarget ??= []);
   let bucket = buckets[targetId];
@@ -84,6 +93,15 @@ export function addToRelationSources(
     flagTarget(ctx, targetId);
   }
   bucket.target = target;
+  return bucket;
+}
+
+export /* @inline */ function addRelationSource(
+  traitData: TraitInstance,
+  bucket: RelationSources,
+  entity: Entity,
+  target: Entity
+) {
   bucket.push(entity);
   if (traitData.relationSlots !== undefined) {
     recordRelationSlot(traitData, entity, target, bucket.length - 1);

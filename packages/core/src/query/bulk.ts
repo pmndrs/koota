@@ -1,15 +1,27 @@
+import { isTraitQuiet } from '../archetype/graph';
+import { moveArchetypeEntities, NONE } from '../archetype/move';
 import type { Archetype } from '../archetype/types';
+import { returnTraitList, startList } from '../command/batch';
 import { runCommand } from '../command/buffer';
 import { isEntityAlive } from '../entity/entity-index';
 import type { Entity } from '../entity/types';
 import { applyDestroyEntity } from '../entity/destroy';
 import { destroyArchetypeEntities } from '../entity/destroy-batch';
 import type { Identifier, IdentifierPair } from '../identifier/types';
+import { $internal } from '../internal';
+import {
+  addPairToArchetypes,
+  canBatchRemovePair,
+  preparePairBatch,
+  removePairFromArchetypes,
+} from '../relation/pair-batch';
+import { isRelationPair } from '../relation/relation';
 import type { RelationPair } from '../relation/types';
-import { addTraitsToArchetypes, applyAddTrait } from '../trait/add';
+import { applyAddTrait, prepareTraitBatch } from '../trait/add';
 import { endBulkRemoval, startBulkRemoval } from '../trait/promotion';
-import { removeTraitsFromArchetypes, applyRemoveTraits } from '../trait/remove';
-import type { ConfigurableTrait, Trait } from '../trait/types';
+import { getTraitInstance } from '../trait/registry';
+import { applyRemoveTraits } from '../trait/remove';
+import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
 import type { EntityView } from '../view/entity-view';
 import type { WorldContext } from '../world/types';
 import { countArchetypeRows } from './archetypes';
@@ -84,7 +96,7 @@ function applyAdd(ctx: WorldContext, _world: Entity, view: EntityView, traits: C
   const nodes = findWholeArchetypes(view);
   if (nodes !== null) {
     if (countArchetypeRows(nodes) === 0) return;
-    if (addTraitsToArchetypes(ctx, nodes, traits)) return;
+    if (addToArchetypes(ctx, nodes, traits)) return;
   }
   applyToMatches(ctx, view, applyAddTrait, traits);
 }
@@ -93,11 +105,91 @@ function applyRemove(ctx: WorldContext, _world: Entity, view: EntityView, traits
   const nodes = findWholeArchetypes(view);
   startBulkRemoval(ctx, traits);
   try {
-    if (nodes !== null && removeTraitsFromArchetypes(ctx, nodes, traits)) return;
+    if (nodes !== null && removeFromArchetypes(ctx, nodes, traits)) return;
     applyToMatches(ctx, view, applyRemoveTraits, traits);
   } finally {
     endBulkRemoval(ctx, traits);
   }
+}
+
+/**
+ * Adds to whole archetypes at once. Each trait and pair answers for itself, and nothing is written
+ * unless all of them can come quietly. Rows leave the archetypes with their traits, so the pairs
+ * are written first.
+ */
+function addToArchetypes(
+  ctx: WorldContext,
+  archetypes: Archetype[],
+  traits: ConfigurableTrait[]
+): boolean {
+  if (ctx.archetypes.leaving !== undefined) return false;
+  const batch = ctx.writeBatch;
+  let added: TraitInstance[] | undefined;
+  let paired = false;
+  let quiet = true;
+  for (let i = 0; i < traits.length && quiet; i++) {
+    const trait = traits[i];
+    if (isRelationPair(trait)) {
+      paired = true;
+      quiet = preparePairBatch(ctx, trait);
+      continue;
+    }
+    const instance = prepareTraitBatch(ctx, trait);
+    if (instance === undefined) quiet = false;
+    else if (added === undefined) {
+      added = startList(batch.lentTraits, instance);
+      batch.lentTraits = undefined;
+    } else if (!added.includes(instance)) added.push(instance);
+  }
+  if (quiet && paired) {
+    for (let i = 0; i < traits.length; i++) {
+      const pair = traits[i];
+      if (isRelationPair(pair)) addPairToArchetypes(ctx, archetypes, pair);
+    }
+  }
+  if (added === undefined) return quiet;
+  if (quiet) moveArchetypeEntities(ctx, archetypes, added, NONE);
+  returnTraitList(batch, added);
+  return quiet;
+}
+
+/** The same for a removal. */
+function removeFromArchetypes(ctx: WorldContext, archetypes: Archetype[], traits: Removal): boolean {
+  if (ctx.archetypes.leaving !== undefined) return false;
+  const batch = ctx.writeBatch;
+  let removed: TraitInstance[] | undefined;
+  let paired = false;
+  let quiet = true;
+  for (let i = 0; i < traits.length && quiet; i++) {
+    const trait = traits[i];
+    if (isRelationPair(trait)) {
+      paired = true;
+      quiet = canBatchRemovePair(ctx, trait);
+      continue;
+    }
+    if (typeof trait !== 'function' || (trait as Trait)[$internal].kind !== 'trait') {
+      quiet = false;
+      continue;
+    }
+    // A trait the world has never seen is held by no entity.
+    const instance = getTraitInstance(ctx.traitInstances, trait as Trait);
+    if (instance === undefined) continue;
+    if (!isTraitQuiet(instance)) quiet = false;
+    else if (removed === undefined) {
+      removed = startList(batch.lentTraits, instance);
+      batch.lentTraits = undefined;
+    } else if (!removed.includes(instance)) removed.push(instance);
+  }
+  if (quiet && paired) {
+    for (let i = 0; i < traits.length; i++) {
+      const pair = traits[i];
+      if (isRelationPair(pair)) removePairFromArchetypes(ctx, archetypes, pair);
+    }
+  }
+  if (removed === undefined) return quiet;
+  if (quiet) moveArchetypeEntities(ctx, archetypes, NONE, removed);
+  returnTraitList(batch, removed);
+  return quiet;
 }
 
 /**
