@@ -61,7 +61,8 @@ export function Highlight({ entity, radius }: { entity: Entity; radius: number }
 
 /**
  * Flat ring in the play plane that faces the camera. A selected entity also gets a translucent
- * disc so it stays obvious while the mouse moves on.
+ * disc so it stays obvious while the mouse moves on. Both are drawn last and over everything, and a
+ * selection over what is hovered.
  */
 function Ring({ radius, isSelected }: { radius: number; isSelected: boolean }) {
   const group = useRef<Group>(null);
@@ -74,10 +75,16 @@ function Ring({ radius, isSelected }: { radius: number; isSelected: boolean }) {
   // Cyan and magenta sit far from the white, orange and red wireframes of the scene.
   const color = isSelected ? '#ff00ff' : '#00ffff';
   return (
-    <group ref={group} scale={radius}>
+    <group ref={group} scale={radius} renderOrder={isSelected ? 2 : 1}>
       <mesh>
         <ringGeometry args={[1.35, 1.55, 48]} />
-        <meshBasicMaterial color={color} side={DoubleSide} toneMapped={false} />
+        <meshBasicMaterial
+          color={color}
+          side={DoubleSide}
+          transparent
+          depthTest={false}
+          toneMapped={false}
+        />
       </mesh>
       {isSelected && (
         <mesh>
@@ -86,7 +93,7 @@ function Ring({ radius, isSelected }: { radius: number; isSelected: boolean }) {
             color={color}
             transparent
             opacity={0.2}
-            depthWrite={false}
+            depthTest={false}
             toneMapped={false}
           />
         </mesh>
