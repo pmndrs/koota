@@ -176,6 +176,33 @@ describe('Devtools', () => {
     expect(container.textContent).toContain('sam');
   });
 
+  it('edits the fields of a trait', () => {
+    const world = createWorld();
+    const Ship = trait({ speed: 1, isFiring: false, position: [1, 2, 3] });
+    const ship = world.spawn(Ship, IsDevtoolsSelected);
+    render(<Devtools world={world} />);
+    fireEvent.click(screen.getByText(getTraitName(Ship), { selector: '[aria-expanded] *' }));
+
+    const type = (label: string, value: string, key: string) => {
+      const input = screen.getByLabelText<HTMLInputElement>(label);
+      act(() => input.focus());
+      fireEvent.change(input, { target: { value } });
+      fireEvent.keyDown(input, { key });
+      return input.value;
+    };
+    expect(type('speed', '2.5', 'Enter')).toBe('2.5');
+    expect(type('speed', '9', 'Escape')).toBe('2.5');
+    expect(type('speed', 'fast', 'Enter')).toBe('2.5');
+    type('position 1', '-4', 'Enter');
+    fireEvent.click(screen.getByLabelText('isFiring'));
+    expect(ship.get(Ship)).toEqual({ speed: 2.5, isFiring: true, position: [1, -4, 3] });
+
+    // Follows the app.
+    ship.set(Ship, { speed: 7 });
+    refresh();
+    expect(screen.getByLabelText<HTMLInputElement>('speed').value).toBe('7');
+  });
+
   it('keeps what is typed in the panel from the app', () => {
     render(<Devtools world={createWorld()} />);
     openTab('Entities');
@@ -236,6 +263,27 @@ describe('Devtools', () => {
     expect(screen.queryByLabelText('Destroy entity')).toBeNull();
     refresh();
     expect(getCount('Entities')).toBe(before.length);
+  });
+
+  it('shows all of a text that is cut once the mouse rests on it', () => {
+    const world = createWorld();
+    const Canvas = trait({ label: 'the canvas of the frame rate panel' });
+    world.spawn(Canvas, IsDevtoolsSelected);
+    render(<Devtools world={world} />);
+    fireEvent.click(screen.getByText(getTraitName(Canvas), { selector: '[aria-expanded] *' }));
+    // jsdom has no layout, so nothing is ever cut.
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(100);
+
+    const input = screen.getByLabelText('label');
+    fireEvent.mouseEnter(input);
+    fireEvent.mouseMove(input);
+    const tooltip = screen.getByText('the canvas of the frame rate panel');
+    const isShown = () => tooltip.closest('[data-tooltips=true]') !== null;
+    expect(isShown()).toBe(false);
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(isShown()).toBe(true);
   });
 
   it('leads from an entity to its archetype', () => {

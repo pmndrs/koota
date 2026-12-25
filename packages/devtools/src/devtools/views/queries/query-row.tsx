@@ -10,7 +10,7 @@ export function QueryRow({ query }: { query: Query }) {
   const name = getQueryName(world, query);
 
   return (
-    <Row title={name} onClick={() => send({ type: 'open-query', query })}>
+    <Row onClick={() => send({ type: 'open-query', query })}>
       <RowIcon>
         <QueryIcon />
       </RowIcon>

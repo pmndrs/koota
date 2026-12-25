@@ -13,19 +13,20 @@ function truncate(text: string, max: number): string {
 }
 
 /**
- * Numbers in a preview are rounded to a few significant digits so a value that changes
- * every frame does not make the line jitter or grow.
+ * A number with a few significant digits, so one that changes every frame does not make the line
+ * jitter or grow. All digits before the point are kept.
  */
-function previewNumber(value: number): string {
+export function roundNumber(value: number, digits: number): string {
   if (!Number.isFinite(value) || Number.isInteger(value)) return String(value);
-  return String(Number(value.toPrecision(4)));
+  const whole = String(Math.trunc(Math.abs(value))).length;
+  return String(Number(value.toPrecision(Math.max(digits, whole))));
 }
 
 function previewScalar(value: unknown, max: number): string {
   if (value === null) return 'null';
   if (value === undefined) return 'undefined';
   if (typeof value === 'string') return `"${truncate(value, max)}"`;
-  if (typeof value === 'number') return previewNumber(value);
+  if (typeof value === 'number') return roundNumber(value, 4);
   if (typeof value === 'object') return Array.isArray(value) ? '[…]' : '{…}';
   return truncate(String(value), max);
 }

@@ -10,6 +10,7 @@
   background: var(--bg-panel);
   box-shadow: var(--shadow);
   font-size: var(--text-sm);
+  overflow-wrap: anywhere;
   pointer-events: none;
   visibility: hidden;
 }

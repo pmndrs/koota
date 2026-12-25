@@ -1,4 +1,5 @@
 import type { Entity, Trait } from '@koota/core';
+import { getStride } from '@koota/core/src/storage/schema';
 import { useMemo, useState } from 'react';
 import { readValue } from '../../model/entity-data';
 import { valueRevision } from '../../model/revision';
@@ -45,6 +46,7 @@ export function TraitValue({ entity, trait }: { entity: Entity; trait: Trait }) 
 
   // A plain object is no more than its fields. Anything else has a class or a length to show.
   const isPlain = getConstructorName(value) === 'Object' && getChildEntries(value).length > 0;
-  if (isPlain) return <Fields data={value} onEdit={edit} />;
+  const isTuple = (key: string) => getStride(trait.schema, key) > 0;
+  if (isPlain) return <Fields data={value} onEdit={edit} isTuple={isTuple} />;
   return <Field name="value" data={value} onEdit={edit} defaultOpen />;
 }

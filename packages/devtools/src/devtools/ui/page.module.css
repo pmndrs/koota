@@ -8,9 +8,6 @@
 }
 
 .title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: var(--text-base);
   font-weight: 500;
 }
@@ -53,8 +50,7 @@
 }
 
 .factValue {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: block;
   font-size: var(--text-sm);
   line-height: 13px;
   font-variant-numeric: tabular-nums;
