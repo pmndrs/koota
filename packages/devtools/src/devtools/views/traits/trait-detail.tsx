@@ -14,9 +14,10 @@ import {
 } from '../../model/trait-info';
 import { getQueryTerms } from '../../model/queries';
 import { previewValue } from '../../model/value-preview';
-import { useTraitEntities, useWorldQueries } from '../../state/use-world-data';
+import { useTraitEntities, useWorldChurn, useWorldQueries } from '../../state/use-world-data';
 import { useWorld } from '../../state/use-world';
 import { Button } from '../../ui/button';
+import { formatPercent } from '../../ui/format-count';
 import { SourceIcon } from '../../ui/icons';
 import {
   Fact,
@@ -30,6 +31,7 @@ import {
 import { ArchetypeList } from '../archetypes/archetype-list';
 import { EntityList } from '../entities/entity-list';
 import { QueryList } from '../queries/query-list';
+import { ChurnInfo, ChurnSigns } from './trait-churn';
 import { TraitTypeBadge } from './trait-type-badge';
 
 interface TraitDetailProps {
@@ -55,6 +57,7 @@ export function TraitDetail({ trait, editor }: TraitDetailProps) {
     () => [...new Set(entities.map((entity) => getEntityArchetype(world, entity)))],
     [world, entities]
   );
+  const churn = useWorldChurn(world).find((churn) => churn.trait === trait);
   const queries = useWorldQueries(world).filter((query) =>
     getQueryTerms(world, query.parameters).some((term) => term.trait === trait)
   );
@@ -93,6 +96,17 @@ export function TraitDetail({ trait, editor }: TraitDetailProps) {
               {formatDefault((trait.schema as Record<string, unknown>)[key])}
             </Property>
           ))}
+        </Section>
+      )}
+
+      {churn && (
+        <Section
+          label="Churn"
+          meta={formatPercent(churn.level)}
+          info={<ChurnInfo />}
+          defaultOpen={churn.level > 0}
+        >
+          <ChurnSigns churn={churn} />
         </Section>
       )}
 

@@ -45,6 +45,13 @@ export const countRevision: Revision = (world) =>
   `${rowRevision(world)}/${world[$internal].queriesHashMap.size}`;
 
 /**
+ * Moves when a trait may churn more or less. Koota counts the removals of a trait for less with
+ * every window of 64 rounds of the app's schedule.
+ */
+export const churnRevision: Revision = (world) =>
+  `${countRevision(world)}/${world.traits.size}/${world[$internal].round >> 6}`;
+
+/**
  * Moves when a query is added or its result may have changed. A result that koota lists can also
  * depend on written values, so its own version is counted as well.
  */

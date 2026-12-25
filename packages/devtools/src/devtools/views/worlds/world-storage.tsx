@@ -5,7 +5,7 @@ import type { Archetype } from '../../model/archetypes';
 import { createSparseTest, readSparseCounts } from '../../model/membership';
 import { readSparseSize, sumSizes } from '../../model/memory';
 import { findHolders, readLinkCount, readStorageStrip, type StorageBox } from '../../model/storage';
-import { getTraitName, getTraitType } from '../../model/trait-info';
+import { getTraitName, getTraitStorage, getTraitType } from '../../model/trait-info';
 import { useSend } from '../../state/use-nav';
 import { useWorldStorage } from '../../state/use-world-data';
 import { useWorld } from '../../state/use-world';
@@ -14,10 +14,11 @@ import { cx } from '../../ui/cx';
 import { formatAmount, formatCount } from '../../ui/format-count';
 import { formatSize, withSize } from '../../ui/format-size';
 import { Fact, PageFacts, Section } from '../../ui/page';
-import { Row, RowCount, RowKey } from '../../ui/row';
+import { Row, RowCount, RowKey, RowMeta } from '../../ui/row';
 import { Tooltip } from '../../ui/tooltip';
 import { ArchetypeList } from '../archetypes/archetype-list';
 import { TraitRow } from '../traits/trait-row';
+import { WorldChurn } from './world-churn';
 import styles from './world-storage.module.css';
 
 /** Names what a box of the strip stands for. */
@@ -56,8 +57,8 @@ interface Pointed {
 }
 
 /**
- * How the world stores its entities: in short, as a diagram of the tables, and then the tables and
- * the sparse traits one by one.
+ * How the world stores its entities: in short, as a diagram of the tables, and then the tables, the
+ * sparse traits and the traits that may become sparse one by one.
  */
 export function WorldStorage() {
   const world = useWorld();
@@ -105,6 +106,7 @@ export function WorldStorage() {
           <SparseList traits={sparse} strip={strip} />
         </Section>
       )}
+      <WorldChurn />
     </>
   );
 }
@@ -219,6 +221,9 @@ function SparseList({ traits, strip }: { traits: Trait[]; strip: StorageBox[][] 
           trait={trait}
           bar={<StorageBoxes strip={strip}>{(box) => marked.get(box)!.marks}</StorageBoxes>}
         >
+          {getTraitStorage(world, trait) === 'moved to sparse' && (
+            <RowMeta title="Koota moved it out of the tables, since it churned">moved here</RowMeta>
+          )}
           <RowCount title={withSize('Kept by entity id', readSparseSize(world, trait))}>
             {formatCount(count)}
           </RowCount>

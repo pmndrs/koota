@@ -347,6 +347,37 @@ describe('Devtools', () => {
     expect(screen.queryByText('links')).toBeNull();
   });
 
+  it('shows how much a trait churns until koota makes it sparse', () => {
+    const world = createWorld();
+    const IsStunned = trait();
+    const entity = world.spawn(Health);
+    const stun = (times: number) => {
+      for (let i = 0; i < times; i++) {
+        entity.add(IsStunned);
+        entity.remove(IsStunned);
+      }
+    };
+    stun(48);
+    render(<Devtools world={world} />);
+
+    const getHeading = (label: string) => screen.getByText(label).closest('[role=button]')!;
+    expect(getHeading('Churning').textContent).toBe('Churning1');
+    fireEvent.mouseEnter(screen.getByLabelText('About churn'));
+    expect(screen.getByText(/Koota makes it sparse/)).toBeTruthy();
+    fireEvent.mouseLeave(screen.getByLabelText('About churn'));
+
+    fireEvent.click(screen.getByText('Churning'));
+    fireEvent.click(screen.getByText('75%'));
+    expect(screen.getByText('removals').closest('div')!.textContent).toBe('removals48 of 64');
+    expect(screen.getByText('small tables').closest('div')!.textContent).toBe('small tables0 of 8');
+
+    stun(16);
+    refresh();
+    expect(getHeading('Churning').textContent).toBe('Churning0');
+    fireEvent.click(screen.getByText('Sparse'));
+    expect(screen.getByText('moved here')).toBeTruthy();
+  });
+
   it('leads from a sparse trait to the archetypes of its entities and back', () => {
     vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(500);
     const world = createWorld();

@@ -49,13 +49,15 @@ interface SectionProps {
   label: string;
   /** A quiet detail after the label, such as how many rows there are. */
   meta?: ReactNode;
+  /** An `Info` that explains the section, at the right edge. */
+  info?: ReactNode;
   defaultOpen?: boolean;
   children: ReactNode;
 }
 
 /** A part of a page, with a line between it and a header or section above. Whatever is inside is one tree of rows. */
 export function Section(props: SectionProps) {
-  const { label, meta, defaultOpen = true, children } = props;
+  const { label, meta, info, defaultOpen = true, children } = props;
   const [isOpen, setIsOpen] = useState(defaultOpen);
 
   return (
@@ -66,6 +68,7 @@ export function Section(props: SectionProps) {
         </RowIcon>
         <span className={styles.label}>{label}</span>
         {meta !== undefined && <RowMeta>{meta}</RowMeta>}
+        {info && <span className={styles.actions}>{info}</span>}
       </Row>
       {isOpen && children}
     </div>
