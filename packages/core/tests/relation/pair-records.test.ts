@@ -56,6 +56,11 @@ describe.each([false, true])('Pair records, exclusive: %s', (exclusive) => {
     expect(out.at).toBe(at);
   });
 
+  it('makes a record with any field name', () => {
+    const Link = relation({ exclusive, store: { 'max weight': 1, 'at-rest': [0, 0] } });
+    expect(record(Link)).toEqual({ 'max weight': 1, 'at-rest': [0, 0] });
+  });
+
   it('rejects a tuple of another length', () => {
     const Link = relation({ exclusive, store: { at: [0, 0] } });
     const target = world.spawn();
