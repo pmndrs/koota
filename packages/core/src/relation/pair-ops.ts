@@ -216,7 +216,7 @@ export function createPairTargetRemover(
           def.scopedIdentifiers === undefined
         ) {
           var page = fastTargets[p];
-          if (page === undefined || page[o] !== target) return;
+          if (page === undefined || page[o] !== target || target === ${NO_TARGET}) return;
           page[o] = ${NO_TARGET};
           fastMasks[p][o << 2] &= fastClear;
           fastInst.activePairs--;
