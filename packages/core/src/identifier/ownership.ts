@@ -73,7 +73,7 @@ export function takeIdentifier(
 ) {
   recordIdentifierOwner(instance.identifier!, entity, pair, scope);
   holdTraitMembership(getEntityId(entity), instance);
-  if (instance.quiet && instance.identifier!.queries.size === 0) return;
+  if (instance.quiet && isIdentifierQuiet(instance)) return;
   // The identifier's trait reconciles with the other traits of a batch.
   const alone = batch === undefined;
   if (!alone) batch.traits[batch.traitCount++] = instance;
@@ -165,8 +165,13 @@ export function addSharedIdentifierOwner(
   }
 }
 
+/** Whether no query filters by a key of the identifier. */
+export function isIdentifierQuiet(instance: TraitInstance): boolean {
+  return instance.identifier!.queries.size === 0;
+}
+
 /** Release the mapping in both directions and return the key the entity held. */
-function releaseIdentifier(entity: Entity, data: TraitInstance): IdentifierKey {
+export function releaseIdentifier(entity: Entity, data: TraitInstance): IdentifierKey {
   const eid = getEntityId(entity);
   const index = data.identifier!;
   const page = index.targets[eid >>> 10];

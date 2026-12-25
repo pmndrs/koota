@@ -656,6 +656,26 @@ export function removeDyingPairs(ctx: WorldContext, entity: Entity, instance: Tr
   if (clearDyingTargets(instance, eid, exclusive)) clearPairRecords(instance, eid, exclusive);
 }
 
+/**
+ * Whether no query filters by a pair, no ordered view lists the sources and no target goes with
+ * its source. A query for a key and a pair is found through the identifier, which its entities hold.
+ */
+export function isRelationQuiet(instance: TraitInstance): boolean {
+  return (
+    instance.relationQueries.length === 0 &&
+    instance.orderedTraits === undefined &&
+    instance.context.relation![$internal].autoDestroy !== 'target'
+  );
+}
+
+/** The writes of removeDyingPairs alone, for an entity that nobody follows. */
+export function releaseDyingPairs(entity: Entity, instance: TraitInstance) {
+  const eid = getEntityId(entity);
+  const exclusive = instance.context.relation![$internal].exclusive;
+  detachRelationTargets(instance, entity, getStoredRelationTargets(instance, entity));
+  if (clearDyingTargets(instance, eid, exclusive)) clearPairRecords(instance, eid, exclusive);
+}
+
 function notifyViewChanged(_ctx: WorldContext, _child: Entity, view: RelationView) {
   view.changed();
 }

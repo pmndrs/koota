@@ -1,5 +1,5 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, identifier, record, relation, trait, type Entity } from 'koota';
+import { createWorld, identifier, machine, record, relation, trait, type Entity } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 
@@ -124,6 +124,39 @@ group(`entity lifecycle ${COUNT} @entity @lifecycle`, () => {
 
     world.destroy();
   });
+
+  // A state, a parent and a key each leave something to release when nobody follows the entity.
+  for (const how of ['one by one', 'as a view']) {
+    bench(`destroy named children with a state ${how}`, function* () {
+      warmTraits();
+      const Idle = trait();
+      const Mood = machine({ states: { Idle }, initial: Idle });
+      const ChildOf = relation({ exclusive: true });
+      const Name = identifier<number>();
+      const world = createWorld();
+      const parent = world.spawn();
+      const entities: Entity[] = [];
+
+      yield {
+        before: () => {
+          for (let i = 0; i < COUNT; i++) {
+            entities[i] = world.spawn(Position, Mood, ChildOf(parent), Name(i));
+          }
+        },
+        bench: () => {
+          if (how === 'as a view') world.query(Position).destroyAll();
+          else for (let i = 0; i < COUNT; i++) entities[i].destroy();
+        },
+        snapshot: () => {
+          const alive = world.query(Position).length;
+          assert.equal(alive, 0);
+          return alive;
+        },
+      };
+
+      world.destroy();
+    });
+  }
 });
 
 group(`entity mutations ${COUNT} @entity @mutation`, () => {

@@ -113,7 +113,7 @@ export function destroyArchetypeEntities(
       const entity = entities[i];
       if (kept) {
         const eid = getEntityId(entity);
-        dropQuietMembership(ctx, eid, eid >>> 10, (eid & 1023) << 2);
+        dropQuietMembership(ctx, entity, eid >>> 10, (eid & 1023) << 2);
       }
       freeEntity(index, entity);
     }

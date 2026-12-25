@@ -97,6 +97,7 @@ export function defineMachine<const S extends MachineStates>(options: MachineOpt
     },
   }) as Machine<S>;
   marker[$internal].onRegister = registerMachine;
+  marker[$internal].isQuiet = isMachineQuiet;
   marker[$internal].machine = context;
   marker[$internal].kind = 'machine';
   return result;
@@ -109,6 +110,14 @@ export function claimStates(machine: Machine) {
     member[$internal].machine = context;
     member[$internal].kind = 'machine';
   }
+}
+
+/**
+ * Whether nobody hears every transition. A state is only held with the marker, which answers for
+ * both. A subscriber of one entity is found through the world's entity subscriptions.
+ */
+function isMachineQuiet(instance: TraitInstance): boolean {
+  return instance.machine!.subscribers.size === 0;
 }
 
 function registerMachine(_ctx: WorldContext, instance: TraitInstance) {

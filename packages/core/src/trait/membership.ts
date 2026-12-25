@@ -103,13 +103,13 @@ export function clearDyingTraitMembership(
 /**
  * What the loss of each trait owes beyond the write, as four words for each mask generation that
  * owes anything. The first is the generation. The second has the traits kept by entity id that
- * take the full destroy, since they release state of their own or someone is told of them. The
- * third has the traits kept by entity id that a quiet destroy finishes one by one: a value to
- * release or a view sorted by the trait. The fourth has the traits with remove subscribers,
- * wherever they are stored. A trait kept by entity id that is in none of them owes nothing, so its
- * bit is cleared with the rest of its word. A world that keeps nothing by entity id and has no
- * remove subscriber has no words. Whoever starts to listen advances listeners.revision, and the
- * words are worked out again when next read.
+ * take the full destroy, since someone is told of them or other entities go with them. The third
+ * has the traits kept by entity id that a quiet destroy finishes one by one: a value, a key or the
+ * targets of a relation to release, or a view sorted by the trait. The fourth has the traits with
+ * remove subscribers, wherever they are stored. A trait kept by entity id that is in none of them
+ * owes nothing, so its bit is cleared with the rest of its word. A world that keeps nothing by
+ * entity id and has no remove subscriber has no words. Whoever starts to listen advances
+ * listeners.revision, and the words are worked out again when next read.
  */
 export /* @inline */ function getRemovalWords(ctx: WorldContext): number[] {
   return ctx.removalWordsAt === listeners.revision ? ctx.removalWords : collectRemovalWords(ctx);
@@ -131,8 +131,12 @@ function collectRemovalWords(ctx: WorldContext): number[] {
       const { context } = instance;
       if (!instance.splits) {
         kept = true;
-        if (context.kind !== 'trait' || !isTraitQuiet(instance)) loud |= instance.bitflag;
-        if (context.remove !== noop || instance.sorted) finished |= instance.bitflag;
+        if (!isTraitQuiet(instance) || context.isQuiet?.(instance) === false) {
+          loud |= instance.bitflag;
+        }
+        if (context.release !== undefined || context.remove !== noop || instance.sorted) {
+          finished |= instance.bitflag;
+        }
       }
       if (instance.removeHook.count !== 0) observed |= instance.bitflag;
     }
@@ -155,7 +159,7 @@ export function joinRemovalWords(ctx: WorldContext, position: 1 | 2 | 3): number
   return joined;
 }
 
-/** Whether every trait an entity holds by entity id is a plain one nobody listens to. */
+/** Whether nobody follows the loss of any trait an entity holds by entity id. */
 export function holdsQuietMembership(
   ctx: WorldContext,
   words: number[],
@@ -170,12 +174,14 @@ export function holdsQuietMembership(
 }
 
 /**
- * Lets go of the traits a quietly destroyed entity holds by entity id: the record of holding
- * them and any value they keep. The row that goes with the entity takes its marks and tells the
- * queries that could have matched it. The caller has just read the words, so they are current.
+ * Lets go of what a quietly destroyed entity holds by entity id: the record of holding each trait,
+ * and whatever its domain keeps for it. The row that goes with the entity takes its marks and
+ * tells the queries that could have matched it. The caller has just read the words, so they are
+ * current.
  */
-export function dropQuietMembership(ctx: WorldContext, eid: number, pageId: number, slot: number) {
+export function dropQuietMembership(ctx: WorldContext, entity: Entity, pageId: number, slot: number) {
   const words = ctx.removalWords;
+  const eid = getEntityId(entity);
   for (let i = 0; i < words.length; i += 4) {
     const page = ctx.entityMasks[words[i]][pageId];
     const held = page[slot];
@@ -186,8 +192,9 @@ export function dropQuietMembership(ctx: WorldContext, eid: number, pageId: numb
       const instance = traits[31 - Math.clz32(bits & -bits)];
       instance.membership++;
       instance.version++;
-      const remove = instance.context.remove;
-      if (remove !== noop) remove(eid, instance.store);
+      const { release, remove } = instance.context;
+      if (release !== undefined) release(entity, instance);
+      else if (remove !== noop) remove(eid, instance.store);
     }
   }
 }

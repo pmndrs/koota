@@ -2,6 +2,7 @@ import { $internal } from '../internal';
 import { createTraitDefinition, pairTraitAccessors } from '../trait/trait';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
+import { isIdentifierQuiet, releaseIdentifier } from './ownership';
 import type { Identifier, IdentifierKey, IdentifierOptions, IdentifierPair } from './types';
 
 export function identifier<K extends IdentifierKey = string>(
@@ -42,6 +43,8 @@ export function defineIdentifier<K extends IdentifierKey>(
   });
   backing[$internal].identifier = Identifier;
   backing[$internal].onRegister = registerIdentifier;
+  backing[$internal].isQuiet = isIdentifierQuiet;
+  backing[$internal].release = releaseIdentifier;
   return Identifier;
 }
 

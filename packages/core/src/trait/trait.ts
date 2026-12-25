@@ -101,6 +101,8 @@ export function createTraitDefinition<S extends TraitSchema>(
     readModifier: undefined,
     createRecord: undefined,
     onRegister: undefined,
+    isQuiet: undefined,
+    release: undefined,
     machine: undefined,
     relation: null,
     kind,
