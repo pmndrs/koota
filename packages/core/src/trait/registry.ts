@@ -3,7 +3,6 @@ import { beginDefer, endDefer } from '../command/buffer';
 import { createPageTable } from '../entity/page-table';
 import { createHook } from '../hook/hook';
 import { $internal } from '../internal';
-import { NO_TARGET } from '../relation/target-pages';
 import type { World, WorldContext } from '../world/types';
 import { claimMaskSlot, EMPTY_MASK_PAGE } from './mask-table';
 import { ensureSharedStore } from './shared-records';
@@ -107,8 +106,8 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
     // Declared up front so relation and plain trait instances share one hidden class.
     relationTargets: undefined,
     relationSlots: undefined,
-    relationSourcesByTarget: undefined,
-    lastFlaggedTarget: NO_TARGET,
+    relationSourcesByTarget: trait[$internal].relation?.[$internal].ordersSources ? [] : undefined,
+    lastFlaggedId: -1,
     activePairs: 0,
     orderedTraits: undefined,
     machine: undefined,

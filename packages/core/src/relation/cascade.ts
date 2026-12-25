@@ -4,7 +4,7 @@ import { $internal } from '../internal';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { cleanupRelationTarget } from './pairs';
-import { ensureRelationSources, getStoredRelationTargets } from './targets';
+import { findRelationSources, getStoredRelationTargets } from './targets';
 
 /**
  * A source dies before its target, so no hook sees a pair that points at a dead entity. Returns
@@ -28,8 +28,7 @@ export function releaseDependents(
     // Push relations backwards so the first one defined is popped first.
     for (let r = relations.length - 1; r >= 0; r--) {
       const instance = relations[r];
-      if (instance.relationTargets === undefined) continue;
-      const sources = ensureRelationSources(ctx, instance)[entityId];
+      const sources = instance.relationSourcesByTarget?.[entityId];
       if (sources === undefined) continue;
       if (instance.trait[$internal].relation![$internal].autoDestroy !== 'source') continue;
       // The queue is a stack, so pushing in bucket order destroys the last source first and each
@@ -45,12 +44,10 @@ export function releaseDependents(
   flags[offset] &= ~AWAITING_BIT;
   for (let r = 0; r < relations.length; r++) {
     const instance = relations[r];
-    if (instance.relationTargets === undefined) continue;
-    const sources = ensureRelationSources(ctx, instance)[entityId];
-    if (sources === undefined) continue;
-    const relation = instance.trait[$internal].relation!;
     // A source that dies with its target cleans the pair up in its own destroy.
-    if (relation[$internal].autoDestroy === 'source') continue;
+    if (instance.trait[$internal].relation![$internal].autoDestroy === 'source') continue;
+    const sources = findRelationSources(ctx, instance, entityId);
+    if (sources === undefined) continue;
     // Cleanup swap-removes the source from this bucket, so walk it from the end.
     for (let i = sources.length - 1; i >= 0; i--) {
       cleanupRelationTarget(ctx, instance, sources[i], entity);

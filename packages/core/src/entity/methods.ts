@@ -17,7 +17,7 @@ import {
 import { subscribeTransition } from '../machine/hooks';
 import type { Machine, TransitionSubscriber } from '../machine/types';
 import { isRelationPair } from '../relation/relation';
-import { firstTargetInPages, hasTargetInPages, NO_TARGET } from '../relation/target-pages';
+import { firstTargetInPages, hasTargetInPages } from '../relation/target-pages';
 import type { Relation, RelationPair } from '../relation/types';
 import { resolveSharedSetValue } from '../storage/entity-access';
 import type { EntityAccess } from '../storage/types';
@@ -251,14 +251,8 @@ export function installEntityMethods() {
     targetFor(this: Entity, relation: Relation<any> | Identifier) {
       if (isIdentifier(relation)) return targetForIdentifier(this, relation);
       if (assertsEnabled) assertEntityAllocated(getEntityContext(this), this);
-      const def = relation[$internal];
-      if (def.exclusive) {
-        const entry = (def.sharedTargets?.[(this << 8) >>> 18] as Int32Array | undefined)?.[
-          this & 1023
-        ];
-        return entry === undefined || entry === NO_TARGET ? undefined : (entry as Entity);
-      }
-      return firstTargetInPages(def.sharedTargets, this);
+      const { sharedTargets, exclusive } = relation[$internal];
+      return firstTargetInPages(sharedTargets, this, exclusive);
     },
 
     id(this: Entity) {

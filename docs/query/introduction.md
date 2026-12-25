@@ -332,6 +332,8 @@ An exclusive relation passes one `Entity`. Any other relation passes a read only
 > [!NOTE]
 > The arrays hold until the callback returns and must not be written to. Copy with `contents.slice()` to keep one. Use `select` to skip reading targets, or `forEach` for entities only. Pairs with stores pass their targets, not a record.
 
+`select` can name a pair the query does not require. As with a trait, nothing checks whether an entity has it. Without the pair, an exclusive relation passes `-1`, which is never an entity, and any other passes an empty array or `undefined`.
+
 ## Query all entities
 
 To get all queryable entities you simply query the world with no parameters.
