@@ -37,6 +37,7 @@ import {
 } from './records';
 import { createTargetPage } from './target-pages';
 import {
+  addRelationSource,
   addToRelationSources,
   clearDyingTargets,
   createRelationTargetError,
@@ -46,9 +47,10 @@ import {
   getTargetIndex,
   hasRelationToTarget,
   isLiveRelationTarget,
+  openRelationSources,
   removeFromRelationSources,
 } from './targets';
-import type { OrderedRelation, Relation, RelationPair } from './types';
+import type { OrderedRelation, Relation, RelationPair, RelationSources } from './types';
 
 /** Add one pair. Part of a multi-trait add, it takes that batch and leaves its later phases to it. */
 export /* @inline */ function addRelationPair(
@@ -398,7 +400,7 @@ function finishPairRemoval(
   }
 }
 
-export function hasRelationQueries(instance: TraitInstance): boolean {
+function hasRelationQueries(instance: TraitInstance): boolean {
   return (
     instance.queries.length !== 0 ||
     instance.trackingQueries.length !== 0 ||
@@ -518,6 +520,32 @@ export /* @inline */ function assertRelationTarget(
 }
 
 /**
+ * The write of a pair that arrives: the membership of its source and both indexes. The caller has
+ * written the record and brings what the source held, its page and the sources of the target.
+ * Nobody is told. Returns whether the source was in the relation already.
+ */
+export /* @inline */ function writeRelationPair(
+  instance: TraitInstance,
+  entity: Entity,
+  target: Entity,
+  exclusive: boolean,
+  held: Entity | Entity[] | undefined,
+  page: (Entity | Entity[] | undefined)[],
+  sources: RelationSources
+): boolean {
+  const eid = getEntityId(entity);
+  const present = held !== undefined && (exclusive || (held as Entity[]).length !== 0);
+  if (present) instance.version++;
+  else holdEntityMembership(eid, instance);
+  // A list made with its first target has room for just that one, and an empty list grows to 17.
+  if (exclusive) page[eid & 1023] = target;
+  else if (held === undefined) page[eid & 1023] = [target];
+  else (held as Entity[]).push(target);
+  addRelationSource(instance, sources, entity, target);
+  return present;
+}
+
+/**
  * Write a prepared pair so membership and both directions of the edge are readable, then reconcile
  * and notify. A replaced exclusive target is named so its queries reconcile with the new edge.
  */
@@ -531,16 +559,11 @@ export function commitRelationPair(
   batch: WriteBatch | undefined
 ) {
   const eid = getEntityId(entity);
-  const p = eid >>> 10,
-    o = eid & 1023;
-  const present = (instance.masks[p][o << 2] & instance.bitflag) !== 0;
-  if (!present) holdEntityMembership(eid, instance);
-
+  const p = eid >>> 10;
   const page = instance.relationTargets?.[p] ?? createTargetPage(ctx, instance, p);
-  if (exclusive) page[o] = target;
-  else (page[o] ??= []).push(target);
-  instance.version++;
-  addToRelationSources(ctx, instance, entity, target);
+  const held = previous ?? page[eid & 1023];
+  const sources = openRelationSources(ctx, instance, target);
+  const present = writeRelationPair(instance, entity, target, exclusive, held, page, sources);
 
   if (hasRelationQueries(instance)) /* @cold */ {
     reconcilePair(ctx, entity, batch, instance, previous, target, present);
@@ -654,15 +677,28 @@ export function removeDyingPairs(ctx: WorldContext, entity: Entity, instance: Tr
   if (clearDyingTargets(instance, eid, exclusive)) clearPairRecords(instance, eid);
 }
 
+/** Whether a query filters by a pair or an ordered view lists the sources of a target. */
+function hasPairReaders(instance: TraitInstance): boolean {
+  return instance.relationQueries.length !== 0 || instance.orderedTraits !== undefined;
+}
+
 /**
- * Whether no query filters by a pair, no ordered view lists the sources and no target goes with
- * its source. A query for a key and a pair is found through the identifier, which its entities hold.
+ * Whether a source can die without its pairs telling anyone or taking a target along. A query for
+ * a key and a pair is found through the identifier, which its entities hold.
  */
 export function isRelationQuiet(instance: TraitInstance): boolean {
+  return !hasPairReaders(instance) && instance.context.relation![$internal].autoDestroy !== 'target';
+}
+
+/**
+ * Whether pairs can come and go without telling anyone. The relation has no hook, query or tracker,
+ * nobody reads its pairs and it scopes no key. A query for a key and a pair is one of its queries.
+ */
+export function canPairsChangeQuietly(instance: TraitInstance): boolean {
   return (
-    instance.relationQueries.length === 0 &&
-    instance.orderedTraits === undefined &&
-    instance.context.relation![$internal].autoDestroy !== 'target'
+    instance.quiet &&
+    !hasPairReaders(instance) &&
+    instance.context.relation![$internal].scopedIdentifiers === undefined
   );
 }
 

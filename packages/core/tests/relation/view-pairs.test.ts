@@ -226,6 +226,27 @@ describe('Pairs added to and removed from a view', () => {
     end();
   });
 
+  it('are told to hooks installed as the relation is registered', () => {
+    const MemberOf = relation();
+    const Extra = trait();
+    const { Unit, both, end } = twins();
+    const added = vi.fn();
+    both(
+      ({ add, targets, world }) => {
+        world.query(Unit).add(Extra);
+        world.query(Unit).remove(Extra);
+        const stop = world.onTraitRegistered(() => {
+          stop();
+          world.onAdd(Extra, () => added('trait'));
+          world.onAdd(MemberOf, () => added('pair'));
+        });
+        add(Extra, MemberOf(targets[0]));
+      },
+      () => added.mock.calls.splice(0).length
+    );
+    end();
+  });
+
   it('read the values given with a pair once for each entity', () => {
     const Link = relation({ store: { weight: 0 } });
     const { both, end } = twins();

@@ -2,48 +2,35 @@ import type { Archetype } from '../archetype/types';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
-import { dropEntityMembership, holdEntityMembership } from '../trait/membership';
+import { dropEntityMembership } from '../trait/membership';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
-import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { hasRelationQueries, removeRelationTarget, removeTargetAt } from './pairs';
+import {
+  canPairsChangeQuietly,
+  removeRelationTarget,
+  removeTargetAt,
+  writeRelationPair,
+} from './pairs';
 import { initPairRecord } from './records';
 import { createTargetPage } from './target-pages';
-import {
-  addRelationSource,
-  isLiveRelationTarget,
-  openRelationSources,
-  removeFromRelationSources,
-} from './targets';
+import { isLiveRelationTarget, openRelationSources, removeFromRelationSources } from './targets';
 import type { RelationPair } from './types';
 
 /**
- * Whole archetypes can gain or lose a pair together when nobody is told about the relation: no
- * hook, no query that reads its pairs, no ordered list and no key it scopes.
+ * Registers the relation of a pair and answers whether every entity of whole archetypes can take
+ * the pair without telling anyone or running user code. Values given with the pair can have
+ * getters, which run once for each entity in view order.
  */
-function isRelationQuiet(instance: TraitInstance): boolean {
-  return (
-    instance.quiet &&
-    !hasRelationQueries(instance) &&
-    instance.orderedTraits === undefined &&
-    instance.trait[$internal].relation![$internal].scopedIdentifiers === undefined
-  );
-}
-
-/**
- * Whether every entity of whole archetypes can take a pair without telling anyone or running user
- * code. Values given with the pair can have getters, which run once for each entity in view order.
- */
-export function canBatchAddPair(ctx: WorldContext, pair: RelationPair): boolean {
+export function preparePairBatch(ctx: WorldContext, pair: RelationPair): boolean {
   if (pair.params !== undefined || !isLiveRelationTarget(ctx, pair.target)) return false;
   const { trait } = pair.relation[$internal];
   let instance = getTraitInstance(ctx.traitInstances, trait);
   if (instance === undefined) {
-    // Registration callbacks can install hooks.
+    // Registration callbacks can install hooks on a trait that was found quiet before this pair.
     if (ctx.traitRegisteredSubscriptions.size !== 0) return false;
     instance = ensureTraitInstance(ctx, trait);
   }
-  return isRelationQuiet(instance) && pair.relation[$internal].records?.direct !== false;
+  return canPairsChangeQuietly(instance) && pair.relation[$internal].records?.direct !== false;
 }
 
 /** Adds a pair to every entity of the archetypes that lacks it. An exclusive one moves its target. */
@@ -58,9 +45,8 @@ export function addPairToArchetypes(ctx: WorldContext, archetypes: Archetype[], 
       const entity = entities[i];
       const eid = getEntityId(entity);
       const p = eid >>> 10;
-      const o = eid & 1023;
       const page = instance.relationTargets?.[p] ?? createTargetPage(ctx, instance, p);
-      const held = page[o];
+      const held = page[eid & 1023];
       let index = 0;
       if (exclusive) {
         if (held === target) continue;
@@ -70,12 +56,7 @@ export function addPairToArchetypes(ctx: WorldContext, archetypes: Archetype[], 
         index = (held as Entity[]).length;
       }
       if (records !== undefined) initPairRecord(entity, instance, index, undefined);
-      if (exclusive) page[o] = target;
-      else if (held !== undefined) (held as Entity[]).push(target);
-      else page[o] = [target];
-      if (held === undefined || (!exclusive && index === 0)) holdEntityMembership(eid, instance);
-      else instance.version++;
-      addRelationSource(instance, sources, entity, target);
+      writeRelationPair(instance, entity, target, exclusive, held, page, sources);
     }
   }
 }
@@ -84,7 +65,7 @@ export function addPairToArchetypes(ctx: WorldContext, archetypes: Archetype[], 
 export function canBatchRemovePair(ctx: WorldContext, { relation, target }: RelationPair): boolean {
   if (target === undefined) return false;
   const instance = getTraitInstance(ctx.traitInstances, relation[$internal].trait);
-  return instance === undefined || isRelationQuiet(instance);
+  return instance === undefined || canPairsChangeQuietly(instance);
 }
 
 /**

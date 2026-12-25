@@ -2,7 +2,6 @@ import { isTraitQuiet } from '../archetype/graph';
 import { unmarkRow } from '../archetype/marks';
 import {
   dropTraits,
-  moveArchetypeEntities,
   moveEntity,
   NONE,
   removeEntityTrait,
@@ -11,7 +10,6 @@ import {
   removeTraitFromEntity,
 } from '../archetype/move';
 import { readArchetypeId } from '../archetype/row-pages';
-import type { Archetype } from '../archetype/types';
 import { assertsEnabled } from '../build-flags';
 import { publishBatch, returnTraitList, startList } from '../command/batch';
 import { deferCommand, runCommand, runRootCommand, settleWorld } from '../command/buffer';
@@ -34,7 +32,6 @@ import {
   releaseRelationTargets,
   removeRelationPair,
 } from '../relation/pairs';
-import { canBatchRemovePair, removePairFromArchetypes } from '../relation/pair-batch';
 import { isRelationPair } from '../relation/relation';
 import type { RelationPair } from '../relation/types';
 import { noop } from '../storage/accessors';
@@ -102,49 +99,6 @@ function removeOneLoud(
   trait: Trait | RelationPair | Identifier | IdentifierPair
 ) {
   runRootCommand(ctx, applyRemoveOne, entity, trait, undefined);
-}
-
-/** Move whole archetypes only when every removal is silent. */
-export function removeTraitsFromArchetypes(
-  ctx: WorldContext,
-  archetypes: Archetype[],
-  traits: readonly (Trait | RelationPair | Identifier | IdentifierPair)[]
-): boolean {
-  if (ctx.archetypes.leaving !== undefined) return false;
-  const batch = ctx.writeBatch;
-  let removed: TraitInstance[] | undefined;
-  let quiet = true;
-  let paired = false;
-  for (let i = 0; i < traits.length && quiet; i++) {
-    const trait = traits[i];
-    if (isRelationPair(trait) && canBatchRemovePair(ctx, trait)) {
-      paired = true;
-      continue;
-    }
-    if (typeof trait !== 'function' || (trait as Trait)[$internal].kind !== 'trait') {
-      quiet = false;
-      continue;
-    }
-    // A trait the world has never seen is held by no entity.
-    const instance = getTraitInstance(ctx.traitInstances, trait as Trait);
-    if (instance === undefined) continue;
-    if (!isTraitQuiet(instance)) quiet = false;
-    else if (removed === undefined) {
-      removed = startList(batch.lentTraits, instance);
-      batch.lentTraits = undefined;
-    } else if (!removed.includes(instance)) removed.push(instance);
-  }
-  if (quiet && paired) {
-    for (let i = 0; i < traits.length; i++) {
-      const pair = traits[i];
-      if (isRelationPair(pair)) removePairFromArchetypes(ctx, archetypes, pair);
-    }
-  }
-  if (removed === undefined) return quiet;
-  // Rows leave the archetypes with their traits, so the pairs go first.
-  if (quiet) moveArchetypeEntities(ctx, archetypes, NONE, removed);
-  returnTraitList(batch, removed);
-  return quiet;
 }
 
 /** Applies a removal under the scope held by the bulk command. */
