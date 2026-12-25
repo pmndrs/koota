@@ -267,7 +267,7 @@ describe('Devtools', () => {
     fireEvent.mouseMove(box);
     expect(screen.getByText(`${getTraitName(Health)}, 6 rows, 2 spare`)).toBeTruthy();
     fireEvent.mouseMove(box.lastElementChild!);
-    expect(screen.getByText(`${getTraitName(IsPicked)} on 1`)).toBeTruthy();
+    expect(screen.getByText(`${getTraitName(IsPicked)}, 1 of 6 rows`)).toBeTruthy();
 
     fireEvent.click(box);
     expect(screen.getByText('amount, max')).toBeTruthy();
@@ -296,19 +296,19 @@ describe('Devtools', () => {
     );
     const listed = () => screen.getAllByRole('button').map((row) => row.textContent);
     // The first table lists its traits and the others what they add to the one above.
-    const added = [`${loot}2`, `${shield}1`];
-    expect(listed()).toEqual(expect.arrayContaining([`${enemy}, ${health}, ${position}3`, ...added]));
-    expect(listed()).toContain(`${getTraitName(IsPlayer)}, ${health}1`);
+    const added = [`2${loot}`, `1${shield}`];
+    expect(listed()).toEqual(expect.arrayContaining([`3${enemy}, ${health}, ${position}`, ...added]));
+    expect(listed()).toContain(`1${getTraitName(IsPlayer)}, ${health}`);
     // The world's own entity is in an archetype like any other.
-    expect(listed()).toContain('IsExcluded1');
+    expect(listed()).toContain('1IsExcluded');
     expect(screen.getByLabelText(`${enemy}, 3 rows, 1 spare`)).toBeTruthy();
 
     fireEvent.click(screen.getByText('show empty'));
     expect(listed()).toEqual(
-      expect.arrayContaining([`${enemy}, ${health}0`, `${position}3`, ...added])
+      expect.arrayContaining([`0${enemy}, ${health}`, `3${position}`, ...added])
     );
     fireEvent.click(screen.getByText('hide empty'));
-    expect(listed()).not.toContain(`${enemy}, ${health}0`);
+    expect(listed()).not.toContain(`0${enemy}, ${health}`);
 
     fireEvent.click(screen.getByText(shield));
     expect(screen.getByText(`${enemy} + ${loot}, ${shield}`)).toBeTruthy();
@@ -338,13 +338,34 @@ describe('Devtools', () => {
       screen.getByText(getTraitName(trait)).closest('[role=button]')!.textContent;
     expect(getRow(Selected)).toMatch(/1$/);
     // A typed field takes 4 bytes for each of 1024 entity ids.
-    expect(screen.getByTitle('Placed by entity id, 4 KB')).toBeTruthy();
+    expect(screen.getByTitle('Kept by entity id, 4 KB')).toBeTruthy();
     // One entity is linked to two others.
     expect(getRow(Likes[$internal].trait)).toMatch(/1$/);
     expect(getFact('links').textContent).toBe('links2');
 
     fireEvent.click(screen.getByText('Sparse'));
     expect(screen.queryByText('links')).toBeNull();
+  });
+
+  it('leads from a sparse trait to the archetypes of its entities and back', () => {
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(500);
+    const world = createWorld();
+    const IsPicked = trait().setStorage('sparse');
+    for (let i = 0; i < 4; i++) world.spawn(Health, IsPicked);
+    world.spawn(Health);
+    world.spawn(IsPlayer, IsPicked);
+    render(<Devtools world={world} />);
+
+    fireEvent.click(screen.getByText('Sparse'));
+    fireEvent.click(screen.getByText(getTraitName(IsPicked)));
+    fireEvent.click(screen.getByText('Archetypes'));
+    expect(screen.getAllByTitle('1 of 1 row').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByTitle('4 of 5 rows')[0]);
+
+    expect(within(getFact('rows')).getByText('5')).toBeTruthy();
+    expect(screen.getByTitle('4 of 5 rows')).toBeTruthy();
+    fireEvent.click(screen.getByText(getTraitName(IsPicked)));
+    expect(within(getFact('storage')).getByText('sparse')).toBeTruthy();
   });
 
   it('shortens a large count in its tab', () => {

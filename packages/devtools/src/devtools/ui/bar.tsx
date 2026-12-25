@@ -21,6 +21,13 @@ export function Bar({ used, capacity, slices = 1 }: BarProps) {
   );
 }
 
+/** One slice of the gradient. A list can have hundreds, too many for an element each. */
+function toStop(share: number, slice: number, { length }: number[]) {
+  const strength = share === 0 ? 0 : 35 + 65 * share;
+  const color = `color-mix(in srgb, var(--sparse) ${strength}%, transparent)`;
+  return `${color} ${(100 * slice) / length}% ${(100 * (slice + 1)) / length}%`;
+}
+
 /**
  * Where something is found along a range, which is cut into slices from start to end. A slice is
  * brighter the more of it is taken, and dark where there is nothing. The range can be shorter than
@@ -29,15 +36,12 @@ export function Bar({ used, capacity, slices = 1 }: BarProps) {
 export function Marks({ shares, length = 1 }: { shares: number[]; length?: number }) {
   return (
     <span className={styles.bar}>
-      <span className={styles.marks} style={{ width: `${100 * length}%` }}>
-        {shares.map((share, i) => (
-          <span
-            key={i}
-            className={styles.mark}
-            style={{ opacity: share === 0 ? 0 : 0.35 + 0.65 * share }}
-          />
-        ))}
-      </span>
+      <span
+        style={{
+          width: `${100 * length}%`,
+          background: `linear-gradient(90deg, ${shares.map(toStop).join()})`,
+        }}
+      />
     </span>
   );
 }

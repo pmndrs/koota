@@ -14,7 +14,7 @@ import {
 } from '../model/revision';
 import { readCounts } from '../model/counts';
 import { readQueries, type Query } from '../model/queries';
-import { readStorage } from '../model/storage';
+import { readSparseHolders, readStorage } from '../model/storage';
 import { onTick } from './clock';
 
 /** A number that changes, at most once per tick, when the revision of the world moves. */
@@ -63,6 +63,12 @@ export function useWorldStorage(world: World) {
 
 export function useWorldArchetypes(world: World): Archetype[] {
   return useWorldValue(world, rowRevision, readArchetypes);
+}
+
+/** The sparse traits of the entities in an archetype. */
+export function useArchetypeSparse(world: World, archetype: Archetype) {
+  const read = useCallback((w: World) => readSparseHolders(w, archetype.entities), [archetype]);
+  return useWorldValue(world, membershipRevision, read);
 }
 
 /** The list is new whenever the result of a query may have changed. */

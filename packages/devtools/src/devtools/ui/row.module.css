@@ -64,23 +64,51 @@
   color: var(--text-secondary);
 }
 
-.wrap {
+.tall {
   align-items: flex-start;
   height: auto;
   min-height: var(--row-height);
 }
 
-.wrap .name {
+.stack {
+  display: block;
   flex: 1;
+  min-width: 0;
   padding-block: 4px 5px;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 14px;
+}
+
+.line .name {
+  flex: 1;
   line-height: 14px;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
-.wrap .usage {
-  padding-top: 4px;
+.stack .count {
   line-height: 14px;
+  color: inherit;
+}
+
+/* The text goes on below it */
+.name > .count {
+  float: right;
+  margin-left: 10px;
+  text-indent: 0;
+}
+
+/* Easier to point at than the thin line it shows */
+.bar {
+  display: flex;
+  box-sizing: content-box;
+  height: 4px;
+  padding-block: 5px 2px;
 }
 
 .meta {
@@ -113,23 +141,6 @@
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   user-select: text;
-}
-
-.usage {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  margin-left: auto;
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-}
-
-.bar {
-  display: flex;
-  justify-content: flex-end;
-  width: 56px;
-  height: 6px;
 }
 
 .count {

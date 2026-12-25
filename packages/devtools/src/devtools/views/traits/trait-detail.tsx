@@ -2,6 +2,7 @@ import type { Entity, Trait } from '@koota/core';
 import { useMemo } from 'react';
 import type { Editor } from '../../../types';
 import { formatSourceTitle, getEditorUrl } from '../../model/debug-source';
+import { getEntityArchetype } from '../../model/archetypes';
 import { readLinkedEntities } from '../../model/entity-data';
 import {
   getSchemaKeys,
@@ -13,7 +14,7 @@ import {
 } from '../../model/trait-info';
 import { getQueryTerms } from '../../model/queries';
 import { previewValue } from '../../model/value-preview';
-import { useTraitEntities, useWorldArchetypes, useWorldQueries } from '../../state/use-world-data';
+import { useTraitEntities, useWorldQueries } from '../../state/use-world-data';
 import { useWorld } from '../../state/use-world';
 import { Button } from '../../ui/button';
 import { SourceIcon } from '../../ui/icons';
@@ -49,8 +50,10 @@ export function TraitDetail({ trait, editor }: TraitDetailProps) {
   const relation = getTraitRelation(trait);
   const source = getTraitSource(trait);
   const schemaKeys = getSchemaKeys(trait);
-  const archetypes = useWorldArchetypes(world).filter(
-    ({ entities, instances }) => entities.length > 0 && instances.some((i) => i.trait === trait)
+  const storage = getTraitStorage(world, trait);
+  const archetypes = useMemo(
+    () => [...new Set(entities.map((entity) => getEntityArchetype(world, entity)))],
+    [world, entities]
   );
   const queries = useWorldQueries(world).filter((query) =>
     getQueryTerms(world, query.parameters).some((term) => term.trait === trait)
@@ -80,7 +83,7 @@ export function TraitDetail({ trait, editor }: TraitDetailProps) {
       </PageHeader>
       <PageFacts>
         <Fact label="id">{trait.id}</Fact>
-        <Fact label="storage">{getTraitStorage(world, trait)}</Fact>
+        <Fact label="storage">{storage}</Fact>
       </PageFacts>
 
       {schemaKeys.length > 0 && (
@@ -101,7 +104,7 @@ export function TraitDetail({ trait, editor }: TraitDetailProps) {
 
       {archetypes.length > 0 && (
         <Section label="Archetypes" meta={archetypes.length} defaultOpen={false}>
-          <ArchetypeList archetypes={archetypes} />
+          <ArchetypeList archetypes={archetypes} sparse={storage === 'table' ? undefined : trait} />
         </Section>
       )}
 

@@ -16,6 +16,11 @@
 }
 
 .branch .filled {
-  fill: var(--accent);
-  stroke: var(--accent);
+  --dot: var(--accent);
+  fill: var(--dot);
+  stroke: var(--dot);
+}
+
+.branch .sparse {
+  --dot: var(--sparse);
 }

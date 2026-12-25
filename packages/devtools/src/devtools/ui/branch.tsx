@@ -9,13 +9,15 @@ interface BranchProps {
   hasChildren?: boolean;
   /** Whether there is something in what the row stands for. */
   isFilled: boolean;
+  /** Gives the dot the color of sparse traits. */
+  isSparse?: boolean;
 }
 
 /**
  * The first column of a tree in which each row comes from the one it hangs under: a dot, joined to
  * the others by lines. The lines run to the end of the row, however tall it is.
  */
-export function Branch({ levels, isNext, hasChildren, isFilled }: BranchProps) {
+export function Branch({ levels, isNext, hasChildren, isFilled, isSparse }: BranchProps) {
   const x = levels.length * 16 + 6.5;
   const lines = levels.map((goesOn, level) => {
     const x = level * 16 + 6.5;
@@ -29,7 +31,12 @@ export function Branch({ levels, isNext, hasChildren, isFilled }: BranchProps) {
     <span className={styles.branch} style={{ width: levels.length * 16 + 12 }}>
       <svg width="100%" height="100%">
         <path d={lines.join('')} />
-        <circle className={cx(isFilled && styles.filled)} cx={x} cy="11.5" r="3.5" />
+        <circle
+          className={cx(isFilled && styles.filled, isSparse && styles.sparse)}
+          cx={x}
+          cy="11.5"
+          r="3.5"
+        />
       </svg>
     </span>
   );
