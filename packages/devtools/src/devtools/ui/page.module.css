@@ -2,7 +2,8 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  height: var(--header-height);
+  height: 28px;
+  margin-bottom: 2px;
   padding: 0 var(--edge);
 }
 
@@ -10,8 +11,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--text-lg);
-  font-weight: 600;
+  font-size: var(--text-base);
+  font-weight: 500;
 }
 
 .actions {
