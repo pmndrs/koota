@@ -15,6 +15,7 @@ import { navigationActions } from '../../../navigation/actions';
 import { useAppWorld } from '../use-app-world';
 import { Button } from '../ui/button';
 import { Fold } from '../ui/fold';
+import { DestroyIcon, OpenIcon } from '../ui/icons';
 import { RowActions, RowMeta, RowName } from '../ui/row';
 import { TraitTypeBadge } from '../traits/trait-type-badge';
 import { EntityList } from './entity-list';
@@ -59,11 +60,11 @@ export function EntityTraitRow({ entity, trait }: EntityTraitRowProps) {
                 tooltip="Remove trait"
                 onClick={() => removeTrait(world, entity, trait)}
               >
-                ×
+                <DestroyIcon />
               </Button>
             )}
-            <Button icon tooltip="View trait details" onClick={() => openTrait(trait)}>
-              ⓘ
+            <Button icon tooltip="Open trait" onClick={() => openTrait(trait)}>
+              <OpenIcon />
             </Button>
           </RowActions>
         </>

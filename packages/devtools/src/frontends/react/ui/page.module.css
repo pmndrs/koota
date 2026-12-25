@@ -37,7 +37,7 @@
   background: none;
 }
 
-/* The last one can be long, such as the name of an archetype */
+/* The last one gives way when there is little room */
 .fact:last-child {
   flex-shrink: 1;
   min-width: 0;

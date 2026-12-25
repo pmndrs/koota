@@ -1,22 +1,23 @@
 import type { Entity } from '@koota/core';
 import { useActions } from '@koota/react';
-import { getArchetypeName } from '../../../archetypes/archetype-groups';
 import { getEntityArchetype } from '../../../archetypes/archetypes';
 import { destroyEntity } from '../../../entities/edits';
 import { getEntityInfo } from '../../../entities/entity-info';
 import { navigationActions } from '../../../navigation/actions';
+import { readRowSize } from '../../../storage/memory';
+import { ArchetypeList } from '../archetypes/archetype-list';
 import { useAppWorld } from '../use-app-world';
 import { Button } from '../ui/button';
+import { formatSize } from '../ui/format-size';
 import { DestroyIcon } from '../ui/icons';
-import { Link } from '../ui/link';
-import { Fact, PageActions, PageFacts, PageHeader, PageTitle } from '../ui/page';
+import { Fact, PageActions, PageFacts, PageHeader, PageTitle, Section } from '../ui/page';
 import { EntityGlyph } from './entity-glyph';
 import { EntityTraits } from './entity-traits';
 import { AddTrait } from './trait-picker';
 
 export function EntityDetail({ entity }: { entity: Entity }) {
   const world = useAppWorld();
-  const { openArchetype, close } = useActions(navigationActions);
+  const { close } = useActions(navigationActions);
   const info = getEntityInfo(world, entity);
 
   const destroy = () => {
@@ -25,7 +26,7 @@ export function EntityDetail({ entity }: { entity: Entity }) {
   };
 
   const archetype = world.has(entity) ? getEntityArchetype(world, entity) : null;
-  const name = archetype && getArchetypeName(world, archetype);
+  const size = archetype && readRowSize(archetype);
 
   return (
     <>
@@ -44,12 +45,17 @@ export function EntityDetail({ entity }: { entity: Entity }) {
           {info.id}
         </Fact>
         <Fact label="gen">{info.generation}</Fact>
-        {archetype && name && (
-          <Fact label="archetype" title={name.title}>
-            <Link onClick={() => openArchetype(archetype)}>{name.label}</Link>
+        {size && size.bytes > 0 && (
+          <Fact label="size" title="Its row in the table, without sparse traits and objects">
+            {formatSize(size)}
           </Fact>
         )}
       </PageFacts>
+      {archetype && (
+        <Section label="Archetype">
+          <ArchetypeList archetypes={[archetype]} />
+        </Section>
+      )}
       <EntityTraits entity={entity} label="Traits" />
     </>
   );

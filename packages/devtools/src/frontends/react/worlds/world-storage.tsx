@@ -104,11 +104,11 @@ export function WorldStorage() {
           <StorageStrip strip={strip} />
         </Fact>
       </PageFacts>
-      <Section label="Tables" meta={formatCount(tables.length)} defaultOpen={false}>
+      <Section label="Tables" meta={tables.length} defaultOpen={false}>
         <ArchetypeList archetypes={tables} />
       </Section>
       {sparse.length > 0 && (
-        <Section label="Sparse" meta={formatCount(sparse.length)} defaultOpen={false}>
+        <Section label="Sparse" meta={sparse.length} defaultOpen={false}>
           <SparseList traits={sparse} strip={strip} />
         </Section>
       )}
@@ -231,7 +231,7 @@ function SparseList({ traits, strip }: { traits: Trait[]; strip: StorageBox[][] 
             <RowMeta title="Koota moved it out of the tables, since it churned">moved here</RowMeta>
           )}
           <RowCount title={withSize('Kept by entity id', readSparseSize(world, trait))}>
-            {formatCount(count)}
+            {count}
           </RowCount>
         </TraitRow>
         {/* An entity can be linked to many others by one relation. */}
@@ -239,7 +239,7 @@ function SparseList({ traits, strip }: { traits: Trait[]; strip: StorageBox[][] 
           <Row>
             <span className={styles.badge} />
             <RowKey>links</RowKey>
-            <RowCount>{formatCount(links)}</RowCount>
+            <RowCount>{links}</RowCount>
           </Row>
         )}
       </Fragment>

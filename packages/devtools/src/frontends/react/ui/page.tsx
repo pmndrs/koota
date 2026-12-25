@@ -4,7 +4,7 @@ import { CutText } from './cut-text';
 import { cx } from './cx';
 import { Chevron } from './icons';
 import styles from './page.module.css';
-import { Row, RowIcon, RowKey, RowMeta, RowValue } from './row';
+import { Row, RowIcon, RowMeta } from './row';
 
 interface PartProps {
   children: ReactNode;
@@ -73,16 +73,5 @@ export function Section(props: SectionProps) {
       </Row>
       {isOpen && children}
     </div>
-  );
-}
-
-/** One fact about what the page shows. */
-export function Property({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <Row>
-      <RowIcon />
-      <RowKey>{label}</RowKey>
-      <RowValue>{children}</RowValue>
-    </Row>
   );
 }

@@ -3,6 +3,7 @@ import { useContext, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from './button';
 import { cx } from './cx';
+import { BackIcon } from './icons';
 import { PanelContext } from './panel';
 import { RowName } from './row';
 import styles from './sheet.module.css';
@@ -51,7 +52,7 @@ export function Sheet({ title, onBack, onClose, children }: SheetProps) {
           <Toolbar>
             {onBack && (
               <Button icon onClick={onBack} tooltip="Back">
-                ←
+                <BackIcon />
               </Button>
             )}
             <RowName>{title}</RowName>

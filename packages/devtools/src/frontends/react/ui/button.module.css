@@ -30,6 +30,15 @@
   padding: 0;
 }
 
+/* The glyph is what lines up with the edge, and not the room around it */
+.icon:first-child {
+  margin-left: -3px;
+}
+
+.icon:last-child {
+  margin-right: -3px;
+}
+
 .danger:hover {
   background: color-mix(in srgb, var(--danger) 20%, transparent);
   color: var(--danger);

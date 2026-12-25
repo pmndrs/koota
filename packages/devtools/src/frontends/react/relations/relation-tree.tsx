@@ -63,7 +63,7 @@ export function RelationTree({ relation }: RelationTreeProps) {
           <RowIcon>
             <Button
               icon
-              title={isOpen ? 'Collapse' : 'Expand'}
+              aria-label={isOpen ? 'Collapse' : 'Expand'}
               onClick={(e) => {
                 e.stopPropagation();
                 toggle(entity);
@@ -76,7 +76,7 @@ export function RelationTree({ relation }: RelationTreeProps) {
           <EntityGlyph isWorld={info.isWorld} />
         )}
         <RowName>{info.label}</RowName>
-        {repeated && <RowMeta title="Already shown above">↺</RowMeta>}
+        {repeated && <RowMeta>shown above</RowMeta>}
         {canOpen && <RowCount>{childCount}</RowCount>}
       </Row>
     );
@@ -89,7 +89,7 @@ export function RelationTree({ relation }: RelationTreeProps) {
         // An entity can be in the tree many times, so its place is the only thing unique to a row.
         keyOf={(_, index) => index}
         renderRow={renderRow}
-        emptyMessage={`No entities use ${relation.name}`}
+        emptyMessage="No entities"
       />
       {tree.dangling.length > 0 && (
         <Fold row={<RowKey>{tree.dangling.length} dangling</RowKey>}>

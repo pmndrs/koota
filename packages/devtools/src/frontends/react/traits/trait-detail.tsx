@@ -19,9 +19,11 @@ import { useAppWorld } from '../use-app-world';
 import { Button } from '../ui/button';
 import { formatPercent } from '../ui/format-count';
 import { SourceIcon } from '../ui/icons';
-import { Fact, PageActions, PageFacts, PageHeader, PageTitle, Property, Section } from '../ui/page';
+import { Fact, PageActions, PageFacts, PageHeader, PageTitle, Section } from '../ui/page';
+import { Row, RowIcon } from '../ui/row';
 import { ArchetypeList } from '../archetypes/archetype-list';
 import { EntityList } from '../entities/entity-list';
+import { FieldList, FieldText } from '../entities/fields';
 import { QueryList } from '../queries/query-list';
 import { ChurnInfo, ChurnSigns } from './trait-churn';
 import { TraitTypeBadge } from './trait-type-badge';
@@ -83,11 +85,16 @@ export function TraitDetail({ trait, editor }: TraitDetailProps) {
 
       {schemaKeys.length > 0 && (
         <Section label="Schema">
-          {schemaKeys.map((key) => (
-            <Property key={key} label={key}>
-              {formatDefault((trait.schema as Record<string, unknown>)[key])}
-            </Property>
-          ))}
+          <FieldList>
+            {schemaKeys.map((key) => (
+              <Row key={key}>
+                <RowIcon />
+                <FieldText name={key}>
+                  {formatDefault((trait.schema as Record<string, unknown>)[key])}
+                </FieldText>
+              </Row>
+            ))}
+          </FieldList>
         </Section>
       )}
 

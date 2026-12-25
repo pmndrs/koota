@@ -78,9 +78,7 @@ export function TraitList({ traits }: { traits: Trait[] }) {
         </Toolbar>
       )}
 
-      {visibleTraits.length === 0 && (
-        <Empty>{traits.length === 0 ? 'No traits registered' : 'No traits match'}</Empty>
-      )}
+      {visibleTraits.length === 0 && <Empty>No traits</Empty>}
 
       {visibleTraits.map((trait) => (
         <TraitRow key={trait.id} trait={trait}>
