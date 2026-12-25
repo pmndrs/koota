@@ -1,1 +1,1 @@
-export * from '../../devtools/src';
+export * from '../../devtools/src/frontends/react';

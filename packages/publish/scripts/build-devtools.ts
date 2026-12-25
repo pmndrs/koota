@@ -8,7 +8,8 @@ const resolveModule = (specifier: string) => fileURLToPath(import.meta.resolve(s
 const currentDir = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(currentDir, '..');
 const OUT_DIR = join(ROOT, 'dist');
-const CORE_SPECIFIER = '@koota/core';
+/** The parts of the core that the bundle shares with the host, by the published entry of each. */
+const CORE_ENTRIES = { '@koota/core': 'index', '@koota/core/src/isolated': 'isolated' };
 
 /**
  * The standalone devtools entry ships its own renderer so it can mount without
@@ -35,7 +36,10 @@ async function bundleDevtools() {
       'react-dom': resolveModule('preact/compat'),
       react: resolveModule('preact/compat'),
     },
-    deps: { alwaysBundle: [/^react(-dom)?(\/|$)/, /^preact(\/|$)/], neverBundle: [CORE_SPECIFIER] },
+    deps: {
+      alwaysBundle: [/^react(-dom)?(\/|$)/, /^preact(\/|$)/],
+      neverBundle: Object.keys(CORE_ENTRIES),
+    },
     dts: { eager: true },
     report: false,
     plugins: [inlineCssModules()],
@@ -44,28 +48,29 @@ async function bundleDevtools() {
 
 /**
  * @koota/core is a workspace package that is never published on its own, so the
- * bundle has to point at the published core entry of the matching format.
+ * bundle has to point at the published entry of the matching format.
  */
 async function rewriteCoreImports() {
   console.log('\n> Rewriting @koota/core imports...');
 
   const files: Array<[string, string]> = [
-    ['devtools.js', './index.js'],
-    ['devtools.d.ts', './index.js'],
-    ['devtools.cjs', './index.cjs'],
-    ['devtools.d.cts', './index.cjs'],
+    ['devtools.js', 'js'],
+    ['devtools.d.ts', 'js'],
+    ['devtools.cjs', 'cjs'],
+    ['devtools.d.cts', 'cjs'],
   ];
 
   await Promise.all(
-    files.map(async ([name, target]) => {
+    files.map(async ([name, extension]) => {
       const file = join(OUT_DIR, name);
-      const source = await readFile(file, 'utf8');
-      await writeFile(
-        file,
-        source
-          .replaceAll(`'${CORE_SPECIFIER}'`, `'${target}'`)
-          .replaceAll(`"${CORE_SPECIFIER}"`, `"${target}"`)
-      );
+      let source = await readFile(file, 'utf8');
+      for (const [specifier, entry] of Object.entries(CORE_ENTRIES)) {
+        const target = `./${entry}.${extension}`;
+        source = source
+          .replaceAll(`'${specifier}'`, `'${target}'`)
+          .replaceAll(`"${specifier}"`, `"${target}"`);
+      }
+      await writeFile(file, source);
     })
   );
 }

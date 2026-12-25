@@ -1,2 +1,1 @@
-export * from '../../devtools/src/react';
-
+export * from '../../devtools/src/frontends/react/react-entry';

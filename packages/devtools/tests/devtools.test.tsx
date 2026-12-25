@@ -13,8 +13,8 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IsDevtoolsHovered, IsDevtoolsInspecting, IsDevtoolsSelected } from '../src';
-import { Devtools } from '../src/devtools/devtools';
-import { getTraitName } from '../src/devtools/model/trait-info';
+import { Devtools } from '../src/frontends/react/devtools';
+import { getTraitName } from '../src/traits/trait-info';
 
 const Health = trait({ amount: 100, max: 100 });
 const IsPlayer = trait();

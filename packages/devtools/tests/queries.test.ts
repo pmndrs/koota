@@ -20,8 +20,8 @@ import {
   readQueryArchetypes,
   readQueryCount,
   readQueryEntities,
-} from '../src/devtools/model/queries';
-import { getTraitName } from '../src/devtools/model/trait-info';
+} from '../src/queries/queries';
+import { getTraitName } from '../src/traits/trait-info';
 
 const Position = trait({ x: 0 });
 const IsPlayer = trait();

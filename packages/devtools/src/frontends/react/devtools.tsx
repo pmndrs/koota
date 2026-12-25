@@ -1,0 +1,183 @@
+import type { World } from '@koota/core';
+import {
+  useActions,
+  useHas,
+  useMachine,
+  useTarget,
+  useTrait,
+  useWorld,
+  WorldProvider,
+} from '@koota/react';
+import { type ReactElement, useLayoutEffect, useMemo, useState } from 'react';
+import { nameRevision } from '../../changes/revision';
+import { highlightActions } from '../../highlight/actions';
+import { navigationActions } from '../../navigation/actions';
+import {
+  PicksEntity,
+  Screen,
+  ShowsArchetype,
+  ShowsArchetypes,
+  ShowsEntity,
+  ShowsEntities,
+  ShowsQueries,
+  ShowsQuery,
+  ShowsRelations,
+  ShowsTrait,
+  ShowsTraits,
+  ShowsWorld,
+  ShowsWorlds,
+} from '../../navigation/traits';
+import { panelActions } from '../../panel/actions';
+import { IsOpen } from '../../panel/traits';
+import { runSchedule } from '../../schedule';
+import { getTraitType } from '../../traits/trait-info';
+import type { Editor } from '../../traits/trait-source';
+import { createWorld } from '../../world';
+import { worldActions } from '../../worlds/actions';
+import { AppWorld, AppWorlds, Inspects } from '../../worlds/traits';
+import { ArchetypeDetail } from './archetypes/archetype-detail';
+import { WorldArchetypeList } from './archetypes/world-archetype-list';
+import { onTick } from './clock';
+import { EntityDetail } from './entities/entity-detail';
+import { WorldEntityList } from './entities/entity-list';
+import { Header } from './header';
+import { QueryDetail } from './queries/query-detail';
+import { WorldQueryList } from './queries/query-list';
+import { RelationGraph } from './relations/relation-graph';
+import { TraitDetail } from './traits/trait-detail';
+import { TraitList } from './traits/trait-list';
+import { Panel } from './ui/panel';
+import { ScrollArea } from './ui/scroll-area';
+import { useHotkeys } from './ui/use-hotkeys';
+import { useWorldCounts, useWorldTraits, useWorldVersion } from './use-app-data';
+import { AppWorldProvider } from './use-app-world';
+import { usePanel } from './use-panel';
+import { WorldDetail } from './worlds/world-detail';
+import { WorldList } from './worlds/world-list';
+
+export interface DevtoolsProps {
+  /** The world to inspect, or a list to pick from. */
+  world: World | readonly World[];
+  defaultPosition?: { x: number; y: number };
+  defaultOpen?: boolean;
+  editor?: Editor;
+}
+
+/** Shows the world of the devtools, and runs its schedule for as long as it is on the page. */
+export function Devtools({ world: input, defaultOpen = true, ...options }: DevtoolsProps) {
+  const apps = Array.isArray(input) ? (input as readonly World[]) : [input as World];
+  const [world] = useState(() => createWorld(apps, { isOpen: defaultOpen }));
+
+  // An app may pass a new array on every render. Only a change of the worlds in it does anything.
+  useLayoutEffect(() => worldActions(world).list(apps));
+
+  // A layout effect runs before the effects of the views, so on each tick a view reads the app
+  // after the schedule has caught up with it.
+  useLayoutEffect(() => {
+    const { follow, unfollow } = highlightActions(world);
+    follow();
+    const stop = onTick(() => runSchedule(world));
+    return () => {
+      stop();
+      unfollow();
+    };
+  }, [world]);
+
+  return (
+    <WorldProvider world={world}>
+      <Inspector {...options} />
+    </WorldProvider>
+  );
+}
+
+type InspectorProps = Pick<DevtoolsProps, 'defaultPosition' | 'editor'>;
+
+/** The panel, once there is a world to inspect. */
+function Inspector({ defaultPosition = { x: 16, y: 16 }, editor = 'cursor' }: InspectorProps) {
+  const inspected = useTarget(usePanel(), Inspects);
+  const app = useTrait(inspected, AppWorld);
+  if (!app) return null;
+  return (
+    <AppWorldProvider value={app}>
+      <Inspected app={app} defaultPosition={defaultPosition} editor={editor} />
+    </AppWorldProvider>
+  );
+}
+
+function Inspected({ app, defaultPosition, editor }: Required<InspectorProps> & { app: World }) {
+  const panel = usePanel();
+  const isOpen = useHas(panel, IsOpen);
+  const isInspecting = useHas(panel, PicksEntity);
+  const { toggleInspect } = useActions(navigationActions);
+  const { toggle } = useActions(panelActions);
+  useHotkeys({
+    'Alt+KeyI': toggleInspect,
+    'Alt+KeyM': toggle,
+    ...(isInspecting && { Escape: toggleInspect }),
+  });
+
+  const traits = useWorldTraits(app);
+  const relationTraits = useMemo(
+    () => traits.filter((trait) => getTraitType(trait) === 'rel'),
+    [traits]
+  );
+  const counts = {
+    ...useWorldCounts(app),
+    worlds: useTrait(panel, AppWorlds)!.length,
+    traits: traits.length,
+    relations: relationTraits.length,
+  };
+  // Any screen can show the name of an entity.
+  useWorldVersion(app, nameRevision);
+
+  const world = useWorld();
+  const screen = useMachine(panel, Screen);
+  /** The key tells the pages of one kind apart, so each starts at its top. */
+  const renderScreen = (): ReactElement => {
+    switch (screen) {
+      case ShowsWorlds:
+        return <WorldList key="worlds" />;
+      case ShowsWorld:
+        return <WorldDetail key={`world:${app.id}`} />;
+      case ShowsEntities:
+      case PicksEntity:
+        return <WorldEntityList key="entities" isInspecting={isInspecting} />;
+      case ShowsEntity: {
+        const { entity } = world.get(panel, ShowsEntity)!;
+        return <EntityDetail key={`entity:${entity}`} entity={entity} />;
+      }
+      case ShowsTraits:
+        return <TraitList key="traits" traits={traits} />;
+      case ShowsTrait: {
+        const { trait } = world.get(panel, ShowsTrait)!;
+        return <TraitDetail key={`trait:${trait.id}`} trait={trait} editor={editor} />;
+      }
+      case ShowsArchetypes:
+        return <WorldArchetypeList key="archetypes" />;
+      case ShowsArchetype: {
+        const { archetype } = world.get(panel, ShowsArchetype)!;
+        return <ArchetypeDetail key={`archetype:${archetype.id}`} archetype={archetype} />;
+      }
+      case ShowsQueries:
+        return <WorldQueryList key="queries" />;
+      case ShowsQuery: {
+        const { query } = world.get(panel, ShowsQuery)!;
+        return <QueryDetail key={`query:${query.hash}`} query={query} />;
+      }
+      default:
+        return <RelationGraph key={`relations:${app.id}`} relationTraits={relationTraits} />;
+    }
+  };
+  const view = renderScreen();
+
+  return (
+    <Panel
+      defaultPosition={defaultPosition}
+      isOpen={isOpen}
+      header={<Header counts={counts} isOpen={isOpen} />}
+    >
+      {/* The graph scrolls and zooms by itself. */}
+      {screen === ShowsRelations ? view : <ScrollArea key={view.key}>{view}</ScrollArea>}
+    </Panel>
+  );
+}

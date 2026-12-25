@@ -518,6 +518,9 @@ importers:
       '@koota/core':
         specifier: workspace:*
         version: link:../core
+      '@koota/react':
+        specifier: workspace:*
+        version: link:../react
       '@tanstack/react-virtual':
         specifier: ^3.15.4
         version: 3.15.4(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
