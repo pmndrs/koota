@@ -25,7 +25,7 @@ group(`subscriptions per entity ${COUNT} @subscription`, () => {
 
     world.destroy();
     assert.equal(hits, COUNT);
-    return hits;
+    return { snapshot: hits };
   });
 
   // The direct row is the control. The settled row adds the queue and the settlement.
@@ -54,7 +54,7 @@ group(`subscriptions per entity ${COUNT} @subscription`, () => {
 
       world.destroy();
       assert.equal(hits, COUNT * 2);
-      return hits;
+      return { snapshot: hits };
     });
   }
 });
@@ -83,7 +83,7 @@ group(`world subscriptions ${COUNT} @subscription`, () => {
 
       world.destroy();
       assert.equal(entries, COUNT);
-      return entries;
+      return { snapshot: entries };
     });
   }
 
@@ -104,7 +104,7 @@ group(`world subscriptions ${COUNT} @subscription`, () => {
 
     world.destroy();
     assert.equal(entries, COUNT);
-    return entries;
+    return { snapshot: entries };
   });
 
   bench('entity.changed with a world.onChange subscriber', function* () {
@@ -114,7 +114,7 @@ group(`world subscriptions ${COUNT} @subscription`, () => {
     world.onChange(Position, () => notifications++);
 
     yield {
-      bench: () => {
+      step: () => {
         notifications = 0;
         for (let i = 0; i < entities.length; i++) entities[i].changed(Position);
       },
@@ -137,7 +137,7 @@ group(`world subscriptions ${COUNT} @subscription`, () => {
     let frames = 0;
 
     yield {
-      bench: () => {
+      step: () => {
         frames++;
         for (let i = 0; i < entities.length; i++) {
           entities[i].add(Tag);

@@ -24,7 +24,7 @@ for (const [title, dirtyFraction] of [
       const { world } = graph;
       const schedule = createSchedule();
 
-      yield { bench: () => schedule.run(graph), snapshot: () => checkTotals(world) };
+      yield { step: () => schedule.run(graph), snapshot: () => checkTotals(world) };
 
       world.destroy();
     });

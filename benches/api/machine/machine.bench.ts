@@ -21,7 +21,7 @@ group(`machine transitions ${COUNT} @machine @mutation`, () => {
       }
 
       yield {
-        bench: () => {
+        step: () => {
           for (const entity of entities) {
             Download.enter(entity, Loading);
             Download.enter(entity, Idle);

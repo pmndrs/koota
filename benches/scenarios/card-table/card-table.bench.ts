@@ -216,15 +216,15 @@ function check({ world, frontEnd, hands }: State) {
 
 group(`card table ${COUNT} @card-table @projection @relation`, () => {
   for (const frontEnd of ['headless', 'polled', 'reactive'] as const) {
-    bench(frontEnd, function* () {
+    bench(frontEnd, { baseline: frontEnd === 'headless' }, function* () {
       warmWalks();
       warmTraits();
       const state = createTable(frontEnd);
       const { world } = state;
       for (let i = 0; i < 96; i++) frame(world, state);
       assert.equal(checksum(state), COUNT === 512 ? 251387.75746124974 : 8043304.785024428);
-      yield { bench: () => frame(world, state), snapshot: () => check(state) };
+      yield { step: () => frame(world, state), snapshot: () => check(state) };
       world.destroy();
-    }).baseline(frontEnd === 'headless');
+    });
   }
 });

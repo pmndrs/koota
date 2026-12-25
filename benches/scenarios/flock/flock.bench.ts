@@ -192,7 +192,7 @@ for (const [pace, swaps, expected] of [
           for (let i = 0; i < 96; i++) frame(world, state);
           // A relation lists its targets in another order, so the last digits of the sums differ
           assert.equal(checksum(state).toFixed(4), expected);
-          yield { bench: () => run(world, state), snapshot: () => check(state) };
+          yield { step: () => run(world, state), snapshot: () => check(state) };
           world.destroy();
         });
       }

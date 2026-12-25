@@ -137,15 +137,15 @@ function check({ world, frontEnd, files, views, selectedCount }: State) {
 
 group(`cold ui ${COUNT} @cold-ui @projection @cold`, () => {
   for (const frontEnd of ['headless', 'reactive'] as const) {
-    bench(frontEnd, function* () {
+    bench(frontEnd, { baseline: frontEnd === 'headless' }, function* () {
       warmWalks();
       warmTraits();
       const state = createList(frontEnd);
       const { world } = state;
       for (let i = 0; i < 96; i++) frame(world, state);
       assert.equal(checksum(state), COUNT === 512 ? 142647 : 136605344);
-      yield { bench: () => frame(world, state), snapshot: () => check(state) };
+      yield { step: () => frame(world, state), snapshot: () => check(state) };
       world.destroy();
-    }).baseline(frontEnd === 'headless');
+    });
   }
 });

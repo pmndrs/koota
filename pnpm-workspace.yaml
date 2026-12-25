@@ -8,7 +8,7 @@ packages:
   - .config/*
 
 catalog:
-  '@pmndrs/labs': ^0.15.0
+  '@pmndrs/labs': ^0.16.0
   '@react-three/fiber': ^9.8.2
   '@sveltejs/vite-plugin-svelte': ^7.4.0
   '@testing-library/react': ^16.3.3
@@ -48,5 +48,4 @@ onlyBuiltDependencies:
   - esbuild
 
 minimumReleaseAgeExclude:
-  - '@pmndrs/labs@0.15.0'
   - unplugin-inline-functions@0.9.0
