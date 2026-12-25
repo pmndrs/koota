@@ -3,28 +3,37 @@
   align-items: center;
   gap: 6px;
   height: var(--row-height);
-  padding: 0 var(--edge);
+  padding: 0 var(--edge) 0 calc(var(--edge) + var(--level) * var(--indent));
+  background: repeating-linear-gradient(
+      90deg,
+      transparent 0 6px,
+      var(--guide) 6px 7px,
+      transparent 7px var(--indent)
+    )
+    var(--edge) 0 / calc(var(--level) * var(--indent)) 100% no-repeat;
   white-space: nowrap;
   cursor: default;
   outline: none;
-  transition: background 0.1s;
+  transition: background-color 0.1s;
 }
 
 .clickable {
   cursor: pointer;
 }
 
-.clickable:hover,
+/* A row that leads to a page */
+.clickable:not([aria-expanded]):hover,
 .clickable:focus-visible {
-  background: var(--surface-1);
+  background-color: var(--surface-1);
+}
+
+/* A row that opens in place only has its grey text lighten */
+.clickable[aria-expanded]:hover {
+  --text-secondary: var(--text);
 }
 
 .active {
-  background: var(--surface-2);
-}
-
-.flat:hover {
-  background: none;
+  background-color: var(--surface-2);
 }
 
 .disabled > * {
@@ -37,10 +46,41 @@
   font-size: var(--text-md);
 }
 
+/* Its other lines start below the name and not below the sign */
+.added {
+  padding-left: 13px;
+  text-indent: -13px;
+}
+
+.added::before {
+  content: '+\00a0';
+}
+
 .icon {
   display: flex;
+  justify-content: center;
   flex-shrink: 0;
+  width: 12px;
   color: var(--text-secondary);
+}
+
+.wrap {
+  align-items: flex-start;
+  height: auto;
+  min-height: var(--row-height);
+}
+
+.wrap .name {
+  flex: 1;
+  padding-block: 4px 5px;
+  line-height: 14px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.wrap .usage {
+  padding-top: 4px;
+  line-height: 14px;
 }
 
 .meta {
@@ -49,6 +89,13 @@
   font-size: var(--text-2xs);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
+}
+
+/* With nothing after it, a detail can be long */
+.meta:last-child {
+  flex-shrink: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .key {
@@ -68,29 +115,27 @@
   user-select: text;
 }
 
-.cell {
+.usage {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   flex-shrink: 0;
-  width: 78px;
+  margin-left: auto;
   font-size: var(--text-sm);
-  text-align: right;
-  color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
 
-.cell:nth-last-child(2) {
-  width: 42px;
-  margin-left: auto;
+.bar {
+  display: flex;
+  justify-content: flex-end;
+  width: 56px;
+  height: 6px;
 }
 
 .count {
   flex-shrink: 0;
-  min-width: 16px;
   margin-left: auto;
-  padding: 2px 6px;
-  border-radius: var(--radius-md);
-  background: var(--surface-1);
   font-size: var(--text-sm);
-  text-align: center;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
@@ -108,7 +153,7 @@
   opacity: 1;
 }
 
-.children {
-  margin-left: 18px;
-  border-left: 1px solid var(--border);
+/* For something with nothing in it */
+.quiet {
+  color: var(--text-secondary);
 }

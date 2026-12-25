@@ -1,5 +1,15 @@
-import { createWorld, type Entity, getEntityId, identifier, trait } from '@koota/core';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  $internal,
+  createWorld,
+  type Entity,
+  f32,
+  getEntityId,
+  identifier,
+  relation,
+  type Trait,
+  trait,
+} from '@koota/core';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IsDevtoolsHovered, IsDevtoolsInspecting, IsDevtoolsSelected } from '../src';
@@ -12,7 +22,14 @@ const Name = identifier();
 const WireId = identifier<number>();
 
 const getCount = (tab: string) => Number(screen.getByLabelText(tab).textContent);
-const openTab = (tab: string) => fireEvent.click(screen.getByLabelText(tab));
+/** Picks a tab, from behind the more button when it is not in the row. */
+const openTab = (tab: string) => {
+  if (!screen.queryByLabelText(tab)) fireEvent.click(screen.getByLabelText('More'));
+  fireEvent.click(screen.queryByLabelText(tab) ?? screen.getByText(tab));
+};
+
+/** The block under the title with this label. */
+const getFact = (label: string) => screen.getByText(label).parentElement!;
 
 const pressAlt = (code: string) => fireEvent.keyDown(window, { code, altKey: true });
 
@@ -88,7 +105,7 @@ describe('Devtools', () => {
     const world = createWorld();
     world.spawn(Health);
     render(<Devtools world={world} />);
-    for (const tab of ['World', 'Entities', 'Archetypes', 'Traits', 'Queries']) openTab(tab);
+    for (const tab of ['Entities', 'Archetypes', 'Traits', 'World', 'Queries']) openTab(tab);
     refresh();
     expect(getCount('Queries')).toBe(0);
 
@@ -101,6 +118,8 @@ describe('Devtools', () => {
     const world = createWorld();
     render(<Devtools world={world} />);
 
+    openTab('Entities');
+    expect(screen.getByLabelText('Traits')).toBeTruthy();
     openTab('Entities');
     expect(screen.queryByLabelText('Traits')).toBeNull();
 
@@ -138,6 +157,7 @@ describe('Devtools', () => {
     const world = createWorld();
     const kris = world.spawn(WireId(123), Name('kris'));
     const { container } = render(<Devtools world={world} />);
+    openTab('Entities');
 
     const search = (text: string) =>
       fireEvent.change(screen.getByPlaceholderText(/^Search/), { target: { value: text } });
@@ -158,6 +178,7 @@ describe('Devtools', () => {
 
   it('keeps what is typed in the panel from the app', () => {
     render(<Devtools world={createWorld()} />);
+    openTab('Entities');
     const onKeyDown = vi.fn();
     window.addEventListener('keydown', onKeyDown);
 
@@ -205,42 +226,125 @@ describe('Devtools', () => {
     render(<Devtools world={world} />);
     const before = [...world.entities];
 
+    openTab('Entities');
     fireEvent.click(screen.getByText('+ Add'));
     const [spawned] = world.entities.filter((entity) => !before.includes(entity));
     expect(screen.getByText(`Entity ${getEntityId(spawned)}`)).toBeTruthy();
 
-    fireEvent.click(screen.getByText('Destroy'));
+    fireEvent.click(screen.getByLabelText('Destroy entity'));
     expect(world.has(spawned)).toBe(false);
-    expect(screen.queryByText('Destroy')).toBeNull();
+    expect(screen.queryByLabelText('Destroy entity')).toBeNull();
     refresh();
     expect(getCount('Entities')).toBe(before.length);
   });
 
-  it('shows how the rows of a world are split between its archetypes', () => {
+  it('leads from an entity to its archetype', () => {
     const world = createWorld();
-    for (let i = 0; i < 5; i++) world.spawn(Health);
+    const entity = world.spawn(Health, IsDevtoolsSelected);
+    world.spawn(Health);
     render(<Devtools world={world} />);
+    expect(within(getFact('id')).getByText(getEntityId(entity))).toBeTruthy();
+    expect(within(getFact('archetype')).getByText(getTraitName(Health))).toBeTruthy();
 
-    openTab('World');
-    expect(screen.getByText(/^\d+ of \d+ rows$/)).toBeTruthy();
-    const part = screen.getByLabelText(getTraitName(Health));
-    fireEvent.mouseEnter(part);
-    expect(screen.getByText(`${getTraitName(Health)}, 5 rows`)).toBeTruthy();
-
-    fireEvent.click(part);
-    expect(screen.getByText('amount, max')).toBeTruthy();
-    expect(screen.queryByText('Storage')).toBeNull();
+    entity.add(IsPlayer);
+    refresh();
+    fireEvent.click(within(getFact('archetype')).getByText(getTraitName(IsPlayer)));
+    expect(within(getFact('rows')).getByText('1')).toBeTruthy();
+    expect(within(getFact('spare')).getByText('3')).toBeTruthy();
   });
 
-  it('shows what a sparse trait has made room for', () => {
+  it('shows how full and how large each table is and which of its entities have sparse traits', () => {
     const world = createWorld();
-    const Selected = trait({ since: 0 }).setStorage('sparse');
-    world.spawn(Selected);
+    const IsPicked = trait().setStorage('sparse');
+    for (let i = 0; i < 5; i++) world.spawn(Health);
+    world.spawn(Health, IsPicked);
     render(<Devtools world={world} />);
 
-    openTab('World');
+    // The world's own entity has a table too.
+    expect(within(getFact('tables')).getByText('2')).toBeTruthy();
+    expect(within(getFact('sparse')).getByText('1')).toBeTruthy();
+    const box = screen.getByLabelText(`${getTraitName(Health)}, 6 rows, 2 spare`);
+    fireEvent.mouseMove(box);
+    expect(screen.getByText(`${getTraitName(Health)}, 6 rows, 2 spare`)).toBeTruthy();
+    fireEvent.mouseMove(box.lastElementChild!);
+    expect(screen.getByText(`${getTraitName(IsPicked)} on 1`)).toBeTruthy();
+
+    fireEvent.click(box);
+    expect(screen.getByText('amount, max')).toBeTruthy();
+    // Two numbers of about 8 bytes in each of the 8 rows.
+    expect(within(getFact('rows')).getByText('6')).toBeTruthy();
+    expect(within(getFact('size')).getByText('~130 B')).toBeTruthy();
+    expect(screen.queryByText('World traits')).toBeNull();
+  });
+
+  it('shows which traits split a kind of entity over several tables', () => {
+    // Lists only render the rows in view, and jsdom has no layout.
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(500);
+    const world = createWorld();
+    const [IsEnemy, Position, Loot, Shield] = [trait(), trait({ x: 0 }), trait({ n: 0 }), trait()];
+    for (let i = 0; i < 3; i++) world.spawn(IsEnemy, Health, Position);
+    for (let i = 0; i < 2; i++) world.spawn(IsEnemy, Health, Position, Loot);
+    world.spawn(IsEnemy, Health, Position, Loot, Shield);
+    world.spawn(IsPlayer, Health);
+    // It leaves a table behind that nothing is in.
+    world.spawn(IsEnemy, Health).destroy();
+    render(<Devtools world={world} />);
+
+    fireEvent.click(screen.getByText('Tables'));
+    const [enemy, health, position, loot, shield] = [IsEnemy, Health, Position, Loot, Shield].map(
+      getTraitName
+    );
+    const listed = () => screen.getAllByRole('button').map((row) => row.textContent);
+    // The first table lists its traits and the others what they add to the one above.
+    const added = [`${loot}2`, `${shield}1`];
+    expect(listed()).toEqual(expect.arrayContaining([`${enemy}, ${health}, ${position}3`, ...added]));
+    expect(listed()).toContain(`${getTraitName(IsPlayer)}, ${health}1`);
+    // The world's own entity is in an archetype like any other.
+    expect(listed()).toContain('IsExcluded1');
+    expect(screen.getByLabelText(`${enemy}, 3 rows, 1 spare`)).toBeTruthy();
+
+    fireEvent.click(screen.getByText('show empty'));
+    expect(listed()).toEqual(
+      expect.arrayContaining([`${enemy}, ${health}0`, `${position}3`, ...added])
+    );
+    fireEvent.click(screen.getByText('hide empty'));
+    expect(listed()).not.toContain(`${enemy}, ${health}0`);
+
+    fireEvent.click(screen.getByText(shield));
+    expect(screen.getByText(`${enemy} + ${loot}, ${shield}`)).toBeTruthy();
+  });
+
+  it('lists the tag that keeps the world out of queries, which cannot be removed', () => {
+    const world = createWorld();
+    world.add(IsPlayer);
+    render(<Devtools world={world} />);
+
+    const getRow = (name: string) => screen.getByText(name).closest<HTMLElement>('div')!;
+    expect(within(getRow('IsExcluded')).queryByLabelText('Remove trait')).toBeNull();
+    fireEvent.click(within(getRow(getTraitName(IsPlayer))).getByLabelText('Remove trait'));
+    expect(world.has(IsPlayer)).toBe(false);
+  });
+
+  it('lists what each sparse trait and relation keeps', () => {
+    const world = createWorld();
+    const Selected = trait({ since: f32(0) }).setStorage('sparse');
+    const Likes = relation();
+    const [a, b] = [world.spawn(Selected), world.spawn()];
+    world.spawn(Likes(a), Likes(b));
+    render(<Devtools world={world} />);
+
     fireEvent.click(screen.getByText('Sparse'));
-    expect(screen.getByText('1 of 64').parentElement!.textContent).toContain(getTraitName(Selected));
+    const getRow = (trait: Trait) =>
+      screen.getByText(getTraitName(trait)).closest('[role=button]')!.textContent;
+    expect(getRow(Selected)).toMatch(/1$/);
+    // A typed field takes 4 bytes for each of 1024 entity ids.
+    expect(screen.getByTitle('Placed by entity id, 4 KB')).toBeTruthy();
+    // One entity is linked to two others.
+    expect(getRow(Likes[$internal].trait)).toMatch(/1$/);
+    expect(getFact('links').textContent).toBe('links2');
+
+    fireEvent.click(screen.getByText('Sparse'));
+    expect(screen.queryByText('links')).toBeNull();
   });
 
   it('shortens a large count in its tab', () => {
@@ -250,21 +354,16 @@ describe('Devtools', () => {
     expect(screen.getByLabelText('Entities').textContent).toBe('1.2k');
   });
 
-  it('puts the tabs that do not fit behind a more button', () => {
-    const world = createWorld();
-    const { unmount } = render(<Devtools world={world} />);
-    expect(screen.queryByLabelText('More')).toBeNull();
-    unmount();
+  it('keeps the tabs used less behind a more button until one is on screen', () => {
+    render(<Devtools world={createWorld()} />);
+    expect(screen.queryByLabelText('Relations')).toBeNull();
 
-    // The row is as wide as four of its six tabs.
-    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (
-      this: HTMLElement
-    ) {
-      return this.tagName === 'BUTTON' ? 50 : 200;
-    });
-    render(<Devtools world={world} />);
-    openTab('More');
+    fireEvent.click(screen.getByLabelText('More'));
     fireEvent.click(screen.getByText('Relations'));
     expect(screen.getByText('Graph')).toBeTruthy();
+    expect(screen.getByLabelText('Relations')).toBeTruthy();
+
+    openTab('World');
+    expect(screen.queryByLabelText('Relations')).toBeNull();
   });
 });

@@ -1,9 +1,10 @@
 import { $internal, type Trait, type World } from '@koota/core';
 import { devtoolsTraits } from '../../traits';
+import { pickArchetypeGroups, readArchetypeGroups } from './archetype-groups';
 import { type Archetype, readArchetypes } from './archetypes';
-import { getWorldEntity } from './entity-info';
-import { readTraitCounts } from './membership';
-import { compareTraitNames, getTraitColumns, getTraitStorage } from './trait-info';
+import { createSparseTest } from './membership';
+import { readSparseSize, readTableSize, sumSizes } from './memory';
+import { compareTraitNames, getTraitStorage } from './trait-info';
 
 /**
  * The world as storage. An archetype keeps the table traits of its entities in a table of its own,
@@ -21,51 +22,120 @@ export function readTables(world: World): Archetype[] {
     .sort((a, b) => b.capacity - a.capacity || a.id - b.id);
 }
 
-/** How full the tables are together and what fills them. */
+/** The tables and the traits that are kept outside of them by entity id, with the size of each. */
 export function readStorage(world: World) {
   const tables = readTables(world);
-  const capacity = tables.reduce((sum, table) => sum + table.capacity, 0);
-  const inUse = tables.filter(({ entities }) => entities.length > 0);
-  // An archetype too small to point at is counted with the others like it.
-  const large = inUse.filter(({ entities }) => entities.length * 80 >= capacity).slice(0, 30);
-  const small = inUse.filter((archetype) => !large.includes(archetype));
-  const used = inUse.reduce((sum, { entities }) => sum + entities.length, 0);
-
+  const sparse = [...world.traits]
+    .filter((trait) => !devtoolsTraits.has(trait) && getTraitStorage(world, trait) !== 'table')
+    .sort(compareTraitNames);
   return {
-    used,
-    capacity,
-    large,
-    smallCount: small.length,
-    smallUsed: small.reduce((sum, { entities }) => sum + entities.length, 0),
     tables,
-    sparse: [...world.traits]
-      .filter((trait) => !devtoolsTraits.has(trait) && getTraitStorage(world, trait) !== 'table')
-      .sort(compareTraitNames),
+    sparse,
+    tableSize: sumSizes(tables.map(readTableSize)),
+    sparseSize: sumSizes(sparse.map((trait) => readSparseSize(world, trait))),
   };
 }
 
-/** How many entities hold each trait, with the world entity among them. */
-export function readHolders(world: World): Map<Trait, number> {
-  const holders = readTraitCounts(world);
-  const worldEntity = getWorldEntity(world);
-  if (worldEntity === null) return holders;
-  for (const [trait, count] of holders) {
-    if (world.has(worldEntity, trait)) holders.set(trait, count + 1);
-  }
-  return holders;
+/** A stretch of storage that is drawn as one: a table, or several too small to tell apart. */
+export interface StorageBox {
+  tables: Archetype[];
+  capacity: number;
+  used: number;
 }
 
-/** The rows a sparse trait has made room for. One without columns needs none. */
-export function readSparseCapacity(world: World, trait: Trait): number {
-  const { traitInstances, entityIndex } = world[$internal];
-  const [column] = getTraitColumns(trait);
-  const store = traitInstances[trait.id]?.store;
-  if (column === undefined || store === undefined) return 0;
+const sum = (tables: Archetype[], count: (table: Archetype) => number) =>
+  tables.reduce((total, table) => total + count(table), 0);
 
-  const pages: (ArrayLike<unknown> | undefined)[] = Array.isArray(store) ? store : store[column];
-  const field = (trait.schema as Record<string, unknown>)[column];
-  // A pair keeps its record whole, so only the tuple of a plain trait spreads over its column.
-  const isTuple = Array.isArray(field) && trait[$internal].kind !== 'relation';
-  const stride = isTuple ? field.length : 1;
-  return entityIndex.ownedPages.reduce((sum, page) => sum + (pages[page]?.length ?? 0) / stride, 0);
+const toBox = (tables: Archetype[]): StorageBox => ({
+  tables,
+  capacity: sum(tables, ({ capacity }) => capacity),
+  used: sum(tables, ({ entities }) => entities.length),
+});
+
+/** A box for each table that is large enough to be seen, and one for the rest. */
+function cutTables(tables: Archetype[], isLarge: (table: Archetype) => boolean): StorageBox[] {
+  const boxes = tables.filter(isLarge).map((table) => toBox([table]));
+  const small = tables.filter((table) => !isLarge(table));
+  if (small.length > 0) boxes.push(toBox(small));
+  return boxes;
+}
+
+/** Cuts a range into even slices, and tells how much of each slice is held. */
+function readShares(length: number, isHeld: (index: number) => boolean): number[] {
+  const slices = Math.min(24, length);
+  return Array.from({ length: slices }, (_, slice) => {
+    const start = Math.floor((slice * length) / slices);
+    const end = Math.floor(((slice + 1) * length) / slices);
+    let held = 0;
+    for (let i = start; i < end; i++) if (isHeld(i)) held++;
+    return held / (end - start);
+  });
+}
+
+/**
+ * The room of every table, by the kind of entity in it. A kind that is split over many tables is
+ * cut into many boxes. Kinds with only small tables share the box after them. The tables that
+ * nothing is in come last.
+ */
+export function readStorageStrip(world: World, tables: Archetype[]) {
+  const total = sum(tables, ({ capacity }) => capacity);
+  const large = new Set(tables.filter(({ capacity }) => capacity * 80 >= total).slice(0, 24));
+  const isLarge = (table: Archetype) => large.has(table);
+
+  const inUse = tables.filter(({ entities }) => entities.length > 0);
+  const { stored } = readArchetypeGroups(world);
+  const groups = pickArchetypeGroups(stored, inUse).map(({ archetypes }) => archetypes);
+  const small = groups.filter((group) => !group.some(isLarge)).flat();
+  const empty = tables.filter(({ entities }) => entities.length === 0);
+
+  const strip = groups
+    .filter((group) => group.some(isLarge))
+    .map((group) => cutTables(group, isLarge));
+  if (small.length > 0) strip.push([toBox(small)]);
+  if (empty.length > 0) strip.push(cutTables(empty, isLarge));
+
+  const isSparse = createSparseTest(world);
+  return strip.map((boxes) =>
+    boxes.map((box) => {
+      const entities = box.tables.flatMap(({ entities }) => entities);
+      const shares = readShares(entities.length, (row) => isSparse(entities[row]));
+      /** Which of the rows in use also have a sparse trait. Empty when none does. */
+      return { ...box, sparse: shares.some((share) => share > 0) ? shares : [] };
+    })
+  );
+}
+
+/**
+ * The entities that hold a sparse trait, by where they are among the entity ids of the world. The
+ * ids are cut into even slices, and each share tells how much of its slice holds the trait.
+ */
+export function readSparseHolders(world: World, trait: Trait) {
+  const { traitInstances, entityIndex } = world[$internal];
+  const { ownedPages, dense } = entityIndex;
+  const instance = traitInstances[trait.id];
+  if (instance === undefined) return { count: 0, shares: [] };
+
+  // Worlds take turns to claim pages of 1024 ids, so an id is found by its place in the pages of
+  // this world. The list has an entry for every id that was ever used.
+  let count = 0;
+  const shares = readShares(dense.length, (i) => {
+    const word = instance.masks[ownedPages[i >>> 10]][(i & 1023) << 2];
+    const isHeld = (word & instance.bitflag) !== 0;
+    if (isHeld) count++;
+    return isHeld;
+  });
+  return { count, shares };
+}
+
+/** How many targets the entities of the world have together. An exclusive relation has one each. */
+export function readLinkCount(world: World, trait: Trait): number {
+  const { traitInstances, entityIndex } = world[$internal];
+  const pages = traitInstances[trait.id]?.relationTargets;
+  let count = 0;
+  for (const page of entityIndex.ownedPages) {
+    for (const targets of pages?.[page] ?? []) {
+      if (targets !== undefined) count += Array.isArray(targets) ? targets.length : 1;
+    }
+  }
+  return count;
 }

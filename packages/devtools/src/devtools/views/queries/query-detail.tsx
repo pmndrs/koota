@@ -8,7 +8,7 @@ import {
 import { useWorldQueries } from '../../state/use-world-data';
 import { useWorld } from '../../state/use-world';
 import { QueryIcon } from '../../ui/icons';
-import { Page, Section } from '../../ui/page';
+import { PageHeader, PageTitle, Section } from '../../ui/page';
 import { Empty, RowIcon, RowMeta } from '../../ui/row';
 import { ArchetypeList } from '../archetypes/archetype-list';
 import { EntityList } from '../entities/entity-list';
@@ -24,16 +24,14 @@ export function QueryDetail({ query }: { query: Query }) {
   const entities = readQueryEntities(world, query);
 
   return (
-    <Page
-      icon={
+    <>
+      <PageHeader>
         <RowIcon>
           <QueryIcon />
         </RowIcon>
-      }
-      title={name}
-      tooltip={name}
-    >
-      <Section label="Terms" count={terms.length}>
+        <PageTitle title={name}>{name}</PageTitle>
+      </PageHeader>
+      <Section label="Terms" meta={terms.length}>
         {terms.length === 0 && <Empty>{name}</Empty>}
         {terms.map(({ trait, use }, index) => (
           <TraitRow key={index} trait={trait}>
@@ -41,13 +39,13 @@ export function QueryDetail({ query }: { query: Query }) {
           </TraitRow>
         ))}
       </Section>
-      <Section label="Archetypes" count={archetypes.length}>
+      <Section label="Archetypes" meta={archetypes.length}>
         <ArchetypeList archetypes={archetypes} />
       </Section>
       {/* A run takes the changes it finds, so what is left to show is what the last one took */}
-      <Section label={query.isTracking ? 'Last run' : 'Entities'} count={entities.length}>
+      <Section label={query.isTracking ? 'Last run' : 'Entities'} meta={entities.length}>
         <EntityList entities={entities} />
       </Section>
-    </Page>
+    </>
   );
 }

@@ -43,7 +43,7 @@ export type NavEvent =
   /** The world dropped a query, as when a target it names was destroyed. */
   | { type: 'query-dropped'; query: Query };
 
-export const INITIAL_NAV: NavState = { screen: 'entity-list' };
+export const INITIAL_NAV: NavState = { screen: 'world-list' };
 
 const TAB_HOME: Record<Tab, NavState> = {
   worlds: { screen: 'world-list' },

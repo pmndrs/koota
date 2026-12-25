@@ -1,13 +1,5 @@
-import {
-  $internal,
-  type Entity,
-  IsExcluded,
-  type Trait,
-  unpackEntity,
-  type World,
-} from '@koota/core';
-import { getWorldEntity } from './entity-info';
-import { compareTraitNames, getTraitName, getTraitType, isMachineState } from './trait-info';
+import { $internal, type Entity, type Trait, unpackEntity, type World } from '@koota/core';
+import { compareTraitNames } from './trait-info';
 
 /** The entities that hold the same table traits, in rows that sit next to each other. */
 export type Archetype = World[typeof $internal]['archetypes']['nodes'][number];
@@ -34,23 +26,4 @@ export function getEntityArchetype(world: World, entity: Entity): Archetype {
 /** The traits that make the archetype. A sparse trait on one of its entities is not among them. */
 export function getArchetypeTraits(archetype: Archetype): Trait[] {
   return archetype.instances.map((instance) => instance.trait).sort(compareTraitNames);
-}
-
-/** Tags read like type names ("Player", "Bullet"). A state comes and goes, so it says the least. */
-function rank(trait: Trait): number {
-  if (isMachineState(trait) || trait === IsExcluded) return 2;
-  return getTraitType(trait) === 'tag' ? 0 : 1;
-}
-
-/** Archetypes have no name of their own, so the trait that says the most stands for the rest. */
-export function getArchetypeName(world: World, archetype: Archetype) {
-  const traits = getArchetypeTraits(archetype).sort((a, b) => rank(a) - rank(b));
-  const title = traits.map(getTraitName).join(', ');
-  const worldEntity = getWorldEntity(world);
-
-  if (worldEntity !== null && getEntityArchetype(world, worldEntity) === archetype) {
-    return { label: 'World', others: 0, title };
-  }
-  if (traits.length === 0) return { label: 'No table traits', others: 0, title };
-  return { label: getTraitName(traits[0]), others: traits.length - 1, title };
 }

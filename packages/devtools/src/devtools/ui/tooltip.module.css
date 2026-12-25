@@ -1,0 +1,21 @@
+.tooltip {
+  position: absolute;
+  z-index: 1001;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 8px);
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow);
+  font-size: var(--text-sm);
+  pointer-events: none;
+  visibility: hidden;
+}
+
+/* Set on the panel by useTooltips */
+[data-tooltips='true'] .tooltip,
+.now {
+  visibility: visible;
+}

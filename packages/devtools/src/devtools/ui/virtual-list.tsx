@@ -21,6 +21,8 @@ interface VirtualListProps<T> {
   /** Renders one Row. */
   renderRow: (item: T) => ReactNode;
   emptyMessage: string;
+  /** Whether some rows take several lines, so each has to be measured. */
+  isUneven?: boolean;
   /** The item to bring into view, each time it is another one. */
   activeKey?: string | number | null;
 }
@@ -34,6 +36,7 @@ export function VirtualList<T>({
   keyOf,
   renderRow,
   emptyMessage,
+  isUneven = false,
   activeKey = null,
 }: VirtualListProps<T>) {
   const scrollRef = useScrollRef();
@@ -49,6 +52,8 @@ export function VirtualList<T>({
     getScrollElement: () => scrollRef.current,
     // The height of a row in the theme.
     estimateSize: () => 23,
+    // A measured height belongs to its item, wherever others that come and go move it.
+    ...(isUneven && { getItemKey: (index: number) => keyOf(items[index], index) }),
     overscan: 10,
     scrollMargin,
   });
@@ -63,12 +68,22 @@ export function VirtualList<T>({
 
   if (items.length === 0) return <Empty>{emptyMessage}</Empty>;
 
+  // The rows in view follow each other in the page, so one that changes its height moves the others
+  // at once. Only the room of the rows out of view is worked out.
+  const rows = virtualizer.getVirtualItems();
+  const above = rows.length > 0 ? rows[0].start - scrollMargin : 0;
+  const below = rows.length > 0 ? rows[rows.length - 1].end - scrollMargin : 0;
+
   return (
-    <div ref={listRef} style={{ position: 'relative', height: virtualizer.getTotalSize() }}>
-      {virtualizer.getVirtualItems().map(({ index, start }) => (
+    <div
+      ref={listRef}
+      style={{ paddingTop: above, paddingBottom: virtualizer.getTotalSize() - below }}
+    >
+      {rows.map(({ index }) => (
         <div
           key={keyOf(items[index], index)}
-          style={{ position: 'absolute', top: start - scrollMargin, width: '100%' }}
+          ref={isUneven ? virtualizer.measureElement : undefined}
+          data-index={index}
         >
           {renderRow(items[index])}
         </div>

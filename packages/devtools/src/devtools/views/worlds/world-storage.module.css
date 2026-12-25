@@ -1,0 +1,41 @@
+.strip {
+  display: flex;
+  gap: 5px;
+  padding: 2px 0 3px;
+}
+
+/* The tables of one kind of entity */
+.group {
+  flex: 1 1 0;
+  display: flex;
+  gap: 1px;
+}
+
+/* Taller than what it shows, so the thin line of sparse traits is easy to point at */
+.box {
+  all: unset;
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 4px;
+  cursor: pointer;
+}
+
+.box:hover,
+.box:focus-visible {
+  filter: brightness(1.3);
+}
+
+.table {
+  height: 10px;
+}
+
+.sparse {
+  height: 9px;
+  padding: 2px 0 3px;
+}
+
+/* Takes the place of the badge of a trait, so the text is below its name */
+.badge {
+  width: 21px;
+}

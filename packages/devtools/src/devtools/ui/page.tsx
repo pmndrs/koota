@@ -1,67 +1,72 @@
 import type { ReactNode } from 'react';
 import { useState } from 'react';
+import { cx } from './cx';
 import { Chevron } from './icons';
 import styles from './page.module.css';
-import { Row, RowKey, RowMeta, RowValue } from './row';
-import { Spacer } from './toolbar';
+import { Row, RowIcon, RowKey, RowMeta, RowValue } from './row';
 
-interface PageProps {
-  /** The glyph or badge of the rows that lead here. */
-  icon: ReactNode;
-  title: string;
-  /** The title in full, when it is cut short or stands for more. */
-  tooltip?: string;
-  /** A quiet detail after the title. */
-  detail?: ReactNode;
-  /** What there is to do here, on the right of the title. */
-  action?: ReactNode;
+interface PartProps {
   children: ReactNode;
+  title?: string;
 }
 
-/** A detail view with a heading followed by sections. */
-export function Page({ icon, title, tooltip, detail, action, children }: PageProps) {
+/** The first line of a page: the glyph or badge of the rows that lead here, a title and actions. */
+export function PageHeader({ children }: { children: ReactNode }) {
+  return <div className={styles.header}>{children}</div>;
+}
+
+export function PageTitle(props: PartProps) {
+  return <span {...props} className={styles.title} />;
+}
+
+/** What there is to do here, as icons at the right edge. */
+export function PageActions({ children }: { children: ReactNode }) {
+  return <span className={styles.actions}>{children}</span>;
+}
+
+/** What the page shows in short, as a row of `Fact`s under the header. */
+export function PageFacts({ children }: { children: ReactNode }) {
+  return <div className={styles.facts}>{children}</div>;
+}
+
+interface FactProps extends PartProps {
+  label: string;
+  /** Leaves the block out, for a picture. */
+  plain?: boolean;
+}
+
+/** One block with a label above what it says. The title says more about it. */
+export function Fact({ label, plain, title, children }: FactProps) {
   return (
-    <>
-      <div className={styles.header}>
-        {icon}
-        <span className={styles.title} title={tooltip}>
-          {title}
-        </span>
-        {detail}
-        <Spacer />
-        {action}
-      </div>
-      {children}
-    </>
+    <div className={cx(styles.fact, plain && styles.plain)} title={title}>
+      <div className={styles.factLabel}>{label}</div>
+      <div className={styles.factValue}>{children}</div>
+    </div>
   );
 }
 
 interface SectionProps {
-  /** Left out where the title of the page says enough. */
-  label?: string;
-  count?: number;
-  /** What sits at the right edge of the label while the section is open. */
-  end?: ReactNode;
-  /** When set the section starts collapsed and shows this in place of its rows. */
-  summary?: string;
+  label: string;
+  /** A quiet detail after the label, such as how many rows there are. */
+  meta?: ReactNode;
+  defaultOpen?: boolean;
   children: ReactNode;
 }
 
-export function Section({ label, count, end, summary, children }: SectionProps) {
-  const isCollapsible = summary !== undefined;
-  const [isOpen, setIsOpen] = useState(!isCollapsible);
+/** A part of a page, with a line between it and a header or section above. Whatever is inside is one tree of rows. */
+export function Section(props: SectionProps) {
+  const { label, meta, defaultOpen = true, children } = props;
+  const [isOpen, setIsOpen] = useState(defaultOpen);
 
   return (
     <div className={styles.section}>
-      {label && (
-        <Row flat onClick={isCollapsible ? () => setIsOpen(!isOpen) : undefined}>
-          <span className={styles.label}>{label}</span>
-          {isCollapsible && <Chevron open={isOpen} />}
-          {count !== undefined && <RowMeta>{count}</RowMeta>}
-          {!isOpen && summary && <RowMeta>{summary}</RowMeta>}
-          {isOpen && end}
-        </Row>
-      )}
+      <Row aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)}>
+        <RowIcon>
+          <Chevron open={isOpen} />
+        </RowIcon>
+        <span className={styles.label}>{label}</span>
+        {meta !== undefined && <RowMeta>{meta}</RowMeta>}
+      </Row>
       {isOpen && children}
     </div>
   );
@@ -71,6 +76,7 @@ export function Section({ label, count, end, summary, children }: SectionProps) 
 export function Property({ label, children }: { label: string; children: ReactNode }) {
   return (
     <Row>
+      <RowIcon />
       <RowKey>{label}</RowKey>
       <RowValue>{children}</RowValue>
     </Row>

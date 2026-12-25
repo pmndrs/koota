@@ -14,8 +14,63 @@
   font-weight: 600;
 }
 
+.actions {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.facts {
+  display: flex;
+  gap: 3px;
+  padding: 0 var(--edge) 3px;
+  white-space: nowrap;
+}
+
+.fact {
+  flex: 1 0 auto;
+  padding: 3px 6px;
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+
+.plain {
+  padding: 5px 0 0;
+  background: none;
+}
+
+/* The last one can be long, such as the name of an archetype */
+.fact:last-child {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.factLabel {
+  font-size: var(--text-2xs);
+  line-height: 11px;
+  color: var(--text-secondary);
+}
+
+.factValue {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--text-sm);
+  line-height: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
 .section {
-  padding-bottom: 6px;
+  padding-bottom: 2px;
+}
+
+/* Below a header or another section, and as wide as what is in them */
+.header + .section::before,
+.section + .section::before {
+  content: '';
+  display: block;
+  height: 1px;
+  margin: 0 var(--edge) 2px;
+  background: var(--border);
 }
 
 .label {

@@ -1,3 +1,4 @@
+import { cx } from './cx';
 import styles from './icons.module.css';
 
 interface IconProps {
@@ -100,7 +101,61 @@ export function FitIcon(props: IconProps) {
   );
 }
 
-/** A disclosure arrow for expandable rows and sections. */
-export function Chevron({ open }: { open: boolean }) {
-  return <span className={styles.chevron}>{open ? '▼' : '▶'}</span>;
+export function AddIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.3" />
+    </Svg>
+  );
+}
+
+export function DestroyIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path
+        d="M2.5 4.5h11M6 4.5V2.8h4v1.7M4 4.5l.6 8.7h6.8l.6-8.7M6.7 7v3.8M9.3 7v3.8"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.3"
+      />
+    </Svg>
+  );
+}
+
+export function SourceIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path
+        d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.3"
+      />
+    </Svg>
+  );
+}
+
+/** The arrow of what opens. It points to the side, and turns down once open. */
+export function Chevron({ open, accent }: { open: boolean; accent?: boolean }) {
+  return (
+    <Svg className={cx(styles.chevron, open && styles.open, accent && styles.accent)}>
+      <path d="M6.2 5v6l4.2-3z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+    </Svg>
+  );
+}
+
+/** Points apart to bring in rows between those on screen, and together to take them out again. */
+export function UnfoldIcon({ open, ...props }: IconProps & { open: boolean }) {
+  return (
+    <Svg {...props}>
+      <path
+        d={open ? 'M5 2.5l3 3 3-3M5 13.5l3-3 3 3' : 'M5 5.5l3-3 3 3M5 10.5l3 3 3-3'}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
 }

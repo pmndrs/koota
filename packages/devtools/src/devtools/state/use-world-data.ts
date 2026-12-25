@@ -14,7 +14,7 @@ import {
 } from '../model/revision';
 import { readCounts } from '../model/counts';
 import { readQueries, type Query } from '../model/queries';
-import { readHolders, readStorage } from '../model/storage';
+import { readStorage } from '../model/storage';
 import { onTick } from './clock';
 
 /** A number that changes, at most once per tick, when the revision of the world moves. */
@@ -58,7 +58,7 @@ export function useWorldCounts(world: World) {
 }
 
 export function useWorldStorage(world: World) {
-  return useWorldValue(world, rowRevision, readStorage);
+  return useWorldValue(world, membershipRevision, readStorage);
 }
 
 export function useWorldArchetypes(world: World): Archetype[] {
@@ -78,10 +78,6 @@ export function useTraitEntities(world: World, trait: Trait): Entity[] {
 /** How many entities hold each trait, for every trait in the world. */
 export function useTraitCounts(world: World): Map<Trait, number> {
   return useWorldValue(world, membershipRevision, readTraitCounts);
-}
-
-export function useTraitHolders(world: World): Map<Trait, number> {
-  return useWorldValue(world, membershipRevision, readHolders);
 }
 
 /** The traits on one entity. The list is new whenever a target, key or state may have changed. */

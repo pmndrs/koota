@@ -7,14 +7,13 @@ import { useSend } from '../../state/use-nav';
 import { useWorld } from '../../state/use-world';
 import { useWorldVersion } from '../../state/use-world-data';
 import { Button } from '../../ui/button';
+import { Fold } from '../../ui/fold';
 import { Chevron } from '../../ui/icons';
-import { Section } from '../../ui/page';
-import { Row, RowCount, RowMeta, RowName } from '../../ui/row';
+import { Row, RowCount, RowIcon, RowKey, RowMeta, RowName } from '../../ui/row';
 import { VirtualList } from '../../ui/virtual-list';
 import { EntityGlyph } from '../entities/entity-glyph';
 import { EntityList } from '../entities/entity-list';
 import { buildTree, flattenTree, type RelationRecord, type TreeRow } from './graph-data';
-import styles from './relation-tree.module.css';
 
 interface RelationTreeProps {
   relation: RelationRecord;
@@ -53,8 +52,8 @@ export function RelationTree({ relation }: RelationTreeProps) {
         onMouseEnter={() => hover.hover(entity)}
         onMouseLeave={() => hover.unhover(entity)}
       >
-        <span className={styles.toggle}>
-          {canOpen && (
+        {canOpen ? (
+          <RowIcon>
             <Button
               icon
               title={isOpen ? 'Collapse' : 'Expand'}
@@ -63,11 +62,12 @@ export function RelationTree({ relation }: RelationTreeProps) {
                 toggle(entity);
               }}
             >
-              <Chevron open={isOpen} />
+              <Chevron accent open={isOpen} />
             </Button>
-          )}
-        </span>
-        <EntityGlyph isWorld={info.isWorld} />
+          </RowIcon>
+        ) : (
+          <EntityGlyph isWorld={info.isWorld} />
+        )}
         <RowName>{info.label}</RowName>
         {repeated && <RowMeta title="Already shown above">↺</RowMeta>}
         {canOpen && <RowCount>{childCount}</RowCount>}
@@ -85,9 +85,9 @@ export function RelationTree({ relation }: RelationTreeProps) {
         emptyMessage={`No entities use ${relation.name}`}
       />
       {tree.dangling.length > 0 && (
-        <Section label="Dangling" count={tree.dangling.length}>
+        <Fold row={<RowKey>{tree.dangling.length} dangling</RowKey>}>
           <EntityList entities={tree.dangling} />
-        </Section>
+        </Fold>
       )}
     </>
   );

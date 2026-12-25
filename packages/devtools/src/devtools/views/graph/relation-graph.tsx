@@ -112,14 +112,15 @@ export function RelationGraph({ relationTraits }: RelationGraphProps) {
                 Regroup
               </Button>
             )}
-            <Button icon title="Fit to view" onClick={() => setFitSignal(fitSignal + 1)}>
+            <Button icon tooltip="Fit to view" onClick={() => setFitSignal(fitSignal + 1)}>
               <FitIcon />
             </Button>
             {relationNames.length > 1 && (
               <Button
                 icon
                 active={showFilter || names.size > 0}
-                title="Filter relations"
+                tooltip="Filter relations"
+                aria-expanded={showFilter}
                 onClick={() => setShowFilter(!showFilter)}
               >
                 <FilterIcon />

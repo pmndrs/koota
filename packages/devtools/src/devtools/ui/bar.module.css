@@ -1,26 +1,32 @@
 .bar {
   display: flex;
-  gap: 2px;
-  height: 10px;
-  margin: 2px var(--edge) 6px;
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--surface-2);
+  overflow: hidden;
 }
 
-.part {
-  all: unset;
-  flex: 1 1 0;
-  min-width: 2px;
-  border-radius: 2px;
+.used {
   background: var(--accent);
-  cursor: pointer;
 }
 
-.part:hover,
-.part:focus-visible {
-  filter: brightness(1.35);
+.marks {
+  display: flex;
 }
 
-.free {
-  flex: 1 1 0;
-  border-radius: 2px;
-  background: var(--surface-1);
+.mark {
+  flex: 1;
+  background: var(--sparse);
+}
+
+/* As many slices as there are, down to a pixel each */
+.sliced {
+  border-radius: 0;
+  --slice: max(2px, calc(100% / var(--slices)));
+  mask-image: repeating-linear-gradient(
+    90deg,
+    #000 0 calc(var(--slice) - 1px),
+    transparent 0 var(--slice)
+  );
 }

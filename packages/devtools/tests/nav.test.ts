@@ -46,9 +46,9 @@ const everyScreen = [
 ];
 
 describe('navigation machine', () => {
-  it('starts on the entity list', () => {
-    expect(INITIAL_NAV).toEqual(entityList);
-    expect(getTab(INITIAL_NAV)).toBe('entities');
+  it('starts on the world', () => {
+    expect(INITIAL_NAV).toEqual(worldList);
+    expect(getTab(INITIAL_NAV)).toBe('worlds');
   });
 
   it('lands on the tab home from every screen', () => {
