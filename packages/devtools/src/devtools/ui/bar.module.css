@@ -11,15 +11,6 @@
   background: var(--accent);
 }
 
-.marks {
-  display: flex;
-}
-
-.mark {
-  flex: 1;
-  background: var(--sparse);
-}
-
 /* As many slices as there are, down to a pixel each */
 .sliced {
   border-radius: 0;

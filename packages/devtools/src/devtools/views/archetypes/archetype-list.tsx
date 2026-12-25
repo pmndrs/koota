@@ -1,3 +1,4 @@
+import type { Trait } from '@koota/core';
 import { useState } from 'react';
 import {
   type ArchetypeGroup,
@@ -7,17 +8,19 @@ import {
   readArchetypeGroups,
 } from '../../model/archetype-groups';
 import { type Archetype, getArchetypeTraits } from '../../model/archetypes';
+import { createSparseTest } from '../../model/membership';
 import { readTableSize } from '../../model/memory';
+import { findHolders } from '../../model/storage';
 import { getTraitName } from '../../model/trait-info';
 import { useSend } from '../../state/use-nav';
 import { useWorld } from '../../state/use-world';
-import { Bar } from '../../ui/bar';
+import { Bar, Marks } from '../../ui/bar';
 import { Branch } from '../../ui/branch';
 import { Chip } from '../../ui/chip';
-import { countDigits, formatAmount, formatCount } from '../../ui/format-count';
+import { formatAmount, formatCount } from '../../ui/format-count';
 import { withSize } from '../../ui/format-size';
 import { Chevron, UnfoldIcon } from '../../ui/icons';
-import { Row, RowIcon, RowKey, RowName, RowUsage } from '../../ui/row';
+import { Row, RowCount, RowIcon, RowKey, RowName, RowStack } from '../../ui/row';
 import { VirtualList } from '../../ui/virtual-list';
 
 type Item =
@@ -62,8 +65,8 @@ function listPaths(paths: ArchetypeNode[]): Item[] {
 
 interface ArchetypeListProps {
   archetypes: Archetype[];
-  /** See `RowUsage`. */
-  digits?: number;
+  /** A sparse trait to show the entities of, in place of how full the tables are. */
+  sparse?: Trait;
 }
 
 /**
@@ -71,9 +74,10 @@ interface ArchetypeListProps {
  * to the others. The first of a path lists its traits and every step down names those it adds.
  * Tables that nothing is in are folded away below the others of their kind.
  */
-export function ArchetypeList({ archetypes, digits }: ArchetypeListProps) {
+export function ArchetypeList({ archetypes, sparse }: ArchetypeListProps) {
   const send = useSend();
-  const { stored, unused } = readArchetypeGroups(useWorld());
+  const world = useWorld();
+  const { stored, unused } = readArchetypeGroups(world);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const largest = Math.max(...archetypes.map(({ capacity }) => capacity));
 
@@ -118,32 +122,27 @@ export function ArchetypeList({ archetypes, digits }: ArchetypeListProps) {
   const empty = groups.filter((group) => !inUse.includes(group));
   const never = pickArchetypeGroups(unused, archetypes);
 
-  const renderRow = (item: Item) => {
-    if (item.type === 'gap') return <div style={{ height: 6 }} />;
-    if (item.type !== 'archetype') {
-      const { type, id, label, count, isOpen } = item;
-      return (
-        <Row aria-expanded={isOpen} onClick={() => toggle(id)}>
-          <RowIcon>
-            {type === 'fold' ? <Chevron open={isOpen} /> : <UnfoldIcon open={isOpen} />}
-          </RowIcon>
-          <RowKey>
-            {type === 'toggle' && (isOpen ? 'hide ' : 'show ')}
-            {label}
-          </RowKey>
-          <Chip>{formatCount(count)}</Chip>
-        </Row>
-      );
-    }
-
-    const { node, place } = item;
-    const { archetype, names, children } = node;
+  const isHolder = sparse && createSparseTest(world, [sparse]);
+  const renderTable = ({ archetype, names, children }: ArchetypeNode, place: Place | null) => {
     const { entities, capacity } = archetype;
+    const length = capacity / largest;
+    const used = entities.length / capacity;
+    const holders = isHolder && findHolders(entities, isHolder, length * used);
+    const count = holders ? holders.count : entities.length;
     const [first = 'No table traits', ...others] = names;
+
+    const rows = formatAmount(entities.length, 'row');
     const spare = formatAmount(capacity - entities.length, 'spare row');
+    const room = capacity > 0 ? withSize(spare, readTableSize(archetype)) : undefined;
+    const title = holders ? `${formatCount(count)} of ${rows}` : room;
+    const bar = holders ? (
+      <Marks shares={holders.shares} length={used} />
+    ) : (
+      <Bar used={entities.length} capacity={capacity} />
+    );
     return (
       <Row
-        wrap
+        tall
         title={getArchetypeTraits(archetype).map(getTraitName).join(', ')}
         onClick={() => send({ type: 'open-archetype', archetype })}
       >
@@ -151,21 +150,34 @@ export function ArchetypeList({ archetypes, digits }: ArchetypeListProps) {
           levels={place?.levels ?? []}
           isNext={place?.isNext}
           hasChildren={children.length > 0}
-          isFilled={entities.length > 0}
+          isFilled={count > 0}
+          isSparse={sparse !== undefined}
         />
-        <RowName quiet={entities.length === 0} added={place !== null}>
-          {place ? names.join(', ') : first}
-          {!place && others.length > 0 && <RowKey>, {others.join(', ')}</RowKey>}
-        </RowName>
-        <RowUsage
-          bar={capacity > 0 && <Bar used={entities.length} capacity={capacity} />}
-          length={capacity / largest}
-          digits={digits ?? countDigits(largest)}
-          quiet={entities.length === 0}
-          title={capacity > 0 ? withSize(spare, readTableSize(archetype)) : undefined}
-        >
-          {formatCount(entities.length)}
-        </RowUsage>
+        <RowStack bar={capacity > 0 && bar} length={length} title={title}>
+          <RowName quiet={count === 0} added={place !== null}>
+            <RowCount title={title}>{formatCount(count)}</RowCount>
+            {place ? names.join(', ') : first}
+            {!place && others.length > 0 && <RowKey>, {others.join(', ')}</RowKey>}
+          </RowName>
+        </RowStack>
+      </Row>
+    );
+  };
+
+  const renderRow = (item: Item) => {
+    if (item.type === 'gap') return <div style={{ height: 6 }} />;
+    if (item.type === 'archetype') return renderTable(item.node, item.place);
+    const { type, id, label, count, isOpen } = item;
+    return (
+      <Row aria-expanded={isOpen} onClick={() => toggle(id)}>
+        <RowIcon>
+          {type === 'fold' ? <Chevron open={isOpen} /> : <UnfoldIcon open={isOpen} />}
+        </RowIcon>
+        <RowKey>
+          {type === 'toggle' && (isOpen ? 'hide ' : 'show ')}
+          {label}
+        </RowKey>
+        <Chip>{formatCount(count)}</Chip>
       </Row>
     );
   };

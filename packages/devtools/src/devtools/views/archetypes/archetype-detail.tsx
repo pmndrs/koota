@@ -3,24 +3,26 @@ import { type Archetype, getArchetypeTraits } from '../../model/archetypes';
 import { hasObjects, readTableSize } from '../../model/memory';
 import { readQueryArchetypes } from '../../model/queries';
 import { getTraitColumns } from '../../model/trait-info';
-import { useWorldQueries } from '../../state/use-world-data';
+import { useArchetypeSparse, useWorldQueries } from '../../state/use-world-data';
 import { useWorld } from '../../state/use-world';
-import { formatCount } from '../../ui/format-count';
+import { Marks } from '../../ui/bar';
+import { formatAmount, formatCount } from '../../ui/format-count';
 import { formatSize } from '../../ui/format-size';
 import { ArchetypeIcon } from '../../ui/icons';
 import { Fact, PageFacts, PageHeader, PageTitle, Section } from '../../ui/page';
-import { Empty, RowIcon, RowValue } from '../../ui/row';
+import { Empty, RowCount, RowIcon, RowValue } from '../../ui/row';
 import { EntityList } from '../entities/entity-list';
 import { QueryList } from '../queries/query-list';
 import { TraitRow } from '../traits/trait-row';
 
-/** One archetype: the traits it is made of, the queries that visit it and what is in it. */
+/** One archetype: the traits it is made of, those its entities have besides, and who visits it. */
 export function ArchetypeDetail({ archetype }: { archetype: Archetype }) {
   const world = useWorld();
   const queries = useWorldQueries(world).filter((query) =>
     readQueryArchetypes(world, query).includes(archetype)
   );
   const traits = getArchetypeTraits(archetype);
+  const sparse = useArchetypeSparse(world, archetype);
   const { label, title } = getArchetypeName(world, archetype);
   const { id, entities, capacity } = archetype;
   const size = readTableSize(archetype);
@@ -53,6 +55,17 @@ export function ArchetypeDetail({ archetype }: { archetype: Archetype }) {
           </TraitRow>
         ))}
       </Section>
+      {sparse.length > 0 && (
+        <Section label="Sparse" meta={sparse.length}>
+          {sparse.map(([trait, { count, shares }]) => (
+            <TraitRow key={trait.id} trait={trait} bar={<Marks shares={shares} />}>
+              <RowCount title={`${formatCount(count)} of ${formatAmount(entities.length, 'row')}`}>
+                {formatCount(count)}
+              </RowCount>
+            </TraitRow>
+          ))}
+        </Section>
+      )}
       <Section label="Queries" meta={queries.length}>
         <QueryList queries={queries} />
       </Section>

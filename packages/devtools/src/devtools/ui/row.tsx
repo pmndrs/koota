@@ -12,8 +12,8 @@ export interface RowProps extends HTMLAttributes<HTMLDivElement> {
   /** Lights the row up without the mouse on it. */
   active?: boolean;
   disabled?: boolean;
-  /** Lets the name take several lines. The rest of the row stays beside the first. */
-  wrap?: boolean;
+  /** Makes the row as tall as the `RowStack` in it. */
+  tall?: boolean;
 }
 
 function clickOnEnter(e: KeyboardEvent<HTMLDivElement>) {
@@ -24,7 +24,7 @@ function clickOnEnter(e: KeyboardEvent<HTMLDivElement>) {
  * One line of the panel. Every list, property and value is a row made of the parts below. A row
  * inside others has a line for each, straight down from its arrow.
  */
-export function Row({ depth = 0, active, disabled, wrap, onClick, ...props }: RowProps) {
+export function Row({ depth = 0, active, disabled, tall, onClick, ...props }: RowProps) {
   const level = useContext(Depth) + depth;
   const isClickable = onClick !== undefined && !disabled;
 
@@ -37,7 +37,7 @@ export function Row({ depth = 0, active, disabled, wrap, onClick, ...props }: Ro
         isClickable && styles.clickable,
         active && styles.active,
         disabled && styles.disabled,
-        wrap && styles.wrap
+        tall && styles.tall
       )}
       style={{ '--level': level } as CSSProperties}
     />
@@ -85,24 +85,27 @@ export function RowValue(props: PartProps) {
   return <span {...props} className={styles.value} />;
 }
 
-interface RowUsageProps extends PartProps {
+interface RowStackProps extends PartProps {
   bar?: ReactNode;
   /** How long the bar is, from 0 to 1. */
   length?: number;
-  /** How many characters the longest figure of the list has, so that all bars end in one line. */
-  digits: number;
-  /** For something with nothing in it. */
-  quiet?: boolean;
+  /** What the bar tells. */
+  title?: string;
 }
 
-/** How large something is and how much of it is used, as a bar with the figure right after it. */
-export function RowUsage({ bar, length = 1, digits, quiet, children, title }: RowUsageProps) {
+/**
+ * The text of a row with a bar below it. The text can take several lines, and all but the first
+ * run below a count in front of it.
+ */
+export function RowStack({ bar, length = 1, title, children }: RowStackProps) {
   return (
-    <span className={cx(styles.usage, quiet && styles.quiet)} title={title}>
-      <span className={styles.bar}>
-        <span style={{ width: `max(4px, ${100 * length}%)` }}>{bar}</span>
-      </span>
-      <span style={{ width: `${digits}ch` }}>{children}</span>
+    <span className={styles.stack}>
+      <span className={styles.line}>{children}</span>
+      {bar && (
+        <span className={styles.bar} title={title}>
+          <span style={{ width: `max(4px, ${100 * length}%)` }}>{bar}</span>
+        </span>
+      )}
     </span>
   );
 }

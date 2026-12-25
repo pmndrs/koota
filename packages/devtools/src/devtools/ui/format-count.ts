@@ -8,11 +8,3 @@ export function formatCount(count: number) {
 export function formatAmount(count: number, one: string) {
   return `${formatCount(count)} ${one}${count === 1 ? '' : 's'}`;
 }
-
-/**
- * How many characters a shortened count takes when it is no larger than this. The room of a table
- * is a better measure than its rows, since it changes less.
- */
-export function countDigits(largest: number) {
-  return Math.min(4, String(largest).length);
-}
