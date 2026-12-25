@@ -18,7 +18,7 @@ import type {
  * Source that rejects a tuple value of another length, with assertions on. A shorter one would
  * leave elements unset and a longer one would be cut short.
  */
-function tupleLengthCheck(value: string, stride: number, key: string) {
+export function tupleLengthCheck(value: string, stride: number, key: string) {
   if (!assertsEnabled) return '';
   const message = JSON.stringify(
     `Koota: [TUPLE_LENGTH] ${key} takes a tuple of ${stride}. Received one of `
@@ -364,11 +364,12 @@ function createSoAGetIntoFunction(schema: Schema, locate: string): GetIntoAccess
 function createSoARecordFunction(schema: Schema): () => any {
   const fields = Object.keys(schema).map((key, k) => {
     const field = (schema as Record<string, unknown>)[key];
+    const name = JSON.stringify(key);
     const stride = getStride(schema, key);
-    if (isRequired(field)) return `${key}: undefined`;
+    if (isRequired(field)) return `${name}: undefined`;
     const fallback = defaultSource(schema, key, k);
-    if (stride === 0) return `${key}: ${fallback}`;
-    return `${key}: [${Array.from({ length: stride }, (_, c) => `${fallback}[${c}]`).join(', ')}]`;
+    if (stride === 0) return `${name}: ${fallback}`;
+    return `${name}: [${Array.from({ length: stride }, (_, c) => `${fallback}[${c}]`).join(', ')}]`;
   });
 
   return compileFunction(

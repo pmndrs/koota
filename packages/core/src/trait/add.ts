@@ -5,15 +5,13 @@ import {
   addSparseTraits,
   addTableTrait,
   addTraitToEntity,
-  moveArchetypeEntities,
   moveEntity,
   NONE,
   placeTraits,
 } from '../archetype/move';
 import { readArchetypeId } from '../archetype/row-pages';
-import type { Archetype } from '../archetype/types';
 import { assertsEnabled } from '../build-flags';
-import { publishBatch, returnLists, returnTraitList, startList } from '../command/batch';
+import { publishBatch, returnLists, startList } from '../command/batch';
 import { deferCommand, runCommand, runRootCommand, settleWorld } from '../command/buffer';
 import type { WriteBatch } from '../command/types';
 import { assertEntityAllocated } from '../entity/entity-index';
@@ -92,50 +90,26 @@ function addOneLoud(ctx: WorldContext, entity: Entity, config: ConfigurableTrait
 }
 
 /**
- * Only bare defaults are safe to repeat. Even a scalar override can have a getter or a proxy
- * that must run once for each entity in view order.
+ * Registers a trait and answers with it when whole archetypes can gain it without telling anyone or
+ * running user code. Only bare defaults are safe to repeat. Even a scalar override can have a
+ * getter or a proxy that must run once for each entity in view order.
  */
-export function addTraitsToArchetypes(
+export function prepareTraitBatch(
   ctx: WorldContext,
-  archetypes: Archetype[],
-  traits: ConfigurableTrait[]
-): boolean {
-  if (ctx.archetypes.leaving !== undefined) return false;
-  const batch = ctx.writeBatch;
-  let added: TraitInstance[] | undefined;
-  let quiet = true;
-  for (let i = 0; i < traits.length; i++) {
-    const trait = traits[i];
-    if (
-      typeof trait !== 'function' ||
-      trait[$internal].kind !== 'trait' ||
-      !trait[$internal].direct
-    ) {
-      quiet = false;
-      break;
+  trait: ConfigurableTrait
+): TraitInstance | undefined {
+  if (typeof trait !== 'function') return undefined;
+  const traitCtx = trait[$internal];
+  if (traitCtx.kind !== 'trait' || !traitCtx.direct) return undefined;
+  let instance: TraitInstance | undefined = getTraitInstance(ctx.traitInstances, trait);
+  if (instance === undefined) {
+    // Registration callbacks can observe order and install hooks on any earlier trait.
+    if (ctx.traitRegisteredSubscriptions.size !== 0 || traitCtx.onRegister !== undefined) {
+      return undefined;
     }
-    let instance: TraitInstance | undefined = getTraitInstance(ctx.traitInstances, trait);
-    if (instance === undefined) {
-      // Registration callbacks can observe order and install hooks on any earlier trait.
-      if (ctx.traitRegisteredSubscriptions.size !== 0 || trait[$internal].onRegister !== undefined) {
-        quiet = false;
-        break;
-      }
-      instance = registerTrait(ctx, trait);
-    }
-    if (!isTraitQuiet(instance)) {
-      quiet = false;
-      break;
-    }
-    if (added === undefined) {
-      added = startList(batch.lentTraits, instance);
-      batch.lentTraits = undefined;
-    } else if (!added.includes(instance)) added.push(instance);
+    instance = registerTrait(ctx, trait);
   }
-  if (added === undefined) return quiet;
-  if (quiet) moveArchetypeEntities(ctx, archetypes, added, NONE);
-  returnTraitList(batch, added);
-  return quiet;
+  return isTraitQuiet(instance) ? instance : undefined;
 }
 
 /** Adds several traits from an array already owned by the entry point. */

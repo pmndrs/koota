@@ -1,5 +1,5 @@
 import { assertsEnabled } from '../build-flags';
-import { subscribeHook } from '../hook/hook';
+import { listeners, subscribeHook } from '../hook/hook';
 import { assertEntityAllocated } from '../entity/entity-index';
 import type { Entity } from '../entity/types';
 import { registerTrait } from '../trait/registry';
@@ -25,15 +25,15 @@ export function subscribeTransition(
   return subscribeHook(ctx, callback, (listener) => {
     const version = subscriptions.get(listener) ?? ++data.subscriptionVersion;
     subscriptions.set(listener, version);
+    // A subscriber of one entity leaves the machine as quiet as it was. See isMachineQuiet.
+    if (entity === undefined) listeners.revision++;
     return () => {
       if (subscriptions.get(listener) !== version) return;
       subscriptions.delete(listener);
-      if (
-        entity !== undefined &&
-        subscriptions.size === 0 &&
-        data.byEntity.get(entity) === subscriptions
-      )
+      if (entity === undefined) listeners.revision++;
+      else if (subscriptions.size === 0 && data.byEntity.get(entity) === subscriptions) {
         data.byEntity.delete(entity);
+      }
     };
   });
 }

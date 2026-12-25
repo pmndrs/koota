@@ -158,6 +158,14 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   createRecord: (() => unknown) | undefined;
   /** Initialize domain-specific state after the instance is installed and before observers run. */
   onRegister?: (ctx: WorldContext, instance: TraitInstance) => void;
+  /**
+   * For a relation, identifier or machine, whether nobody follows it by its pairs, keys or
+   * transitions and no other entity goes with the one that holds it. The listeners any trait can
+   * have are not part of the answer. Whoever changes it advances listeners.revision.
+   */
+  isQuiet?: (instance: TraitInstance) => boolean;
+  /** Releases what the domain keeps for an entity that loses the trait with nobody to tell. */
+  release?: (entity: Entity, instance: TraitInstance) => void;
   machine: MachineContext | undefined;
   relation: Relation<any> | null;
   /** Given at creation. A state machine claims its states afterwards, which keep their accessors. */

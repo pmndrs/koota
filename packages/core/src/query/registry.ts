@@ -198,6 +198,7 @@ function joinKeyQueries(ctx: WorldContext, query: QueryInstance, pair: Identifie
   const list = queries.get(pair.target);
   if (list === undefined) queries.set(pair.target, [query]);
   else if (!list.includes(query)) list.push(query);
+  listeners.revision++;
 }
 
 function leaveKeyQueries(ctx: WorldContext, query: QueryInstance, pair: IdentifierPair) {
@@ -207,6 +208,7 @@ function leaveKeyQueries(ctx: WorldContext, query: QueryInstance, pair: Identifi
   const rest = list.filter((other) => other !== query);
   if (rest.length === 0) queries!.delete(pair.target);
   else queries!.set(pair.target, rest);
+  listeners.revision++;
 }
 
 /** Collect a batch when several inputs can report the same entity. */

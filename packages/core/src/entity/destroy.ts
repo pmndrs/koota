@@ -65,7 +65,7 @@ export function applyDestroyEntity(ctx: WorldContext, entity: Entity) {
 }
 
 /**
- * Plain traits with no observers to notify can release their row and id directly. An unwatched
+ * An entity that nobody follows can release its row and id directly. An unwatched
  * tracking query also needs to forget the entity if it is in the last batch. Check all sparse
  * memberships before evicting anything so the cascade can still run on an intact entity.
  */
@@ -93,7 +93,7 @@ function destroyQuietEntity(ctx: WorldContext, entity: Entity): boolean {
   if (kept && !holdsQuietMembership(ctx, words, pageId, slot)) return false;
   if (!isArchetypeQuiet(archetype) && !releaseTrackedRow(archetype, entity)) return false;
   for (let i = 0; i < instances.length; i++) instances[i].version++;
-  if (kept) dropQuietMembership(ctx, eid, pageId, slot);
+  if (kept) dropQuietMembership(ctx, entity, pageId, slot);
   releaseRow(ctx.archetypes, archetype, eid);
   freeEntity(ctx.entityIndex, entity);
   return true;
