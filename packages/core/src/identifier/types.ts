@@ -37,17 +37,36 @@ export type IdentifierPair<K extends IdentifierKey = any> = {
   readonly target: K;
 };
 
+/** What a scope keeps about one key. It outlives the owner and can be found again. */
+export type KeyEntry = {
+  key: IdentifierKey;
+  /** The owner a lookup finds, the first one of a shared key. */
+  owner: Entity | undefined;
+  /** Every owner, once the key has had more than one. */
+  owners: Entity[] | undefined;
+  readonly scope: KeyScope;
+  /** Whether the scope's vacant list has the entry. It stays there when its key is taken again. */
+  listed: boolean;
+};
+
+/** The keys under one parent, or the root scope. */
+export type KeyScope = {
+  readonly parent: Entity | undefined;
+  readonly entries: Map<IdentifierKey, KeyEntry>;
+  /** Entries to reuse for new keys, once each. */
+  readonly vacant: KeyEntry[];
+  /** How many entries have an owner. */
+  owned: number;
+};
+
 export type IdentifierIndex = {
-  /** Entity id to key, paged like trait storage. Undefined means no assignment. */
-  targets: (IdentifierKey | undefined)[][];
-  /** Store one owner directly and promote to a dense array when a key is shared. */
-  owners: Map<IdentifierKey, Entity | Entity[]>;
-  /** Non-root scopes are allocated only for scoped identifiers. */
-  scopes: Map<Entity, Map<IdentifierKey, Entity | Entity[]>> | undefined;
-  /** Direct parent-id lookup of the same buckets held in scopes. */
-  scopeOwners: (Map<IdentifierKey, Entity | Entity[]> | undefined)[][] | undefined;
-  /** Remember each assignment's scope independently of relation destruction order. */
-  scopeTargets: (Entity | undefined)[][] | undefined;
+  /** Entity id to the entry of its key, paged like trait storage. Undefined means no assignment. */
+  targets: (KeyEntry | undefined)[][];
+  root: KeyScope;
+  /** Parents to their scopes, allocated only for scoped identifiers. */
+  scopes: Map<Entity, KeyScope> | undefined;
+  /** Direct parent-id lookup of the same scopes. */
+  scopePages: (KeyScope | undefined)[][] | undefined;
   /** Entity id to its shared-owner offset. Allocated only when a key is shared. */
   positions: number[][] | undefined;
   /** Static queries that filter by a key, so an assignment visits only the queries for its key. */

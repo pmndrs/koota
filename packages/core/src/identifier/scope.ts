@@ -6,14 +6,9 @@ import { $internal } from '../internal';
 import type { Relation } from '../relation/types';
 import { hasTraitMembership } from '../trait/membership';
 import type { WorldContext } from '../world/types';
+import { findKeyEntry, getKeyEntry, releaseKey, takeKey } from './entries';
 import { lookupIdentifier, lookupScopedIdentifier } from './lookup';
-import {
-  addSharedIdentifierOwner,
-  emitIdentifierRemoval,
-  getIdentifierOwners,
-  releaseIdentifierOwner,
-  releaseIdentifierTrait,
-} from './ownership';
+import { emitIdentifierRemoval, releaseIdentifierTrait } from './ownership';
 import type { IdentifierPair } from './types';
 
 /** Check every identifier before moving any of them or changing the relation. */
@@ -27,15 +22,11 @@ export function validateScopeMove(
   for (const identifier of relation[$internal].scopedIdentifiers!) {
     if (!identifier[$internal].exclusive) continue;
     const index = ctx.traitInstances[identifier.id]?.identifier;
-    const key = index?.targets[eid >>> 10]?.[eid & 1023];
+    const key = index && getKeyEntry(index, eid)?.key;
     if (key === undefined) continue;
-    const owner = (target === undefined ? index!.owners : index!.scopes?.get(target))?.get(key);
+    const owner = findKeyEntry(index!, target, key)?.owner;
     // A key reserved by a command that failed or was dropped with its entity blocks nothing.
-    if (
-      owner !== undefined &&
-      owner !== entity &&
-      isEntityAllocated(ctx.entityIndex, owner as Entity)
-    ) {
+    if (owner !== undefined && owner !== entity && isEntityAllocated(ctx.entityIndex, owner)) {
       if (assertsEnabled) {
         throw new Error(
           `Koota: [IDENTIFIER_TAKEN] Identifier ${identifier.id} key ${JSON.stringify(key)} is taken in the destination scope.`
@@ -58,15 +49,12 @@ export function moveScopedIdentifiers(
   for (const identifier of relation[$internal].scopedIdentifiers!) {
     const data = ctx.traitInstances[identifier.id];
     const index = data?.identifier;
-    const key = index?.targets[eid >>> 10]?.[eid & 1023];
-    if (key === undefined) continue;
-    releaseIdentifierOwner(index!, entity, key);
-    index!.scopeTargets![eid >>> 10][eid & 1023] = target;
-    const owners = getIdentifierOwners(index!, target);
-    const previous = owners.get(key);
-    // An exclusive key that passed validation is free or reserved, see canClaimIdentifier.
-    if (previous === undefined || identifier[$internal].exclusive) owners.set(key, entity);
-    else addSharedIdentifierOwner(index!, entity, key, previous);
+    const entry = index && getKeyEntry(index, eid);
+    if (entry === undefined) continue;
+    const { key } = entry;
+    releaseKey(index!, entity, entry);
+    const found = findKeyEntry(index!, target, key);
+    takeKey(index!, entity, target, key, identifier[$internal].exclusive, found);
     data!.version++;
   }
 }
@@ -114,9 +102,9 @@ export function releaseConflictingRootKeys(ctx: WorldContext, relation: Relation
     const instance = ctx.traitInstances[identifier.id];
     if (instance === undefined || instance.identifier === undefined) continue;
     const index = instance.identifier;
-    const key = index.targets[eid >>> 10]?.[eid & 1023];
+    const key = getKeyEntry(index, eid)?.key;
     if (key === undefined) continue;
-    const owner = index.owners.get(key);
+    const owner = findKeyEntry(index, undefined, key)?.owner;
     if (owner !== undefined && owner !== entity && hasTraitMembership(ctx, entity, instance.trait)) {
       emitIdentifierRemoval(instance, entity);
       releaseIdentifierTrait(ctx, entity, instance, undefined);

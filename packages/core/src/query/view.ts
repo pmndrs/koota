@@ -3,7 +3,7 @@ import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { isIdentifierPair } from '../identifier/identifier';
 import type { Identifier, IdentifierPair } from '../identifier/types';
-import { getRootIdentifierOwners } from '../identifier/lookup';
+import { findRootEntry } from '../identifier/lookup';
 import { $internal } from '../internal';
 import { isRelationPair } from '../relation/relation';
 import { getRelationSources } from '../relation/targets';
@@ -428,8 +428,9 @@ export function findIdentifiedEntity(
     const param = params[i];
     if (typeof param === 'function' || isSelectionModifier(param)) continue;
     if (!isIdentifierPair(param) || param.identifier[$internal].scope !== undefined) return null;
-    const owner = getRootIdentifierOwners(ctx, param);
-    if (typeof owner === 'object') return null;
+    const entry = findRootEntry(ctx, param);
+    if (entry?.owners !== undefined) return null;
+    const owner = entry?.owner;
     // Inspect every term even after a miss so tracking modifiers still initialize their query.
     if (owner === undefined || (entity !== undefined && entity !== owner)) matches = false;
     entity = owner;

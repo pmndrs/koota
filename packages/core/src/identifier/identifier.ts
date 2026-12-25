@@ -2,6 +2,7 @@ import { $internal } from '../internal';
 import { createTraitDefinition, pairTraitAccessors } from '../trait/trait';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
+import { createKeyScope } from './entries';
 import { isIdentifierQuiet, releaseIdentifier } from './ownership';
 import type { Identifier, IdentifierKey, IdentifierOptions, IdentifierPair } from './types';
 
@@ -87,10 +88,9 @@ function registerIdentifier(_ctx: WorldContext, instance: TraitInstance) {
   const scoped = instance.trait[$internal].identifier![$internal].scope !== undefined;
   instance.identifier = {
     targets: [],
-    owners: new Map(),
+    root: createKeyScope(undefined),
     scopes: scoped ? new Map() : undefined,
-    scopeTargets: scoped ? [] : undefined,
-    scopeOwners: scoped ? [] : undefined,
+    scopePages: scoped ? [] : undefined,
     positions: undefined,
     queries: new Map(),
   };

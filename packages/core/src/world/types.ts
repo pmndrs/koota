@@ -121,7 +121,7 @@ export type WorldContext = {
   commands: unknown[];
   /** Entries in use. The array keeps its store between flushes and is cleared in bulk. */
   commandCount: number;
-  /** Keys reserved by commands in the log, as index, scope, key and entity. See identifier/reservation.ts. */
+  /** Keys reserved by commands in the log, as index, entry and entity. See identifier/reservation.ts. */
   reservedKeys: unknown[];
   reservedKeyCount: number;
   /** Parents the commands in the log give their entities, by the id of the scoping relation's trait. */

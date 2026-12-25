@@ -9,9 +9,9 @@ import type { Relation, RelationPair } from '../relation/types';
 import { ensureTraitInstance } from '../trait/registry';
 import type { ConfigurableTrait } from '../trait/types';
 import type { WorldContext } from '../world/types';
+import { findKeyEntry, getKeyEntry, reserveKey, vacateKey } from './entries';
 import { isIdentifierPair } from './identifier';
-import { dropIdentifierKey, getIdentifierOwners } from './ownership';
-import type { IdentifierIndex, IdentifierKey, IdentifierPair } from './types';
+import type { IdentifierIndex, IdentifierPair, KeyEntry } from './types';
 
 /**
  * Inside a defer scope a spawn or an add takes its free exclusive keys at the call. Lookup
@@ -35,7 +35,7 @@ export function reserveIdentifiers(ctx: WorldContext, entity: Entity, traits: Co
   for (let i = 0; i < traits.length; i++) {
     const pair = traits[i];
     if (typeof pair === 'function' || Array.isArray(pair)) continue;
-    if (isIdentifierPair(pair)) reserveKey(ctx, entity, pair);
+    if (isIdentifierPair(pair)) reservePairKey(ctx, entity, pair);
   }
 }
 
@@ -46,27 +46,24 @@ export function reserveIdentifier(
   pair: RelationPair | IdentifierPair
 ) {
   if (isRelationPair(pair)) rememberPendingScope(ctx, entity, pair);
-  else if (isIdentifierPair(pair)) reserveKey(ctx, entity, pair);
+  else if (isIdentifierPair(pair)) reservePairKey(ctx, entity, pair);
 }
 
-function reserveKey(ctx: WorldContext, entity: Entity, pair: IdentifierPair) {
+function reservePairKey(ctx: WorldContext, entity: Entity, pair: IdentifierPair) {
   const { exclusive, scope: relation, trait } = pair.identifier[$internal];
   if (!exclusive) return;
   const scope = relation === undefined ? undefined : findPendingScope(ctx, relation, entity);
   // A command under a parent that is gone fails or lands in the root scope when it applies.
   if (scope !== undefined && !isEntityAllocated(ctx.entityIndex, scope)) return;
   const index = ensureTraitInstance(ctx, trait).identifier!;
-  const key = pair.target;
-  const held = scope === undefined ? index.owners : index.scopes!.get(scope);
-  if (held !== undefined && held.has(key)) return;
-  getIdentifierOwners(index, scope).set(key, entity);
+  const found = findKeyEntry(index, scope, pair.target);
+  if (found?.owner !== undefined) return;
   const reserved = ctx.reservedKeys;
   const count = ctx.reservedKeyCount;
   reserved[count] = index;
-  reserved[count + 1] = scope;
-  reserved[count + 2] = key;
-  reserved[count + 3] = entity;
-  ctx.reservedKeyCount = count + 4;
+  reserved[count + 1] = reserveKey(index, entity, scope, pair.target, true, found);
+  reserved[count + 2] = entity;
+  ctx.reservedKeyCount = count + 3;
   runAtRest(ctx, clearReservations);
 }
 
@@ -95,20 +92,13 @@ function findPendingScope(ctx: WorldContext, relation: Relation, entity: Entity)
 function clearReservations(ctx: WorldContext) {
   const reserved = ctx.reservedKeys;
   const count = ctx.reservedKeyCount;
-  for (let i = 0; i < count; i += 4) {
+  for (let i = 0; i < count; i += 3) {
     const index = reserved[i] as IdentifierIndex;
-    const scope = reserved[i + 1] as Entity | undefined;
-    const key = reserved[i + 2] as IdentifierKey;
-    const entity = reserved[i + 3] as Entity;
-    const eid = getEntityId(entity);
-    const claimed =
-      index.targets[eid >>> 10]?.[eid & 1023] === key &&
-      index.scopeTargets?.[eid >>> 10]?.[eid & 1023] === scope;
-    if (!claimed) {
-      const owners = scope === undefined ? index.owners : index.scopes!.get(scope);
-      if (owners?.get(key) === entity) dropIdentifierKey(index, scope, owners, key);
-    }
-    reserved[i] = reserved[i + 1] = reserved[i + 2] = reserved[i + 3] = undefined;
+    const entry = reserved[i + 1] as KeyEntry;
+    const entity = reserved[i + 2] as Entity;
+    const claimed = getKeyEntry(index, getEntityId(entity)) === entry;
+    if (!claimed && entry.owner === entity) vacateKey(index, entry);
+    reserved[i] = reserved[i + 1] = reserved[i + 2] = undefined;
   }
   ctx.reservedKeyCount = 0;
   const scopes = ctx.pendingScopes;

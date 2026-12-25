@@ -21,7 +21,8 @@ import {
 import { getTraitInstance, registerTrait } from '../trait/registry';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import type { IdentifierIndex, IdentifierKey, IdentifierPair } from './types';
+import { findKeyEntry, getKeyEntry, releaseKey, takeKey } from './entries';
+import type { IdentifierKey, IdentifierPair, KeyEntry } from './types';
 
 /**
  * Validate ownership, write the mapping in both directions, then reconcile and notify. Part of a
@@ -41,21 +42,20 @@ export function addIdentifierPair(
   }
   if (!data) return;
   const index = data.identifier!;
-  const eid = getEntityId(entity);
-  const page = (index.targets[eid >>> 10] ??= []);
-  const previous = page[eid & 1023];
+  const held = getKeyEntry(index, getEntityId(entity));
+  const previous = held?.key;
   if (previous === pair.target) return;
-  const scopeRelation = pair.identifier[$internal].scope;
-  const scope =
+  const { scope: scopeRelation, exclusive } = pair.identifier[$internal];
+  const parent =
     scopeRelation === undefined ? undefined : getExclusiveTarget(ctx, scopeRelation, entity);
-  const ownerMap = getIdentifierOwners(index, scope);
-  if (!canClaimIdentifier(ctx, entity, pair, ownerMap.get(pair.target))) return;
-  if (previous === undefined) return takeIdentifier(ctx, entity, data, pair, scope, batch);
+  const entry = findKeyEntry(index, parent, pair.target);
+  if (!canClaimIdentifier(ctx, entity, pair, entry?.owner)) return;
+  if (held === undefined) return takeIdentifier(ctx, entity, data, pair, parent, entry, batch);
 
-  releaseReplacedIdentifier(index, entity, previous, scope, ownerMap);
-  recordIdentifierOwner(index, entity, pair, scope);
+  releaseKey(index, entity, held);
+  takeKey(index, entity, parent, pair.target, exclusive, entry);
   reconcileWrite(ctx, entity, batch, reconcileIdentifierAssignment, data, pair, previous, false);
-  notifyReplacedTarget(entity, batch, data, previous);
+  notifyReplacedTarget(entity, batch, data, previous!);
   notifyTraitAdded(entity, batch, data, pair.target);
 }
 
@@ -68,10 +68,12 @@ export function takeIdentifier(
   entity: Entity,
   instance: TraitInstance,
   pair: IdentifierPair,
-  scope: Entity | undefined,
+  parent: Entity | undefined,
+  entry: KeyEntry | undefined,
   batch: WriteBatch | undefined
 ) {
-  recordIdentifierOwner(instance.identifier!, entity, pair, scope);
+  const { exclusive } = pair.identifier[$internal];
+  takeKey(instance.identifier!, entity, parent, pair.target, exclusive, entry);
   holdTraitMembership(getEntityId(entity), instance);
   if (instance.quiet && isIdentifierQuiet(instance)) return;
   // The identifier's trait reconciles with the other traits of a batch.
@@ -79,30 +81,6 @@ export function takeIdentifier(
   if (!alone) batch.traits[batch.traitCount++] = instance;
   reconcileWrite(ctx, entity, batch, reconcileIdentifierAssignment, instance, pair, undefined, alone);
   notifyTraitAdded(entity, batch, instance, pair.target);
-}
-
-/** Writes the mapping in both directions. */
-function recordIdentifierOwner(
-  index: IdentifierIndex,
-  entity: Entity,
-  pair: IdentifierPair,
-  scope: Entity | undefined
-) {
-  const eid = getEntityId(entity);
-  const key = pair.target;
-  const ownerMap = getIdentifierOwners(index, scope);
-  if (index.scopeTargets !== undefined) (index.scopeTargets[eid >>> 10] ??= [])[eid & 1023] = scope;
-  // An exclusive key that passed the check is free or reserved, for this entity or by a command
-  // that never claimed it.
-  const owners = pair.identifier[$internal].exclusive ? undefined : ownerMap.get(key);
-  if (owners === undefined) ownerMap.set(key, entity);
-  else addSharedIdentifierOwner(index, entity, key, owners);
-  (index.targets[eid >>> 10] ??= [])[eid & 1023] = key;
-}
-
-/** The owners of the keys in a scope, without making room for a scope that has none. */
-export function findIdentifierOwners(index: IdentifierIndex, scope: Entity | undefined) {
-  return scope === undefined ? index.owners : index.scopes!.get(scope);
 }
 
 /**
@@ -113,56 +91,16 @@ export function canClaimIdentifier(
   ctx: WorldContext,
   entity: Entity,
   pair: IdentifierPair,
-  owners: Entity | Entity[] | undefined
+  owner: Entity | undefined
 ) {
-  if (typeof owners !== 'number' || owners === entity || !pair.identifier[$internal].exclusive) {
-    return true;
-  }
-  if (!isEntityAllocated(ctx.entityIndex, owners)) return true;
+  if (owner === undefined || owner === entity || !pair.identifier[$internal].exclusive) return true;
+  if (!isEntityAllocated(ctx.entityIndex, owner)) return true;
   if (assertsEnabled) {
     throw new Error(
-      `Koota: [IDENTIFIER_TAKEN] Identifier ${pair.identifier.id} key ${JSON.stringify(pair.target)} belongs to entity ${owners}.`
+      `Koota: [IDENTIFIER_TAKEN] Identifier ${pair.identifier.id} key ${JSON.stringify(pair.target)} belongs to entity ${owner}.`
     );
   }
   return false;
-}
-
-/** Replacing a key is rare. Releasing the last old key may have removed this scope's bucket. */
-function releaseReplacedIdentifier(
-  index: IdentifierIndex,
-  entity: Entity,
-  previous: IdentifierKey,
-  scope: Entity | undefined,
-  ownerMap: Map<IdentifierKey, Entity | Entity[]>
-) {
-  releaseIdentifierOwner(index, entity, previous);
-  if (scope !== undefined) {
-    index.scopes!.set(scope, ownerMap);
-    const scopeId = getEntityId(scope);
-    (index.scopeOwners![scopeId >>> 10] ??= [])[scopeId & 1023] = ownerMap;
-  }
-}
-
-/** Shared owners use one paged offset per entity for membership and swap removal. */
-export function addSharedIdentifierOwner(
-  index: IdentifierIndex,
-  entity: Entity,
-  target: IdentifierKey,
-  owners: Entity | Entity[]
-) {
-  const positions = (index.positions ??= []);
-  const eid = getEntityId(entity);
-  const page = (positions[eid >>> 10] ??= []);
-  if (typeof owners === 'number') {
-    const previousId = getEntityId(owners);
-    (positions[previousId >>> 10] ??= [])[previousId & 1023] = 0;
-    page[eid & 1023] = 1;
-    const scope = index.scopeTargets?.[eid >>> 10]?.[eid & 1023];
-    getIdentifierOwners(index, scope).set(target, [owners, entity]);
-  } else {
-    page[eid & 1023] = owners.length;
-    owners.push(entity);
-  }
 }
 
 /** Whether no query filters by a key of the identifier. */
@@ -175,74 +113,18 @@ export function releaseIdentifier(entity: Entity, data: TraitInstance): Identifi
   const eid = getEntityId(entity);
   const index = data.identifier!;
   const page = index.targets[eid >>> 10];
-  const target = page[eid & 1023]!;
-  releaseIdentifierOwner(index, entity, target);
+  const entry = page[eid & 1023]!;
+  const { key } = entry;
   page[eid & 1023] = undefined;
-  if (index.scopeTargets !== undefined) index.scopeTargets[eid >>> 10][eid & 1023] = undefined;
-  return target;
-}
-
-export /* @inline */ function releaseIdentifierOwner(
-  index: IdentifierIndex,
-  entity: Entity,
-  target: IdentifierKey
-) {
-  const eid = getEntityId(entity);
-  const scope = index.scopeTargets?.[eid >>> 10]?.[eid & 1023];
-  const ownerMap = scope === undefined ? index.owners : index.scopes!.get(scope)!;
-  const owners = ownerMap.get(target);
-  if (typeof owners === 'object') {
-    const eid = getEntityId(entity);
-    const position = index.positions![eid >>> 10][eid & 1023];
-    const last = owners.pop()!;
-    if (position < owners.length) {
-      owners[position] = last;
-      const lastId = getEntityId(last);
-      index.positions![lastId >>> 10][lastId & 1023] = position;
-    }
-    if (owners.length !== 0) return;
-  }
-  dropIdentifierKey(index, scope, ownerMap, target);
-}
-
-/** Forget a key that has no owner left, and its scope's bucket once that holds no key. */
-export function dropIdentifierKey(
-  index: IdentifierIndex,
-  scope: Entity | undefined,
-  ownerMap: Map<IdentifierKey, Entity | Entity[]>,
-  target: IdentifierKey
-) {
-  ownerMap.delete(target);
-  if (scope !== undefined && ownerMap.size === 0) {
-    index.scopes!.delete(scope);
-    const scopeId = getEntityId(scope);
-    const page = index.scopeOwners![scopeId >>> 10];
-    if (page[scopeId & 1023] === ownerMap) page[scopeId & 1023] = undefined;
-  }
-}
-
-/** Root ownership uses the same map as an unscoped identifier. */
-export function getIdentifierOwners(
-  index: IdentifierIndex,
-  scope: Entity | undefined
-): Map<IdentifierKey, Entity | Entity[]> {
-  if (scope === undefined) return index.owners;
-  let owners = index.scopes!.get(scope);
-  if (owners === undefined) {
-    index.scopes!.set(scope, (owners = new Map()));
-    const eid = getEntityId(scope);
-    (index.scopeOwners![eid >>> 10] ??= [])[eid & 1023] = owners;
-  }
-  return owners;
+  releaseKey(index, entity, entry);
+  return key;
 }
 
 /** Tell the subscribers of the key an entity holds, before the key is released. */
 export function emitIdentifierRemoval(instance: TraitInstance, entity: Entity) {
   const hook = instance.removeHook;
   if (!hasSubscribers(hook)) return;
-  const eid = getEntityId(entity);
-  const key = instance.identifier!.targets[eid >>> 10][eid & 1023];
-  emitSubscribers(hook, entity, key);
+  emitSubscribers(hook, entity, getKeyEntry(instance.identifier!, getEntityId(entity))!.key);
 }
 
 /**

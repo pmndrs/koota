@@ -3,19 +3,21 @@ import { assertEntityAllocated } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
-import type { Identifier, IdentifierKey, IdentifierPair } from './types';
+import type { Identifier, IdentifierKey, IdentifierPair, KeyEntry } from './types';
 
-/** The root key's stored owner or shared list. The caller may inspect it until the next mutation. */
-export /* @inline @pure */ function getRootIdentifierOwners(ctx: WorldContext, pair: IdentifierPair) {
-  return ctx.traitInstances[pair.identifier.id]?.identifier?.owners.get(pair.target);
+/** The entry of a root key, which can be vacant. The caller may inspect it until the next mutation. */
+export /* @inline @pure */ function findRootEntry(
+  ctx: WorldContext,
+  pair: IdentifierPair
+): KeyEntry | undefined {
+  return ctx.traitInstances[pair.identifier.id]?.identifier?.root.entries.get(pair.target);
 }
 
 export /* @inline @pure */ function lookupIdentifier(
   ctx: WorldContext,
   pair: IdentifierPair
 ): Entity | undefined {
-  const owners = getRootIdentifierOwners(ctx, pair);
-  return typeof owners === 'number' ? owners : owners?.[0];
+  return findRootEntry(ctx, pair)?.owner;
 }
 
 export /* @inline @pure */ function lookupScopedIdentifier(
@@ -24,10 +26,9 @@ export /* @inline @pure */ function lookupScopedIdentifier(
   pair: IdentifierPair
 ): Entity | undefined {
   const eid = getEntityId(scope);
-  const owners = ctx.traitInstances[pair.identifier.id]?.identifier?.scopeOwners?.[eid >>> 10]?.[
+  return ctx.traitInstances[pair.identifier.id]?.identifier?.scopePages?.[eid >>> 10]?.[
     eid & 1023
-  ]?.get(pair.target);
-  return typeof owners === 'number' ? owners : owners?.[0];
+  ]?.entries.get(pair.target)?.owner;
 }
 
 export function lookupAllIdentifiers(
@@ -37,10 +38,11 @@ export function lookupAllIdentifiers(
 ): Entity[] {
   const index = ctx.traitInstances[pair.identifier.id]?.identifier;
   const scopeId = scope === undefined ? 0 : getEntityId(scope);
-  const owners = (
-    scope === undefined ? index?.owners : index?.scopeOwners?.[scopeId >>> 10]?.[scopeId & 1023]
-  )?.get(pair.target);
-  return typeof owners === 'number' ? [owners] : owners === undefined ? [] : owners.slice();
+  const entry = (
+    scope === undefined ? index?.root : index?.scopePages?.[scopeId >>> 10]?.[scopeId & 1023]
+  )?.entries.get(pair.target);
+  if (entry?.owner === undefined) return [];
+  return entry.owners === undefined ? [entry.owner] : entry.owners.slice();
 }
 
 /** Queries match local keys in every scope while lookup resolves a particular scope. */
@@ -48,10 +50,11 @@ export function lookupAllIdentifierScopes(ctx: WorldContext, pair: IdentifierPai
   const result = lookupAllIdentifiers(ctx, pair, undefined);
   const scopes = ctx.traitInstances[pair.identifier.id]?.identifier?.scopes;
   if (scopes !== undefined) {
-    for (const owners of scopes.values()) {
-      const match = owners.get(pair.target);
-      if (typeof match === 'number') result.push(match);
-      else if (match !== undefined) for (const entity of match) result.push(entity);
+    for (const scope of scopes.values()) {
+      const entry = scope.entries.get(pair.target);
+      if (entry?.owner === undefined) continue;
+      if (entry.owners === undefined) result.push(entry.owner);
+      else for (const entity of entry.owners) result.push(entity);
     }
   }
   return result;
@@ -64,7 +67,7 @@ export /* @inline @pure */ function hasIdentifier(
 ): boolean {
   const index = ctx.traitInstances[pair.identifier.id]?.identifier;
   const eid = getEntityId(entity);
-  return index?.targets[eid >>> 10]?.[eid & 1023] === pair.target;
+  return index?.targets[eid >>> 10]?.[eid & 1023]?.key === pair.target;
 }
 
 export /* @inline */ function getIdentifierTarget<K extends IdentifierKey>(
@@ -74,6 +77,6 @@ export /* @inline */ function getIdentifierTarget<K extends IdentifierKey>(
 ): K | undefined {
   if (assertsEnabled) assertEntityAllocated(ctx, entity);
   const eid = getEntityId(entity);
-  return ctx.traitInstances[identifier.id]?.identifier?.targets[eid >>> 10]?.[eid & 1023] as
+  return ctx.traitInstances[identifier.id]?.identifier?.targets[eid >>> 10]?.[eid & 1023]?.key as
     K | undefined;
 }

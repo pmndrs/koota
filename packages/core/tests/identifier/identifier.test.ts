@@ -331,6 +331,17 @@ describe('Identifiers', () => {
     expect(world.query(query).toArray()).toEqual([replacement]);
   });
 
+  it('finds the current owners after keys are freed, taken again and joined by new ones', () => {
+    const [first, second] = [world.spawn(Name('kris')), world.spawn(Name('sam'))];
+    first.destroy();
+    second.destroy();
+    const sam = world.spawn(Name('sam'));
+    const alex = world.spawn(Name('alex'));
+    expect(world.lookup(Name('sam'))).toBe(sam);
+    expect(world.lookup(Name('alex'))).toBe(alex);
+    expect(world.lookup(Name('kris'))).toBeUndefined();
+  });
+
   it('does not carry tracked events over to an entity that reuses the id', () => {
     const Added = createAdded();
     const query = createQuery(Added(Position), Name('kris'));

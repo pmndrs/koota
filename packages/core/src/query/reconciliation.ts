@@ -632,7 +632,7 @@ function reconcileIdentifiedRelationQueries(
   const eid = getEntityId(entity);
   for (const identifier of instance.relationQueryIdentifiers!) {
     const index = ctx.traitInstances[identifier.id]?.identifier;
-    const key = index?.targets[eid >>> 10]?.[eid & 1023];
+    const key = index?.targets[eid >>> 10]?.[eid & 1023]?.key;
     if (key === undefined) continue;
     const queries = index!.queries.get(key);
     if (queries === undefined) continue;
