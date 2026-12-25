@@ -12,7 +12,7 @@ import {
   writeRelationPair,
 } from './pairs';
 import { initPairRecord } from './records';
-import { createTargetPage } from './target-pages';
+import { createTargetPage, NO_TARGET, readTarget, readTargetList } from './target-pages';
 import { isLiveRelationTarget, openRelationSources, removeFromRelationSources } from './targets';
 import type { RelationPair } from './types';
 
@@ -46,17 +46,20 @@ export function addPairToArchetypes(ctx: WorldContext, archetypes: Archetype[], 
       const eid = getEntityId(entity);
       const p = eid >>> 10;
       const page = instance.relationTargets?.[p] ?? createTargetPage(ctx, instance, p);
-      const held = page[eid & 1023];
       let index = 0;
       if (exclusive) {
+        const held = (page as Int32Array)[eid & 1023] as Entity;
         if (held === target) continue;
-        if (held !== undefined) removeFromRelationSources(instance, entity, held as Entity, 0);
-      } else if (held !== undefined) {
-        if ((held as Entity[]).includes(target)) continue;
-        index = (held as Entity[]).length;
+        if (held !== NO_TARGET) removeFromRelationSources(instance, entity, held, 0);
+      } else {
+        const targets = (page as (Entity[] | undefined)[])[eid & 1023];
+        if (targets !== undefined) {
+          if (targets.includes(target)) continue;
+          index = targets.length;
+        }
       }
       if (records !== undefined) initPairRecord(entity, instance, index, undefined);
-      writeRelationPair(instance, entity, target, exclusive, held, page, sources);
+      writeRelationPair(instance, entity, target, exclusive, false, page, sources);
     }
   }
 }
@@ -77,9 +80,42 @@ export function removePairFromArchetypes(
   archetypes: Archetype[],
   { relation, target }: RelationPair
 ) {
-  const { trait } = relation[$internal];
+  const { trait, exclusive, records } = relation[$internal];
   const instance = getTraitInstance(ctx.traitInstances, trait);
-  if (instance === undefined) return;
+  if (instance === undefined || instance.relationTargets === undefined) return;
+  if (exclusive && instance.activePairs === 0) return;
+  if (
+    exclusive &&
+    records === undefined &&
+    instance.relationSourcesByTarget === undefined &&
+    instance.marks === null
+  ) {
+    const pages = instance.relationTargets;
+    const masks = instance.masks;
+    const clearBit = ~instance.bitflag;
+    let removed = 0;
+    for (let n = archetypes.length - 1; n >= 0; n--) {
+      const { entities } = archetypes[n];
+      for (let i = entities.length - 1; i >= 0; i--) {
+        const eid = getEntityId(entities[i]);
+        const p = eid >>> 10;
+        const page = pages[p] as Int32Array | undefined;
+        if (page === undefined) continue;
+        const o = eid & 1023;
+        const held = page[o];
+        if (held === NO_TARGET || (target !== '*' && held !== target)) continue;
+        page[o] = NO_TARGET;
+        masks[p][o << 2] &= clearBit;
+        removed++;
+      }
+    }
+    if (removed !== 0) {
+      instance.activePairs -= removed;
+      instance.membership += removed;
+      instance.version += removed;
+    }
+    return;
+  }
   for (let n = archetypes.length - 1; n >= 0; n--) {
     const { entities } = archetypes[n];
     for (let i = entities.length - 1; i >= 0; i--) {
@@ -87,14 +123,15 @@ export function removePairFromArchetypes(
       const eid = getEntityId(entity);
       let remaining = -1;
       if (target !== '*') {
-        remaining = removeRelationTarget(instance, relation, entity, target as Entity);
+        remaining = removeRelationTarget(instance, relation, entity, target!);
+      } else if (exclusive) {
+        const held = readTarget(instance.relationTargets, entity);
+        if (held !== NO_TARGET) remaining = removeRelationTarget(instance, relation, entity, held);
       } else {
-        const held = instance.relationTargets?.[eid >>> 10]?.[eid & 1023];
-        if (typeof held === 'number') {
-          remaining = removeRelationTarget(instance, relation, entity, held as Entity);
-        } else if (held !== undefined && held.length !== 0) {
-          for (let t = held.length - 1; t >= 0; t--) {
-            removeTargetAt(instance, entity, eid, held as Entity[], t);
+        const targets = readTargetList(instance.relationTargets, entity);
+        if (targets !== undefined && targets.length !== 0) {
+          for (let t = targets.length - 1; t >= 0; t--) {
+            removeTargetAt(instance, entity, eid, targets, t);
           }
           remaining = 0;
         }

@@ -5,6 +5,7 @@ import { emit } from '../hook/hook';
 import { $internal } from '../internal';
 import { reconcileMove, reconcileTraitQueries } from '../query/reconciliation';
 import { markTrackingReader } from '../query/tracking';
+import { getStoredRelationTargets } from '../relation/targets';
 import { emitTraitAdded, holdTraitAdded } from '../trait/hooks';
 import { createMaskPage, EMPTY_MASK_PAGE } from '../trait/mask-table';
 import {
@@ -679,8 +680,8 @@ export function revokeTraitMembership(ctx: WorldContext, entity: Entity, trait: 
   if (!holdsTrait(ctx, eid, instance)) return;
 
   /* @cold */ if (assertsEnabled && trait[$internal].relation) {
-    const targets = instance.relationTargets?.[eid >>> 10]?.[eid & 1023];
-    if (typeof targets === 'number' || (targets !== undefined && targets.length > 0)) {
+    const targets = getStoredRelationTargets(instance, entity);
+    if (typeof targets === 'number' || targets.length > 0) {
       throw new Error(
         `Koota: [RELATION_INDEX] Remove relation targets before removing their trait membership. Entity ${entity}, trait ${trait.id}.`
       );

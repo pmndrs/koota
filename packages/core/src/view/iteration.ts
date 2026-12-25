@@ -9,6 +9,7 @@ import type { Entity } from '../entity/types';
 import { sameParams } from '../query/query';
 import { requiresTrait } from '../query/sources';
 import { readTable } from '../query/tables';
+import { emptyTargetPage } from '../relation/target-pages';
 import { readAoS } from '../storage/accessors';
 import { compileSparseLoop, compileSparseRecord } from '../storage/cursors';
 import { $pages, createPage } from '../storage/stores';
@@ -245,12 +246,15 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     const byPage = located || chained;
     if (!byPage) needsId = true;
     hoist.push(`var rt${j} = instances[${j}].relationTargets${byPage ? `, rp${j}` : ''};`);
+    hoist.push(`var re${j} = emptyTargetPage(instances[${j}]);`);
+    const page = `(rt${j}[${byPage ? 'pg' : 'eid >>> 10'}] ?? re${j})`;
     if (byPage) {
-      rebind.push(`rp${j} = rt${j}[pg];`);
-      rebindPooled.push(`rp${j} = rt${j}[pg];`);
+      rebind.push(`rp${j} = ${page};`);
+      rebindPooled.push(`rp${j} = ${page};`);
     }
-    const slot = byPage ? `rp${j}[off]` : `rt${j}[eid >>> 10][eid & 1023]`;
+    const slot = byPage ? `rp${j}[off]` : `${page}[eid & 1023]`;
     // The walk's defer scope keeps every target list as it is, so the stored value is passed as is.
+    // Like a trait, a pair the scope does not require is whatever its storage holds.
     if (part.type === 'slot') return slot;
     hoist.push(`var ts${j} = buffers.targetSnapshots[${j}];`);
     hoist.push(`var tf${j} = buffers.binding.targets[${j}];`);
@@ -466,6 +470,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     'snapshotAtomic',
     'atomicChanged',
     'filterTargetSnapshot',
+    'emptyTargetPage',
     'endEach',
     'guardWalk',
     'callTrackWalk',
@@ -499,6 +504,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     snapshotAtomic,
     atomicChanged,
     filterTargetSnapshot,
+    emptyTargetPage,
     endEach,
     guardWalk,
     callTrackWalk,

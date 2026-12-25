@@ -50,6 +50,17 @@ describe('Pairs added to and removed from a view', () => {
     expect(units.some((unit) => unit.isAlive())).toBe(false);
   });
 
+  it('leave every entity, whichever exclusive target it has', () => {
+    const ChildOf = relation({ exclusive: true });
+    const units = [world.spawn(Unit), world.spawn(Unit, Tag), world.spawn(Unit)];
+    units[0].add(ChildOf(world.spawn()));
+    units[1].add(ChildOf(world.spawn()));
+
+    world.query(Unit).remove(ChildOf('*'));
+    expect(units.map((unit) => unit.targetFor(ChildOf))).toEqual([undefined, undefined, undefined]);
+    expect(world.query(ChildOf('*')).length).toBe(0);
+  });
+
   it('change together with traits', () => {
     const MemberOf = relation();
     const Active = trait({ since: 3 });

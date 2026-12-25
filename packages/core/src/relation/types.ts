@@ -15,7 +15,9 @@ import type { MutableOrderedView } from '../view/types';
 import type { $orderedTargetsTrait, $relation, $relationPair } from './relation';
 
 export type RelationTarget = Entity | '*';
-export type RelationTargetPages = ((Entity | Entity[] | undefined)[] | undefined)[];
+/** Handles of an exclusive relation or target lists of any other. */
+export type RelationTargetPage = Int32Array | (Entity[] | undefined)[];
+export type RelationTargetPages = (RelationTargetPage | undefined)[];
 export type RelationInputTarget =
   RelationTarget | Query<QueryParameter[]> | readonly QueryParameter[];
 
@@ -113,6 +115,12 @@ export type Relation<T extends Trait = Trait, Exclusive extends boolean = boolea
     sharedTargets: RelationTargetPages | undefined;
     sharedTargetPageCount: number;
     autoDestroy: 'source' | 'target' | false;
+    /**
+     * Whether the order of the sources of a target shows. A cascade destroys the newest first and an
+     * ordered trait collects them as they came. Worlds then list them from the first pair. Those of
+     * any other relation are listed once somebody asks.
+     */
+    ordersSources: boolean;
     scopedIdentifiers: Identifier[] | undefined;
     /** Undefined without a store. Compiled when a world first registers the relation. */
     records: PairRecordAccessors | undefined;

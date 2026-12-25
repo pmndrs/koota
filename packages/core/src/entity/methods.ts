@@ -251,7 +251,8 @@ export function installEntityMethods() {
     targetFor(this: Entity, relation: Relation<any> | Identifier) {
       if (isIdentifier(relation)) return targetForIdentifier(this, relation);
       if (assertsEnabled) assertEntityAllocated(getEntityContext(this), this);
-      return firstTargetInPages(relation[$internal].sharedTargets, this);
+      const { sharedTargets, exclusive } = relation[$internal];
+      return firstTargetInPages(sharedTargets, this, exclusive);
     },
 
     id(this: Entity) {
