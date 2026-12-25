@@ -1,7 +1,8 @@
+import type { Variable } from 'eslint-scope';
 import type { Node } from 'estree';
 import type { ESTree } from 'vite';
 import type { Compilation, Definition, Host, Kernel, Module } from './types.ts';
-import { destructuresScalars, readPosition } from './uses.ts';
+import { destructuresScalars, method, readPosition } from './uses.ts';
 import { filters, recordTerms } from './views.ts';
 
 /**
@@ -32,9 +33,16 @@ import { filters, recordTerms } from './views.ts';
  *
  * A record under R or Read cannot be written. A callback that writes one is left as written, since
  * a column takes the write that the record refuses.
+ *
+ * A command is spawn, add, remove or destroy, asked of the world or of the entity at the row. The
+ * engine holds each back until the walk is over, so it is a call V8 never does in place, and a
+ * loop that holds such a call repeats every check and load on each row. So where a row ends with
+ * an if and one of its branches holds a command, the kernel leaves its loop over rows for that
+ * branch and takes the loop up again at the next row. Every step keeps its order.
  */
 function readKernel(
   { module, emit, projected }: Compilation,
+  host: Host,
   callback: ESTree.Node,
   terms: ESTree.Argument[],
   /** Whether a term of the query filters its rows. */
@@ -87,6 +95,7 @@ function readKernel(
     tests: new Map(),
   };
   const row = `${prefix}row`;
+  let self: Variable | undefined;
   /** The ways to read the record in a place as its columns. */
   const record = (place: number, { info, term }: { info: Definition; term: ESTree.Node }) => {
     const wrap = parents.get(term as unknown as Node) as ESTree.Node | undefined;
@@ -242,8 +251,9 @@ function readKernel(
     if (!param) continue;
     if (at === 'self') {
       if (param.type !== 'Identifier') return;
+      self = variables.get(param);
       // The entity is read at a row only where the body still names it.
-      const uses = variables.get(param)?.references ?? [];
+      const uses = self?.references ?? [];
       const fixed = !uses.some((ref) => ref.isWrite());
       let read = 0;
       for (const ref of uses) {
@@ -330,27 +340,78 @@ function readKernel(
     }
   }
 
+  kernel.leaves = leaving(module, kernel, [host.world, self]);
   // A return ends one row. One that hands a value back, a var and a nested function are rare in a
   // walk and are left to the callback.
-  let simple = true;
-  const visit = (node: ESTree.Node) => {
-    if (!simple) return;
-    if (node !== callback && /Function|Class/.test(node.type)) simple = false;
-    else if (node.type === 'VariableDeclaration' && node.kind === 'var') simple = false;
-    else if (node.type === 'ThisExpression' || node.type === 'Super') simple = false;
-    else if (node.type === 'ReturnStatement') {
-      if (node.argument) simple = false;
-      else kernel.edits.push({ node, text: `continue ${prefix}rows;` });
-    }
-    for (const key in node) {
-      const child = (node as unknown as Record<string, unknown>)[key];
-      if (!child || typeof child !== 'object') continue;
-      for (const item of Array.isArray(child) ? child : [child])
-        if (item && typeof (item as ESTree.Node).type === 'string') visit(item as ESTree.Node);
-    }
-  };
-  visit(callback.body);
-  return simple ? kernel : undefined;
+  const rare = contains(callback.body, (node) => {
+    if (/Function|Class|ThisExpression|Super/.test(node.type)) return true;
+    if (node.type === 'VariableDeclaration') return node.kind === 'var';
+    if (node.type !== 'ReturnStatement') return false;
+    if (!node.argument) kernel.edits.push({ node, text: `continue ${prefix}rows;` });
+    return !!node.argument;
+  });
+  return rare ? undefined : kernel;
+}
+
+/** Whether a test passes for a node or for one under it. */
+function contains(node: ESTree.Node, test: (node: ESTree.Node) => boolean): boolean {
+  if (test(node)) return true;
+  for (const key in node) {
+    const child = (node as unknown as Record<string, unknown>)[key];
+    if (!child || typeof child !== 'object') continue;
+    for (const item of Array.isArray(child) ? child : [child])
+      if (item && typeof (item as ESTree.Node).type === 'string' && contains(item, test)) return true;
+  }
+  return false;
+}
+
+/**
+ * The branch that ends a row with a command, for a kernel to run outside its loop over rows. The
+ * row's last statement has to be an if with a command in one branch only, or every row would
+ * leave the loop. A return in the branch would have no loop to go on with.
+ *
+ * A name the row made is out of reach out there, so the branch is found with each one it reads.
+ */
+function leaving(
+  { variables }: Module,
+  { callback, takes, edits }: Kernel,
+  owners: (Variable | undefined)[]
+): Kernel['leaves'] {
+  const last = (callback.body as ESTree.BlockStatement).body.at(-1);
+  if (last?.type !== 'IfStatement') return;
+  const commands = (branch: ESTree.Node) =>
+    contains(branch, (node) => {
+      if (node.type !== 'CallExpression' || node.optional) return false;
+      const { callee } = node;
+      if (!['spawn', 'add', 'remove', 'destroy'].includes(method(callee) ?? '')) return false;
+      const owner = variables.get((callee as ESTree.MemberExpression).object);
+      return !!owner && owners.includes(owner);
+    });
+  const first = commands(last.consequent);
+  if (first === (!!last.alternate && commands(last.alternate))) return;
+  const branch = first ? last.consequent : last.alternate!;
+  if (contains(branch, (node) => node.type === 'ReturnStatement')) return;
+  const within = (node: { start: number; end: number }, outer: { start: number; end: number }) =>
+    node.start >= outer.start && node.end <= outer.end;
+  const carried = new Map<Variable, [string, boolean]>();
+  contains(branch, (node) => {
+    const variable = node.type === 'Identifier' ? variables.get(node) : undefined;
+    if (!variable || carried.has(variable)) return false;
+    const scope = variable.scope.block as unknown as ESTree.Node;
+    // The row made the name when its scope lies in the callback and reaches past the branch.
+    if (!within(scope, callback) || within(scope, branch)) return false;
+    // A name the kernel takes holds for the whole kernel, and one a column stands for is gone.
+    if (takes.some((take) => typeof take !== 'string' && variables.get(take) === variable))
+      return false;
+    if (edits.some((edit) => within(node, edit.node))) return false;
+    const [declared] = variable.defs;
+    carried.set(variable, [
+      variable.name,
+      declared.type === 'Variable' && declared.parent.kind === 'const',
+    ]);
+    return false;
+  });
+  return { branch, carried: [...carried.values()] };
 }
 
 /** Whether a value read off a record is a plain read or write of its column. */
@@ -498,7 +559,7 @@ export function walkColumns(
   if (!/^\s*\.\s*each\s*\(\s*$/.test(emit.output.original.slice(callee.object.end, callback.start)))
     return;
   const terms = recordTerms(c, source.arguments);
-  const kernel = readKernel(c, callback, terms, filters(c, host, source));
+  const kernel = readKernel(c, host, callback, terms, filters(c, host, source));
   if (!kernel) return;
   const lift = (value: string) => emit.lift(host.start, value, undefined, host.lazy);
   kernel.ask = (question, term, ...rest) => {
@@ -525,6 +586,7 @@ export function walkColumns(
 export function writeKernels({ module, emit, kernels, totals }: Compilation) {
   if (!kernels.length) return;
   const { output, prefix } = emit;
+  const { original } = output;
   const { parents } = module;
   const copy = output.clone();
   for (const kernel of kernels) {
@@ -568,31 +630,69 @@ export function writeKernels({ module, emit, kernels, totals }: Compilation) {
     for (const [name, { term, field, kind }] of kernel.copies)
       hoists.push(`${name} = ${kernel.ask!('createTupleCopy', term, field, kind)}`);
     for (const name of kernel.given) holds.push(`${name} !== void 0`);
-    const step = copy.slice(body.start, body.end);
+    const p = prefix;
     const row = `${prefix}row`;
+    // The branch a kernel leaves its rows for is cut out of the body. Text another rewrite put
+    // right against the cut would land on the wrong side, and the body is then left whole.
+    const { branch, carried = [] } = kernel.leaves ?? {};
+    const cut =
+      branch &&
+      copy.slice(branch.start - 1, branch.start) === original[branch.start - 1] &&
+      copy.slice(branch.end, branch.end + 1) === original[branch.end]
+        ? branch
+        : undefined;
+    // What the branch reads of the row goes out with it under a name of the kernel's. In a walk
+    // by marks a flag says the rows were left for the branch, since the last row of a word ends
+    // them the same way.
+    const out = cut ? carried.map((_, i) => `${p}k${i}`) : [];
+    const carry = out.map((name, i) => `${name} = ${carried[i][0]}; `).join('');
+    const leave = `{ ${carry}${kernel.marked ? `${p}out = true; ` : ''}break ${p}rows; }`;
+    const step = cut
+      ? copy.slice(body.start, cut.start) + leave + copy.slice(cut.end, body.end)
+      : copy.slice(body.start, body.end);
+    const handed = out
+      .map((name, i) => `${carried[i][1] ? 'const' : 'let'} ${carried[i][0]} = ${name}; `)
+      .join('');
+    const left = cut && `{ ${handed}${copy.slice(cut.start, cut.end)} }`;
     const taken = kernel.taken.map((take) =>
       typeof take === 'string'
         ? take
         : `${copy.slice(take.pattern.start, take.pattern.end)} = ${take.from}`
     );
     const each = taken.length ? `{ let ${taken.join(', ')}; ${step} }` : step;
-    const p = prefix;
     const short = `throw new RangeError('koota: short column');`;
     // A row found by its mark is held against the shortest column in the loop as well, which tells
     // V8 the same. That test never fails. It leaves the loop with a break, since V8 repeats every
     // check and load on each row of a loop that holds a throw.
-    const loop = kernel.marked
-      ? `for (let ${p}w = 0; ${p}w < ${p}n; ${p}w += 2) {
-    const ${p}base = ${p}words[${p}w];
-    let ${p}word = ${p}words[${p}w + 1];
-    ${p}rows: while (${p}word !== 0) {
-      const ${row} = ${p}base + 31 - Math.clz32(${p}word & -${p}word);
+    const bits = (declare: string) => `${p}rows: while (${p}word !== 0) {
+      ${declare}${row} = ${p}base + 31 - Math.clz32(${p}word & -${p}word);
       ${p}word &= ${p}word - 1;
       ${reach.length ? `if (${row} >= ${p}top) break;` : ''}
       ${each}
+    }`;
+    // A kernel that leaves its rows for a branch has a loop around them, which runs the branch
+    // and goes back in at the next row.
+    const rounds = kernel.marked
+      ? `for (let ${p}w = 0; ${p}w < ${p}n; ${p}w += 2) {
+    const ${p}base = ${p}words[${p}w];
+    let ${p}word = ${p}words[${p}w + 1];
+    ${
+      left
+        ? `while (${p}word !== 0) {
+      let ${row} = 0, ${p}out = false;
+      ${bits('')}
+      if (${p}out) ${left}
+    }`
+        : bits('const ')
     }
   }`
-      : `${p}rows: for (let ${row} = ${p}from; ${row} < ${p}to; ${row}++) ${each}`;
+      : left
+        ? `for (let ${row} = ${p}from; ${row} < ${p}to; ${row}++) {
+    ${p}rows: for (; ${row} < ${p}to; ${row}++) ${each}
+    if (${row} < ${p}to) ${left}
+  }`
+        : `${p}rows: for (let ${row} = ${p}from; ${row} < ${p}to; ${row}++) ${each}`;
+    const loop = out.length ? `let ${out.join(', ')};\n  ${rounds}` : rounds;
     const rows = kernel.marked ? ['words', 'n'] : ['from', 'to'];
     if (kernel.tests.size) rows.push('marks');
     const last = kernel.marked

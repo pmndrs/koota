@@ -1062,6 +1062,71 @@ it('keeps a kernel on the stored columns while its body spawns, removes and dest
   expect(results[1]).toEqual(results[0]);
 });
 
+it('leaves the rows of a kernel for a command that ends a row', async () => {
+  const source = `
+    import {system,trait,Self,R} from 'koota'
+    export const P=trait({x:0,xy:[1,2]}), V=trait({x:1}), Life=trait({age:0,max:3})
+    export const Hot=trait(), Done=trait(), Born=trait(), Wide=trait()
+    export const step=system((world,log)=>{
+      world.query(Life,Self).each((life,entity)=>{
+        life.age+=1
+        if(life.age>=life.max) entity.destroy()
+      })
+      world.query(P,R(V),Hot,Self).each((p,{x},entity)=>{
+        const next=p.x+x
+        p.x=next
+        if(next<6) p.xy.$0+=1
+        else { log.push(next); entity.remove(Hot); world.spawn(P({x:next-x}),Born) }
+      })
+      world.query(P,Self).each((p,entity)=>{
+        p.x+=0.5
+        if(p.x>4) entity.add(Done)
+        else entity.remove(Done)
+      })
+      world.query(P,Born,Self).each((p,entity)=>{
+        p.x+=0.25
+        if(p.x>3) { if(p.x>100) return; entity.remove(Born) }
+      })
+    })
+  `;
+  const kernels = countKernels();
+  const results = [];
+  for (const enabled of [false, true]) {
+    const { app, code } = await compile(source, undefined, enabled);
+    // A walk with a command in both branches stays in its loop, and so does one whose branch returns.
+    if (enabled) expect(code.match(/break \w+rows;/g)).toHaveLength(2);
+    const world = core.createWorld();
+    const events: unknown[] = [];
+    world.onRemove(app.Life, (entity) => events.push(['life', entity.id()]));
+    world.onRemove(app.Hot, (entity) => events.push(['hot', entity.id()]));
+    world.onAdd(app.Born, (entity) => events.push(['born', entity.id(), entity.get(app.P)]));
+    const entities: core.Entity[] = [];
+    // Rows that leave lie first, last and side by side, in two tables and past a word of marks.
+    for (let i = 0; i < 80; i++) {
+      const life = app.Life({ max: 1 + ((i * 7) % 5) });
+      entities.push(i % 9 ? world.spawn(life) : world.spawn(life, app.Wide));
+      const position = app.P({ x: i % 6 });
+      const speed = app.V({ x: 1 + (i % 3) });
+      entities.push(
+        i % 4
+          ? world.spawn(position, speed, app.Hot)
+          : world.spawn(position, speed, app.Hot, app.Wide)
+      );
+    }
+    const log: number[] = [];
+    for (let n = 0; n < 6; n++) app.step(world, log);
+    expect(kernels.tables > 0).toBe(enabled);
+    const born = world.query(app.Born).length;
+    const records = world.query(app.P).map((entity) => [entity.get(app.P), entity.has(app.Done)]);
+    results.push([log, events, born, entities.map((entity) => entity.isAlive()), records]);
+    world.destroy();
+  }
+  kernels.restore();
+  // The branches ran.
+  expect(results[0][0]).not.toEqual([]);
+  expect(results[1]).toEqual(results[0]);
+});
+
 it('walks with a callback that is one expression', async () => {
   const { app } = await compile(
     `

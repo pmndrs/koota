@@ -210,6 +210,11 @@ export type Kernel = {
   marked: boolean;
   /** The traits the callback asks its own entity for, each by the name its marks go by. */
   tests: Map<Definition, { trait: ESTree.Node; name: string }>;
+  /**
+   * The branch that ends a row with a command, which the kernel leaves its loop over rows for.
+   * It comes with the names it reads that the row made, and whether each is a const.
+   */
+  leaves?: { branch: ESTree.Node; carried: [name: string, fixed: boolean][] };
   /** Makes the kernel once, where the callback itself is made once. */
   lift?: (value: string) => string;
   /**
