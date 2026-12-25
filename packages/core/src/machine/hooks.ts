@@ -25,17 +25,15 @@ export function subscribeTransition(
   return subscribeHook(ctx, callback, (listener) => {
     const version = subscriptions.get(listener) ?? ++data.subscriptionVersion;
     subscriptions.set(listener, version);
-    listeners.revision++;
+    // A subscriber of one entity leaves the machine as quiet as it was. See isMachineQuiet.
+    if (entity === undefined) listeners.revision++;
     return () => {
       if (subscriptions.get(listener) !== version) return;
       subscriptions.delete(listener);
-      listeners.revision++;
-      if (
-        entity !== undefined &&
-        subscriptions.size === 0 &&
-        data.byEntity.get(entity) === subscriptions
-      )
+      if (entity === undefined) listeners.revision++;
+      else if (subscriptions.size === 0 && data.byEntity.get(entity) === subscriptions) {
         data.byEntity.delete(entity);
+      }
     };
   });
 }
