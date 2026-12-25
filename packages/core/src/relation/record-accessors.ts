@@ -41,11 +41,12 @@ function createFieldAccessors(schema: Schema, exclusive: boolean): PairRecordAcc
     elements.map((c) => `${to}[${c}] = ${from}[${c}];`).join(' ');
 
   // Every value is read before the first is written, so a default that throws changes nothing.
+  // A list made with its first value has room for just that one, and an empty list grows to 17.
   const reads = createInitializerReads(schema, Object.keys(schema));
   const writes = each(({ pages, local }) =>
     exclusive
       ? `(${pages}[p] ??= [])[o] = ${local};`
-      : `((${pages}[p] ??= [])[o] ??= [])[index] = ${local};`
+      : `slot = (${pages}[p] ??= []); if (slot[o] === undefined) slot[o] = [${local}]; else slot[o][index] = ${local};`
   );
   const held = each(({ local, held }) => `var ${local} = ${held};`);
 
@@ -63,7 +64,7 @@ function createFieldAccessors(schema: Schema, exclusive: boolean): PairRecordAcc
     direct: storesDirectly(schema, 'soa'),
     init: compileFunction(
       'schema',
-      `return function (store, eid, index, value) { ${reads}\n${locate} ${writes} };`
+      `return function (store, eid, index, value) { ${reads}\n${locate} var slot; ${writes} };`
     )(schema),
     set: compileFunction(
       'store',
@@ -128,7 +129,8 @@ function createObjectAccessors(schema: AoSFactory, exclusive: boolean): PairReco
   const write = (store: any[], eid: number, index: number, record: unknown) => {
     const page = (store[eid >>> 10] ??= []);
     if (exclusive) page[eid & 1023] = record;
-    else (page[eid & 1023] ??= [])[index] = record;
+    else if (page[eid & 1023] === undefined) page[eid & 1023] = [record];
+    else page[eid & 1023][index] = record;
   };
   const get = (store: any[], eid: number, index: number) => {
     const slot = store[eid >>> 10][eid & 1023];
