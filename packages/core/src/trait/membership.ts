@@ -4,7 +4,6 @@ import { readArchetypeId } from '../archetype/row-pages';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { listeners } from '../hook/hook';
-import { $internal } from '../internal';
 import { noop } from '../storage/accessors';
 import type { EventType } from '../query/types';
 import type { WorldContext } from '../world/types';
@@ -107,11 +106,10 @@ export function clearDyingTraitMembership(
  * take the full destroy, since someone is told of them or other entities go with them. The third
  * has the traits kept by entity id that a quiet destroy finishes one by one: a value, a key or the
  * targets of a relation to release, or a view sorted by the trait. The fourth has the traits with
- * remove subscribers,
- * wherever they are stored. A trait kept by entity id that is in none of them owes nothing, so its
- * bit is cleared with the rest of its word. A world that keeps nothing by entity id and has no
- * remove subscriber has no words. Whoever starts to listen advances listeners.revision, and the
- * words are worked out again when next read.
+ * remove subscribers, wherever they are stored. A trait kept by entity id that is in none of them
+ * owes nothing, so its bit is cleared with the rest of its word. A world that keeps nothing by
+ * entity id and has no remove subscriber has no words. Whoever starts to listen advances
+ * listeners.revision, and the words are worked out again when next read.
  */
 export /* @inline */ function getRemovalWords(ctx: WorldContext): number[] {
   return ctx.removalWordsAt === listeners.revision ? ctx.removalWords : collectRemovalWords(ctx);
@@ -133,8 +131,10 @@ function collectRemovalWords(ctx: WorldContext): number[] {
       const { context } = instance;
       if (!instance.splits) {
         kept = true;
-        if (!leavesQuietly(ctx, instance)) loud |= instance.bitflag;
-        if (context.kind !== 'trait' || context.remove !== noop || instance.sorted) {
+        if (!isTraitQuiet(instance) || context.isQuiet?.(instance) === false) {
+          loud |= instance.bitflag;
+        }
+        if (context.release !== undefined || context.remove !== noop || instance.sorted) {
           finished |= instance.bitflag;
         }
       }
@@ -149,26 +149,6 @@ function collectRemovalWords(ctx: WorldContext): number[] {
   while (words.length > count) words.pop();
   ctx.removalWordsAt = listeners.revision;
   return words;
-}
-
-/**
- * Whether nobody follows an entity losing the trait and no other entity goes with it. A pair, a key
- * and a machine have readers of their own beside those of any trait.
- */
-function leavesQuietly(ctx: WorldContext, instance: TraitInstance): boolean {
-  if (!isTraitQuiet(instance)) return false;
-  const { relation, machine } = instance.context;
-  if (relation !== null) {
-    return (
-      relation[$internal].autoDestroy !== 'target' &&
-      instance.orderedTraits === undefined &&
-      instance.relationQueries.length === 0 &&
-      instance.relationQueryIdentifiers === undefined
-    );
-  }
-  if (instance.identifier !== undefined) return instance.identifier.queries.size === 0;
-  // The subscribers of single entities send every destroy the full way by themselves.
-  return machine === undefined || !ctx.traitInstances[machine.trait.id]?.machine!.subscribers.size;
 }
 
 /** Every bit set in one of the words, by its position. It is zero when no trait owes that work. */
@@ -191,6 +171,32 @@ export function holdsQuietMembership(
     if (loud !== 0 && (ctx.entityMasks[words[i]][pageId][slot] & loud) !== 0) return false;
   }
   return true;
+}
+
+/**
+ * Lets go of what a quietly destroyed entity holds by entity id: the record of holding each trait,
+ * and whatever its domain keeps for it. The row that goes with the entity takes its marks and
+ * tells the queries that could have matched it. The caller has just read the words, so they are
+ * current.
+ */
+export function dropQuietMembership(ctx: WorldContext, entity: Entity, pageId: number, slot: number) {
+  const words = ctx.removalWords;
+  const eid = getEntityId(entity);
+  for (let i = 0; i < words.length; i += 4) {
+    const page = ctx.entityMasks[words[i]][pageId];
+    const held = page[slot];
+    if (held === 0) continue;
+    page[slot] = 0;
+    const traits = ctx.traitsByBit[words[i]];
+    for (let bits = held & words[i + 2]; bits !== 0; bits &= bits - 1) {
+      const instance = traits[31 - Math.clz32(bits & -bits)];
+      instance.membership++;
+      instance.version++;
+      const { release, remove } = instance.context;
+      if (release !== undefined) release(entity, instance);
+      else if (remove !== noop) remove(eid, instance.store);
+    }
+  }
 }
 
 /** Throws unless the entity holds the trait. */

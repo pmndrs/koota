@@ -5,6 +5,7 @@ import { insertTrait } from '../trait/registry';
 import { createTraitDefinition, pairTraitAccessors } from '../trait/trait';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
+import { isRelationQuiet, releaseDyingPairs } from './pairs';
 import type { Relation, RelationDefinition, RelationPair } from './types';
 
 function createRelation<S extends RelationSchema = Record<string, never>>(
@@ -119,6 +120,8 @@ function createRelation<S extends RelationSchema = Record<string, never>>(
 
   traitCtx.relation = relation;
   traitCtx.onRegister = registerRelation;
+  traitCtx.isQuiet = isRelationQuiet;
+  traitCtx.release = releaseDyingPairs;
 
   return relation;
 }

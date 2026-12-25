@@ -206,6 +206,7 @@ function leaveKeyQueries(ctx: WorldContext, query: QueryInstance, pair: Identifi
   const rest = list.filter((other) => other !== query);
   if (rest.length === 0) queries!.delete(pair.target);
   else queries!.set(pair.target, rest);
+  listeners.revision++;
 }
 
 /** Collect a batch when several inputs can report the same entity. */

@@ -4,19 +4,20 @@ import type { Archetype } from '../archetype/types';
 import { assertsEnabled } from '../build-flags';
 import { runHeldHooks } from '../command/batch';
 import { runCommand } from '../command/buffer';
-import { releaseIdentifier, removeDyingIdentifier } from '../identifier/ownership';
+import { removeDyingIdentifier } from '../identifier/ownership';
 import { $internal } from '../internal';
-import { advanceMachineRevision, removeDyingState } from '../machine/transitions';
+import { removeDyingState } from '../machine/transitions';
 import { evictEntityFromQuery } from '../query/membership';
 import { exitTraitlessQueries, reconcileDyingTraitQueries } from '../query/reconciliation';
 import { dropTargetQueries } from '../query/registry';
 import { batchQueryUpdates } from '../query/updates';
 import { AWAITING_BIT, queueOwnedTargets, releaseDependents } from '../relation/cascade';
-import { releaseDyingPairs, removeDyingPairs } from '../relation/pairs';
+import { removeDyingPairs } from '../relation/pairs';
 import { noop } from '../storage/accessors';
 import { clearEntitySubscriptions } from '../trait/hooks';
 import {
   clearDyingTraitMembership,
+  dropQuietMembership,
   getRemovalWords,
   holdsQuietMembership,
   joinRemovalWords,
@@ -92,48 +93,10 @@ function destroyQuietEntity(ctx: WorldContext, entity: Entity): boolean {
   if (kept && !holdsQuietMembership(ctx, words, pageId, slot)) return false;
   if (!isArchetypeQuiet(archetype) && !releaseTrackedRow(archetype, entity)) return false;
   for (let i = 0; i < instances.length; i++) instances[i].version++;
-  if (kept) dropQuietMembership(ctx, eid, pageId, slot);
+  if (kept) dropQuietMembership(ctx, entity, pageId, slot);
   releaseRow(ctx.archetypes, archetype, eid);
   freeEntity(ctx.entityIndex, entity);
   return true;
-}
-
-/**
- * Lets go of what a quietly destroyed entity holds by entity id: the record of holding each trait,
- * and whatever its domain keeps for it. The row that goes with the entity takes its marks and
- * tells the queries that could have matched it. The caller has just read the words, so they are
- * current.
- */
-export function dropQuietMembership(ctx: WorldContext, eid: number, pageId: number, slot: number) {
-  const words = ctx.removalWords;
-  for (let i = 0; i < words.length; i += 4) {
-    const page = ctx.entityMasks[words[i]][pageId];
-    const held = page[slot];
-    if (held === 0) continue;
-    page[slot] = 0;
-    const traits = ctx.traitsByBit[words[i]];
-    for (let bits = held & words[i + 2]; bits !== 0; bits &= bits - 1) {
-      const instance = traits[31 - Math.clz32(bits & -bits)];
-      instance.membership++;
-      instance.version++;
-      releaseQuietly(ctx, eid, instance);
-    }
-  }
-}
-
-/** Every kind of trait leaves by its own domain. The id leads to its entity until it is freed. */
-function releaseQuietly(ctx: WorldContext, eid: number, instance: TraitInstance) {
-  const { relation, remove } = instance.context;
-  if (relation === null && instance.identifier === undefined) {
-    if (remove !== noop) remove(eid, instance.store);
-    // The machine counts every change of an entity's state.
-    if (instance.machine !== undefined) advanceMachineRevision(instance.machine, eid);
-    return;
-  }
-  const { dense, sparse } = ctx.entityIndex;
-  const entity = dense[sparse[eid]];
-  if (relation === null) releaseIdentifier(entity, instance);
-  else releaseDyingPairs(instance, entity, relation[$internal].exclusive);
 }
 
 /** Unwatched readers can still hold the entity in their exposed batches. */

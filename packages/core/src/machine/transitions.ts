@@ -233,7 +233,7 @@ function reconcileTransition(
   holdReconcile(batch, reconcileBatchedMachine, before, after, marker);
 }
 
-export function advanceMachineRevision(data: MachineInstance, eid: number) {
+function advanceMachineRevision(data: MachineInstance, eid: number) {
   const revisions = (data.revisions[eid >>> 10] ??= []);
   revisions[eid & 1023] = (revisions[eid & 1023] ?? 0) + 1;
 }

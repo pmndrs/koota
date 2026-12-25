@@ -2,6 +2,7 @@ import { runCommand } from '../command/buffer';
 import { isEntityAllocated, isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
+import { listeners } from '../hook/hook';
 import { $internal } from '../internal';
 import { createSchemaAccessors } from '../storage/accessors';
 import { notifyChanged } from '../trait/hooks';
@@ -61,6 +62,7 @@ function registerOrdered(ctx: WorldContext, orderedInstance: TraitInstance): voi
   const relation = data.trait[$orderedTargetsTrait].relation;
   const backing = ensureTraitInstance(ctx, relation[$internal].trait);
   (backing.orderedTraits ??= []).push(data);
+  listeners.revision++;
 }
 
 /**

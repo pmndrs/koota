@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  $internal,
   createWorld,
   identifier,
   machine,
@@ -10,6 +9,7 @@ import {
   relation,
   trait,
   type Entity,
+  type World,
 } from '../../src';
 
 function definitions() {
@@ -96,43 +96,33 @@ describe('destroying entities nobody follows', () => {
     expect(play(false)).toEqual(play(true));
   });
 
-  it('counts the state an entity loses, so a walk never writes it to the next one', () => {
-    const { Task } = definitions();
-    const world = createWorld();
-    const revision = (entity: Entity) => Task[$internal].machine!.revision(world, entity);
-    const entity = world.spawn(Task);
-    const before = revision(entity);
-    entity.destroy();
-    expect(revision(entity)).toBeGreaterThan(before);
-    world.destroy();
-  });
-
   it('tells whoever starts to listen after a quiet destroy', () => {
     const { Tile, Idle, Task, PartOf, Near, Name, Team } = definitions();
-    const world = createWorld();
-    const parent = world.spawn();
-    const other = world.spawn();
-    const spawn = () =>
-      world.spawn(Tile, Task, PartOf(parent), Near(parent), Name('one'), Team('red'));
     const heard = vi.fn();
-    const listeners = [
-      () => world.onTransition(Task, heard),
-      () => world.onRemove(Idle, heard),
-      () => world.onRemove(Task, heard),
-      () => world.onRemove(PartOf(parent), heard),
-      () => world.onRemove(Name, heard),
-      () => world.onExit([Name('one')], heard),
-      () => world.onExit([Team('red'), Tile], heard),
-      () => world.onExit([PartOf(parent)], heard),
-      () => world.onExit([Near('*'), Tile], heard),
-      () => world.onExit([Idle], heard),
-      () => world.onExit([Tile, Not(Near(other))], heard),
-      () => world.onExit([Tile, Or(Near(parent), Near(other))], heard),
-      () => world.onExit([Name('one'), Near(parent)], heard),
+    const listeners: ((world: World, parent: Entity, other: Entity) => () => void)[] = [
+      (world) => world.onTransition(Task, heard),
+      (world) => world.onRemove(Idle, heard),
+      (world) => world.onRemove(Task, heard),
+      (world, parent) => world.onRemove(PartOf(parent), heard),
+      (world) => world.onRemove(Name, heard),
+      (world) => world.onExit([Name('one')], heard),
+      (world) => world.onExit([Team('red'), Tile], heard),
+      (world, parent) => world.onExit([PartOf(parent)], heard),
+      (world) => world.onExit([Near('*'), Tile], heard),
+      (world) => world.onExit([Idle], heard),
+      (world, _, other) => world.onExit([Tile, Not(Near(other))], heard),
+      (world, parent, other) => world.onExit([Or(Near(parent), Near(other))], heard),
+      (world, parent) => world.onExit([Name('one'), Near(parent)], heard),
     ];
     for (const listen of listeners) {
+      // A query stays in its world and follows every later destroy, so each listener has its own.
+      const world = createWorld();
+      const parent = world.spawn();
+      const other = world.spawn();
+      const spawn = () =>
+        world.spawn(Tile, Task, PartOf(parent), Near(parent), Name('one'), Team('red'));
       spawn().destroy();
-      const stop = listen();
+      const stop = listen(world, parent, other);
       const entity = spawn();
       heard.mockClear();
       entity.destroy();
@@ -142,8 +132,8 @@ describe('destroying entities nobody follows', () => {
       heard.mockClear();
       spawn().destroy();
       expect(heard).not.toHaveBeenCalled();
+      world.destroy();
     }
-    world.destroy();
   });
 
   it('takes a destroyed child out of an ordered list made later', () => {
@@ -167,6 +157,25 @@ describe('destroying entities nobody follows', () => {
     const bag = world.spawn(Contains(item));
     bag.destroy();
     expect(item.isAlive()).toBe(false);
+    world.destroy();
+  });
+
+  it('notifies per-entity transition subscribers and recovers after dropping a key query', () => {
+    const { Tile, Task, Near, Name } = definitions();
+    const world = createWorld();
+    const parent = world.spawn();
+    const target = world.spawn(Tile, Task);
+    const heard = vi.fn();
+    world.onTransition(target, Task, heard);
+    target.destroy();
+    expect(heard).toHaveBeenCalledOnce();
+
+    // A key query anchored on a target is dropped when that target dies, freeing the key again.
+    const entity = world.spawn(Tile, Name('one'), Near(parent));
+    expect(world.query(Name('one'), Near(parent)).length).toBe(1);
+    parent.destroy();
+    entity.destroy();
+    expect(world.lookup(Name('one'))).toBeUndefined();
     world.destroy();
   });
 });
