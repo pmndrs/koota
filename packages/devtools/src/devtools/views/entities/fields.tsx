@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { getChildEntries, previewValue } from '../../model/value-preview';
 import { cx } from '../../ui/cx';
-import { Chevron } from '../../ui/icons';
-import { Row, RowKey, RowValue } from '../../ui/row';
+import { Fold } from '../../ui/fold';
+import { RowKey, RowValue } from '../../ui/row';
 import styles from './fields.module.css';
 
 export type ValuePath = string[];
@@ -31,20 +31,18 @@ function parseAs(current: Primitive, text: string): Primitive | undefined {
 
 interface FieldsProps {
   data: unknown;
-  depth?: number;
   /** Path from the root value to this one, used to address edits. */
   path?: ValuePath;
   onEdit: (path: ValuePath, value: unknown) => void;
 }
 
 /** Everything inside a value, one row each. */
-export function Fields({ data, depth = 0, path = [], onEdit }: FieldsProps) {
+export function Fields({ data, path = [], onEdit }: FieldsProps) {
   return getChildEntries(data).map(([key, child]) => (
     <Field
       key={key}
       name={key}
       data={child}
-      depth={depth}
       path={[...path, key]}
       onEdit={onEdit}
       editable={canEdit(data as object, key)}
@@ -62,43 +60,42 @@ interface FieldProps extends FieldsProps {
 export function Field({
   name,
   data,
-  depth = 0,
   path = [],
   onEdit,
   editable = false,
   defaultOpen = false,
 }: FieldProps) {
-  const [isOpen, setIsOpen] = useState(defaultOpen);
   const [isEditing, setIsEditing] = useState(false);
-  const canOpen = getChildEntries(data).length > 0;
   const isLeaf = isPrimitive(data);
 
-  const open = () => setIsOpen(!isOpen);
-  const startEditing = () => setIsEditing(true);
-
   return (
-    <>
-      <Row depth={depth} onClick={canOpen ? open : isLeaf && editable ? startEditing : undefined}>
-        <RowKey>{name}</RowKey>
-        {canOpen && <Chevron open={isOpen} />}
-        <RowValue>
-          {isLeaf && isEditing ? (
-            <ValueInput
-              value={data}
-              onDone={(next) => {
-                setIsEditing(false);
-                if (next !== undefined && next !== data) onEdit(path, next);
-              }}
-            />
-          ) : (
-            <span className={cx(!isLeaf && styles.quiet, isLeaf && editable && styles.editable)}>
-              {previewValue(data)}
-            </span>
-          )}
-        </RowValue>
-      </Row>
-      {canOpen && isOpen && <Fields data={data} depth={depth + 1} path={path} onEdit={onEdit} />}
-    </>
+    <Fold
+      canOpen={getChildEntries(data).length > 0}
+      defaultOpen={defaultOpen}
+      onClick={isLeaf && editable ? () => setIsEditing(true) : undefined}
+      row={
+        <>
+          <RowKey>{name}</RowKey>
+          <RowValue>
+            {isLeaf && isEditing ? (
+              <ValueInput
+                value={data}
+                onDone={(next) => {
+                  setIsEditing(false);
+                  if (next !== undefined && next !== data) onEdit(path, next);
+                }}
+              />
+            ) : (
+              <span className={cx(!isLeaf && styles.quiet, isLeaf && editable && styles.editable)}>
+                {previewValue(data)}
+              </span>
+            )}
+          </RowValue>
+        </>
+      }
+    >
+      <Fields data={data} path={path} onEdit={onEdit} />
+    </Fold>
   );
 }
 

@@ -1,7 +1,7 @@
 import type { Entity, Trait } from '@koota/core';
 import { useMemo } from 'react';
 import type { Editor } from '../../../types';
-import { formatSource, formatSourceTitle, getEditorUrl } from '../../model/debug-source';
+import { formatSourceTitle, getEditorUrl } from '../../model/debug-source';
 import { readLinkedEntities } from '../../model/entity-data';
 import {
   getSchemaKeys,
@@ -16,7 +16,16 @@ import { previewValue } from '../../model/value-preview';
 import { useTraitEntities, useWorldArchetypes, useWorldQueries } from '../../state/use-world-data';
 import { useWorld } from '../../state/use-world';
 import { Button } from '../../ui/button';
-import { Page, Property, Section } from '../../ui/page';
+import { SourceIcon } from '../../ui/icons';
+import {
+  Fact,
+  PageActions,
+  PageFacts,
+  PageHeader,
+  PageTitle,
+  Property,
+  Section,
+} from '../../ui/page';
 import { ArchetypeList } from '../archetypes/archetype-list';
 import { EntityList } from '../entities/entity-list';
 import { QueryList } from '../queries/query-list';
@@ -39,7 +48,6 @@ export function TraitDetail({ trait, editor }: TraitDetailProps) {
   const entities = useTraitEntities(world, trait);
   const relation = getTraitRelation(trait);
   const source = getTraitSource(trait);
-  const storage = getTraitStorage(world, trait);
   const schemaKeys = getSchemaKeys(trait);
   const archetypes = useWorldArchetypes(world).filter(
     ({ entities, instances }) => entities.length > 0 && instances.some((i) => i.trait === trait)
@@ -58,22 +66,22 @@ export function TraitDetail({ trait, editor }: TraitDetailProps) {
   }, [world, trait, relation, entities]);
 
   return (
-    <Page
-      icon={<TraitTypeBadge type={getTraitType(trait)} />}
-      title={getTraitName(trait)}
-      action={
-        source && (
-          <Button href={getEditorUrl(editor, source)} title={formatSourceTitle(source)}>
-            Source
-          </Button>
-        )
-      }
-    >
-      <Section label="Metadata" summary={`id:${trait.id} ${storage}`}>
-        <Property label="ID">{trait.id}</Property>
-        <Property label="Storage">{storage}</Property>
-        {source && <Property label="Source">{formatSource(source)}</Property>}
-      </Section>
+    <>
+      <PageHeader>
+        <TraitTypeBadge type={getTraitType(trait)} />
+        <PageTitle title={source && formatSourceTitle(source)}>{getTraitName(trait)}</PageTitle>
+        {source && (
+          <PageActions>
+            <Button icon href={getEditorUrl(editor, source)} tooltip="Open source">
+              <SourceIcon />
+            </Button>
+          </PageActions>
+        )}
+      </PageHeader>
+      <PageFacts>
+        <Fact label="id">{trait.id}</Fact>
+        <Fact label="storage">{getTraitStorage(world, trait)}</Fact>
+      </PageFacts>
 
       {schemaKeys.length > 0 && (
         <Section label="Schema">
@@ -86,26 +94,26 @@ export function TraitDetail({ trait, editor }: TraitDetailProps) {
       )}
 
       {relation && (
-        <Section label="Targets" count={targets.length}>
+        <Section label="Targets" meta={targets.length}>
           <EntityList entities={targets} />
         </Section>
       )}
 
       {archetypes.length > 0 && (
-        <Section label="Archetypes" summary={String(archetypes.length)}>
+        <Section label="Archetypes" meta={archetypes.length} defaultOpen={false}>
           <ArchetypeList archetypes={archetypes} />
         </Section>
       )}
 
       {queries.length > 0 && (
-        <Section label="Queries" summary={String(queries.length)}>
+        <Section label="Queries" meta={queries.length} defaultOpen={false}>
           <QueryList queries={queries} />
         </Section>
       )}
 
-      <Section label="Entities" count={entities.length}>
+      <Section label="Entities" meta={entities.length}>
         <EntityList entities={entities} />
       </Section>
-    </Page>
+    </>
   );
 }

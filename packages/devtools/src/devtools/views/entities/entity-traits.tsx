@@ -11,7 +11,7 @@ export function EntityTraits({ entity, label }: { entity: Entity; label: string 
   const traits = useEntityTraits(useWorld(), entity);
 
   return (
-    <Section label={label} count={traits.length}>
+    <Section label={label} meta={traits.length}>
       {traits.length === 0 && <Empty>No traits</Empty>}
       {[...traits].sort(compareTraitNames).map((trait) => (
         <EntityTraitRow key={trait.id} entity={entity} trait={trait} />

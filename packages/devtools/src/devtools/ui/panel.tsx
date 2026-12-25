@@ -8,6 +8,7 @@ import { createContext, useEffect, useState } from 'react';
 import { cx } from './cx';
 import styles from './panel.module.css';
 import theme from './theme.module.css';
+import { useTooltips } from './use-tooltips';
 
 /** The element of the panel, for overlays that cover it. */
 export const PanelContext = createContext<HTMLDivElement | null>(null);
@@ -55,6 +56,7 @@ export function Panel({ header, children, defaultPosition, isOpen }: PanelProps)
   const [element, setElement] = useState<HTMLDivElement | null>(null);
   const [position, setPosition] = useState(defaultPosition);
   const zoom = useZoomShortcuts();
+  const tooltips = useTooltips();
 
   const startDrag = (e: PointerEvent<HTMLDivElement>) => {
     const bar = e.currentTarget;
@@ -98,7 +100,7 @@ export function Panel({ header, children, defaultPosition, isOpen }: PanelProps)
         data-koota-devtools-root
         onKeyDown={keepTyping}
       >
-        <div ref={setElement} className={styles.panel}>
+        <div ref={setElement} className={styles.panel} {...tooltips}>
           <div className={styles.header} onPointerDown={startDrag}>
             {header}
           </div>

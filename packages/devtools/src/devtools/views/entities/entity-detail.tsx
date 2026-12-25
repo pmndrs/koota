@@ -1,11 +1,13 @@
 import type { Entity } from '@koota/core';
+import { getArchetypeName } from '../../model/archetype-groups';
 import { getEntityArchetype } from '../../model/archetypes';
 import { getEntityInfo } from '../../model/entity-info';
 import { useSend } from '../../state/use-nav';
 import { useWorld } from '../../state/use-world';
 import { Button } from '../../ui/button';
-import { Page, Property, Section } from '../../ui/page';
-import { ArchetypeRow } from '../archetypes/archetype-row';
+import { DestroyIcon } from '../../ui/icons';
+import { Link } from '../../ui/link';
+import { Fact, PageActions, PageFacts, PageHeader, PageTitle } from '../../ui/page';
 import { EntityGlyph } from './entity-glyph';
 import { EntityTraits } from './entity-traits';
 import { AddTrait } from './trait-picker';
@@ -20,31 +22,33 @@ export function EntityDetail({ entity }: { entity: Entity }) {
     send({ type: 'entity-destroyed', entity });
   };
 
+  const archetype = world.has(entity) ? getEntityArchetype(world, entity) : null;
+  const name = archetype && getArchetypeName(world, archetype);
+
   return (
-    <Page
-      icon={<EntityGlyph isWorld={info.isWorld} />}
-      title={info.label}
-      action={
-        <>
-          <Button danger title="Destroy this entity" onClick={destroy}>
-            Destroy
+    <>
+      <PageHeader>
+        <EntityGlyph isWorld={info.isWorld} />
+        <PageTitle>{info.label}</PageTitle>
+        <PageActions>
+          <Button icon danger tooltip="Destroy entity" onClick={destroy}>
+            <DestroyIcon />
           </Button>
           <AddTrait entity={entity} />
-        </>
-      }
-    >
-      <Section label="Metadata" summary={`id:${info.id} gen:${info.generation}`}>
-        <Property label="ID">{info.id}</Property>
-        <Property label="Generation">{info.generation}</Property>
-        <Property label="World">{info.worldId}</Property>
-        <Property label="Raw">{entity}</Property>
-      </Section>
-      {world.has(entity) && (
-        <Section label="Archetype">
-          <ArchetypeRow archetype={getEntityArchetype(world, entity)} />
-        </Section>
-      )}
+        </PageActions>
+      </PageHeader>
+      <PageFacts>
+        <Fact label="id" title={`Handle ${entity} in world ${info.worldId}`}>
+          {info.id}
+        </Fact>
+        <Fact label="gen">{info.generation}</Fact>
+        {archetype && name && (
+          <Fact label="archetype" title={name.title}>
+            <Link onClick={() => send({ type: 'open-archetype', archetype })}>{name.label}</Link>
+          </Fact>
+        )}
+      </PageFacts>
       <EntityTraits entity={entity} label="Traits" />
-    </Page>
+    </>
   );
 }

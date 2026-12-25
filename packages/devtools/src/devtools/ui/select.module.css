@@ -30,5 +30,6 @@
   position: absolute;
   right: 6px;
   display: flex;
+  color: var(--text-secondary);
   pointer-events: none;
 }

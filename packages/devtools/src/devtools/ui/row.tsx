@@ -1,23 +1,31 @@
-import type { HTMLAttributes, KeyboardEvent, ReactNode } from 'react';
+import type { CSSProperties, HTMLAttributes, KeyboardEvent, ReactNode } from 'react';
+import { createContext, useContext } from 'react';
 import { cx } from './cx';
 import styles from './row.module.css';
 
-interface RowProps extends HTMLAttributes<HTMLDivElement> {
-  /** How many levels the row is indented in a tree. */
+/** How many rows the ones below are inside of. */
+const Depth = createContext(0);
+
+export interface RowProps extends HTMLAttributes<HTMLDivElement> {
+  /** How many levels to set the row in by, for a tree that comes as a flat list. */
   depth?: number;
   /** Lights the row up without the mouse on it. */
   active?: boolean;
-  /** Skips the hover background, for rows that hold their own controls. */
-  flat?: boolean;
   disabled?: boolean;
+  /** Lets the name take several lines. The rest of the row stays beside the first. */
+  wrap?: boolean;
 }
 
 function clickOnEnter(e: KeyboardEvent<HTMLDivElement>) {
   if (e.key === 'Enter' && e.target === e.currentTarget) e.currentTarget.click();
 }
 
-/** One line of the panel. Every list, property and value is a row made of the parts below. */
-export function Row({ depth = 0, active, flat, disabled, onClick, ...props }: RowProps) {
+/**
+ * One line of the panel. Every list, property and value is a row made of the parts below. A row
+ * inside others has a line for each, straight down from its arrow.
+ */
+export function Row({ depth = 0, active, disabled, wrap, onClick, ...props }: RowProps) {
+  const level = useContext(Depth) + depth;
   const isClickable = onClick !== undefined && !disabled;
 
   return (
@@ -28,24 +36,36 @@ export function Row({ depth = 0, active, flat, disabled, onClick, ...props }: Ro
         styles.row,
         isClickable && styles.clickable,
         active && styles.active,
-        flat && styles.flat,
-        disabled && styles.disabled
+        disabled && styles.disabled,
+        wrap && styles.wrap
       )}
-      style={depth > 0 ? { paddingLeft: 8 + depth * 12 } : undefined}
+      style={{ '--level': level } as CSSProperties}
     />
   );
 }
 
 interface PartProps {
-  children: ReactNode;
+  children?: ReactNode;
   title?: string;
 }
 
-export function RowName(props: PartProps) {
-  return <span {...props} className={styles.name} />;
+interface RowNameProps extends PartProps {
+  /** For something with nothing in it. */
+  quiet?: boolean;
+  /** Marks the name as what the row adds to the one above it. */
+  added?: boolean;
 }
 
-/** The glyph before a name, grey for everything that is not an entity. */
+export function RowName({ quiet, added, ...props }: RowNameProps) {
+  return (
+    <span {...props} className={cx(styles.name, quiet && styles.quiet, added && styles.added)} />
+  );
+}
+
+/**
+ * The first column of a row: its arrow if it opens, else its glyph. Left empty it keeps names in
+ * line. It is grey for everything that is not an entity.
+ */
 export function RowIcon(props: PartProps) {
   return <span {...props} className={styles.icon} />;
 }
@@ -65,9 +85,26 @@ export function RowValue(props: PartProps) {
   return <span {...props} className={styles.value} />;
 }
 
-/** One of two figures at the right edge that line up from row to row. */
-export function RowCell(props: PartProps) {
-  return <span {...props} className={styles.cell} />;
+interface RowUsageProps extends PartProps {
+  bar?: ReactNode;
+  /** How long the bar is, from 0 to 1. */
+  length?: number;
+  /** How many characters the longest figure of the list has, so that all bars end in one line. */
+  digits: number;
+  /** For something with nothing in it. */
+  quiet?: boolean;
+}
+
+/** How large something is and how much of it is used, as a bar with the figure right after it. */
+export function RowUsage({ bar, length = 1, digits, quiet, children, title }: RowUsageProps) {
+  return (
+    <span className={cx(styles.usage, quiet && styles.quiet)} title={title}>
+      <span className={styles.bar}>
+        <span style={{ width: `max(4px, ${100 * length}%)` }}>{bar}</span>
+      </span>
+      <span style={{ width: `${digits}ch` }}>{children}</span>
+    </span>
+  );
 }
 
 /** How many of something there are, at the right edge. */
@@ -80,15 +117,16 @@ export function RowActions(props: PartProps) {
   return <span {...props} className={styles.actions} onClick={(e) => e.stopPropagation()} />;
 }
 
-/** What a row opens to, set in along a guide line. */
-export function RowChildren(props: PartProps) {
-  return <div {...props} className={styles.children} />;
+/** The rows inside a row, set in below it. */
+export function RowChildren({ children }: { children: ReactNode }) {
+  return <Depth.Provider value={useContext(Depth) + 1}>{children}</Depth.Provider>;
 }
 
 /** Says that there is nothing to list, where the first row would be. */
 export function Empty(props: PartProps) {
   return (
     <Row>
+      <RowIcon />
       <RowKey {...props} />
     </Row>
   );

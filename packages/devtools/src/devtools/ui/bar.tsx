@@ -1,23 +1,43 @@
-import type { HTMLAttributes, ReactNode } from 'react';
+import type { CSSProperties } from 'react';
+import { cx } from './cx';
 import styles from './bar.module.css';
 
-/** One whole split into parts that sit side by side, with what is free at the end. */
-export function Bar({ free, children }: { free: number; children: ReactNode }) {
+interface BarProps {
+  used: number;
+  capacity: number;
+  /** Cuts the bar into even slices, for several rooms that are too small to tell apart. */
+  slices?: number;
+}
+
+/** How much of its room a piece of storage uses. It is as large as what it sits in. */
+export function Bar({ used, capacity, slices = 1 }: BarProps) {
   return (
-    <div className={styles.bar}>
-      {children}
-      {free > 0 && <span className={styles.free} style={{ flexGrow: free }} />}
-    </div>
+    <span
+      className={cx(styles.bar, slices > 1 && styles.sliced)}
+      style={{ '--slices': slices } as CSSProperties}
+    >
+      <span className={styles.used} style={{ width: `${(100 * used) / capacity}%` }} />
+    </span>
   );
 }
 
-interface BarPartProps extends HTMLAttributes<HTMLButtonElement> {
-  /** The name of the part, which is not written on it. */
-  label: string;
-  /** How much of the whole it takes, in the unit of its siblings and the free part. */
-  size: number;
-}
-
-export function BarPart({ label, size, ...props }: BarPartProps) {
-  return <button {...props} aria-label={label} className={styles.part} style={{ flexGrow: size }} />;
+/**
+ * Where something is found along a range, which is cut into slices from start to end. A slice is
+ * brighter the more of it is taken, and dark where there is nothing. The range can be shorter than
+ * the bar, which it then starts.
+ */
+export function Marks({ shares, length = 1 }: { shares: number[]; length?: number }) {
+  return (
+    <span className={styles.bar}>
+      <span className={styles.marks} style={{ width: `${100 * length}%` }}>
+        {shares.map((share, i) => (
+          <span
+            key={i}
+            className={styles.mark}
+            style={{ opacity: share === 0 ? 0 : 0.35 + 0.65 * share }}
+          />
+        ))}
+      </span>
+    </span>
+  );
 }

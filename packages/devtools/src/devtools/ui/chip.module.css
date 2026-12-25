@@ -1,0 +1,13 @@
+.chip {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  min-width: 13px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  font-size: var(--text-2xs);
+  line-height: 13px;
+  text-align: center;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}

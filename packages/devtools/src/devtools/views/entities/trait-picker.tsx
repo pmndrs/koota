@@ -11,6 +11,7 @@ import {
 import { useWorldEntities, useWorldTraits } from '../../state/use-world-data';
 import { useWorld } from '../../state/use-world';
 import { Button } from '../../ui/button';
+import { AddIcon } from '../../ui/icons';
 import { Empty, Row, RowMeta, RowName } from '../../ui/row';
 import { ScrollArea } from '../../ui/scroll-area';
 import { Sheet } from '../../ui/sheet';
@@ -32,7 +33,9 @@ export function AddTrait({ entity }: { entity: Entity }) {
 
   return (
     <>
-      <Button onClick={() => setIsOpen(true)}>+ Add</Button>
+      <Button icon tooltip="Add trait" aria-expanded={isOpen} onClick={() => setIsOpen(true)}>
+        <AddIcon />
+      </Button>
       {isOpen && <TraitPicker entity={entity} onSelect={add} onClose={() => setIsOpen(false)} />}
     </>
   );

@@ -39,10 +39,15 @@ The UI is split into layers that only depend downward.
 
 The panel is small, dark and quiet. Every screen is composed from the primitives in `ui`, and a view only has styles of its own for what no other view shows.
 
-- Every line is a `Row`. Rows share one height and one left edge, so lists, properties and values line up on every screen.
+- Every line is a `Row`. Rows share one height and one right edge for figures, so lists, properties and values line up on every screen.
+- A page starts with a `PageHeader` made of a glyph, a `PageTitle` and `PageActions`, which are icons. `PageFacts` below it is a row of `Fact`s, each a rounded block with a quiet label above a value. A picture among them has the label and no block. A name in one can be a `Link`. Sections follow. Each piece is optional, and a page adds only what it needs.
+- A `Section` is a part of a page, with a line between it and a header or section above, as wide as its content. Sections never sit inside each other. Whatever is inside one is one tree of rows.
+- A `Fold` is a row that opens. The arrow of anything that opens is in the first column, where other rows have their icon. The rows inside it are set in along a line down from the arrow, which means no more than that they are inside it. Under the mouse, a row that leads to a page lights up from edge to edge, and one that opens in place only has its grey text lighten. An arrow means that rows appear below it. A row that adds others among those already there has an `UnfoldIcon` and says so, as in `show empty`, with how many in a `Chip`.
+- A `Branch` joins the rows of a tree where each row comes from the one it hangs under, such as archetypes. A path goes straight down and steps to the side only where it parts. The dot of a row is filled when there is something in it.
+- A `RowUsage` is a bar with its figure right after it. The bars of a list end in one line, so a short one stays next to its figure. Text that takes several lines keeps to its own column and never runs below a bar.
 - Color carries meaning. The accent is an entity, a badge is the type of a trait, and everything secondary is grey.
-- Space and a few hairlines separate things. There are no boxes and no bullets.
-- There is one `Button` for tabs, toggles, filters and actions. It has no background until it is hovered or active.
+- Everything is flat. Space and a few hairlines separate things, with no bullets. The facts of a page are the only thing in blocks.
+- There is one `Button` for tabs, toggles, filters and actions. It has no background until it is hovered or active. One that is only an icon has a `tooltip`, which names it once the mouse rests on it. From then on the others show theirs at once, until the mouse has been off them for a moment.
 - Filters narrow a list. When none is active everything shows.
 
 `ui/theme.module.css` is the only place colors, sizes and radii are defined.
@@ -52,13 +57,18 @@ The panel is small, dark and quiet. Every screen is composed from the primitives
 The pages follow how koota stores a world, and every row opens what it stands for.
 
 - An entity is in one archetype. An archetype is a set of table traits with the entities that hold them. A query is a set of terms that finds its entities in some of the archetypes.
-- The world page is the world as storage. A bar shows how the rows in use are split between archetypes and how many are free. Below it is the memory layout. An archetype that has held an entity has a table with a row for each entity and a column for each field. A sparse trait has columns of its own in which the row is the entity id.
+- The panel starts on the world page, which shows how the world stores its entities. An archetype that has held an entity has a table with a row for each entity. Each table has room of its own and doubles it when it is full, so each is a box of its own, as wide as its room and filled by the rows in use. The purple line below a box runs over the same rows and is marked where the entity also has a sparse trait. The boxes are right below the facts, and pointing at one names it. Spare rows are not added up, since no table can use the room of another.
+- Archetypes are grouped by the kind of entity they hold. Two are of a kind when they share more traits than they differ in. The boxes of a kind sit together, so a kind that is split over many tables looks cut up. Boxes of tables that nothing is in come last.
+- The tables and the sparse traits have a section each. The bar of a table is as long as its room next to the largest table of the list. The rows of a table are packed, so its bar fills from the left and the rest is spare.
+- The archetypes of a kind hang below each other. The first lists its traits, and each one below names those it adds. A tag that all of the kind hold comes first, or else a trait that few other kinds have. The world keeps its traits on an entity of its own, which is in an archetype like any other. It comes last and goes by `IsExcluded`, the tag that keeps it out of queries. A table that nothing is in stays for reuse, so it is folded away below its kind. Some entities change archetype many times a second, so a table that was seen in use keeps its row until the list is closed.
+- A sparse trait keeps its values by entity id, so its bar runs over the ids of the world and is marked where entities have the trait. Relations and identifiers are sparse as well. Its bar and its count of entities are in line with those of the tables. When a relation links entities to several others, the links have a line of their own.
+- A size is what the values take, with the spare rows. Typed fields such as `f32` have an exact size. Any other value counts as 8 bytes and the size starts with `~`, since the JavaScript engine decides what it takes, which was about half to one and a half times as much in the browsers we measured. The objects a value refers to, relations with many targets, identifiers and koota's own records are left out.
 - The entity list finds entities by name or id. It also spawns an empty entity and opens its page, where it takes traits and can be destroyed.
-- An archetype has no name, so it goes by its leading tag and the number of its other traits, as in `IsEnemy +5`.
+- On a page and in a label an archetype has a name. It goes by a tag that all of its kind hold and by what sets it apart from the others in use, as in `IsEnemy + Loot, Shield`. With no such tag it goes by the traits its kind shares, and leaves out those that more of the other kinds have too.
 - A sparse trait is not part of the archetype and is marked as sparse. A trait page says "moved to sparse" when the world took it out of the tables on its own.
 - A query is listed once the app has run it, by the terms it was written with.
 
-Hovering a tab names it. A tab shortens a large count, as in 9.2k. A more button joins the end of the row when the tabs do not all fit. Picking the tab that is already on screen shrinks the panel to that tab, and picking it again brings the panel back.
+Hovering a tab names it. A tab shortens a large count, as in 9.2k. Archetypes, queries and relations are used less, so they are behind the more button at the end of the row. One of them joins the row while it is on screen. Picking the tab that is already on screen shrinks the panel to that tab, and picking it again brings the panel back.
 
 ## Navigation
 

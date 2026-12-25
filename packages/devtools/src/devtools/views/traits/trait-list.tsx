@@ -53,7 +53,8 @@ export function TraitList({ traits }: { traits: Trait[] }) {
         <Button
           icon
           active={showFilters || types.size > 0 || onlyUsed}
-          title="Filter traits"
+          tooltip="Filter traits"
+          aria-expanded={showFilters}
           onClick={() => setShowFilters(!showFilters)}
         >
           <FilterIcon />

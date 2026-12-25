@@ -1,0 +1,21 @@
+.branch {
+  position: relative;
+  align-self: stretch;
+  flex-shrink: 0;
+}
+
+/* Out of the flow, so the height is that of the rest of the row */
+.branch svg {
+  position: absolute;
+  fill: none;
+  stroke: var(--text-muted);
+}
+
+.branch circle {
+  stroke: var(--text-secondary);
+}
+
+.branch .filled {
+  fill: var(--accent);
+  stroke: var(--accent);
+}

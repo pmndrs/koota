@@ -1,4 +1,3 @@
-import { useLayoutEffect, useRef, useState } from 'react';
 import { getTab, isTabHome, type NavState, type Tab } from '../state/nav';
 import { useSend } from '../state/use-nav';
 import { Button } from '../ui/button';
@@ -7,27 +6,17 @@ import { ArchetypeIcon, EntityIcon, GraphIcon, QueryIcon, TraitIcon, WorldIcon }
 import { Menu } from '../ui/menu';
 import { Row, RowCount, RowIcon, RowName } from '../ui/row';
 import { formatAltKey } from '../ui/use-hotkeys';
-import { useTooltips } from '../ui/use-tooltips';
 import styles from './header.module.css';
 
+/** The ones after the third are used less and wait behind the more button. */
 const TABS = [
   { tab: 'worlds', title: 'World', Icon: WorldIcon },
   { tab: 'entities', title: 'Entities', Icon: EntityIcon },
-  { tab: 'archetypes', title: 'Archetypes', Icon: ArchetypeIcon },
   { tab: 'traits', title: 'Traits', Icon: TraitIcon },
+  { tab: 'archetypes', title: 'Archetypes', Icon: ArchetypeIcon },
   { tab: 'queries', title: 'Queries', Icon: QueryIcon },
   { tab: 'graph', title: 'Relations', Icon: GraphIcon },
 ] as const;
-
-/**
- * Which tabs fit in the row. When some do not, the more button gets its room first and the tab
- * on screen always stays.
- */
-function fitTabs(widths: number[], room: number, active: number) {
-  if (widths.reduce((sum, width) => sum + width, 0) <= room) return TABS.map(() => true);
-  room -= 24 + widths[active];
-  return widths.map((width, i) => i === active || (room -= width) >= 0);
-}
 
 interface HeaderProps {
   nav: NavState;
@@ -37,32 +26,18 @@ interface HeaderProps {
 }
 
 /**
- * The tabs, with a menu at the end for the ones that do not fit. The tab on screen is all that
- * is left of the panel while it is minimized.
+ * The tabs used most, with a menu at the end for the others. One picked from the menu joins the row
+ * while it is on screen, and the tab on screen is all that is left of the panel once minimized.
  */
 export function Header({ nav, counts, isOpen, onToggle }: HeaderProps) {
   const send = useSend();
-  const row = useRef<HTMLDivElement>(null);
-  const tooltips = useTooltips();
-  const [size, setSize] = useState({ room: 0, widths: TABS.map(() => 0) });
-
-  const active = TABS.findIndex(({ tab }) => tab === getTab(nav));
-  const labels = TABS.map(({ tab }) => formatCount(counts[tab]));
-  const fits = fitTabs(size.widths, size.room, active);
-
-  // Digits are equally wide, so a tab only changes size when its count gains or loses one.
-  useLayoutEffect(() => {
-    if (!isOpen) return;
-    const tabs = [...row.current!.children].slice(0, TABS.length) as HTMLElement[];
-    setSize({ room: row.current!.offsetWidth, widths: tabs.map((tab) => tab.offsetWidth) });
-  }, [isOpen, labels.map((label) => label.length).join()]);
+  const active = TABS.find(({ tab }) => tab === getTab(nav))!;
 
   if (!isOpen) {
-    const { title, Icon } = TABS[active];
     return (
-      <Button title={`Show ${title} (${formatAltKey('M')})`} onClick={onToggle}>
-        <Icon />
-        <span>{labels[active]}</span>
+      <Button title={`Show ${active.title} (${formatAltKey('M')})`} onClick={onToggle}>
+        <active.Icon />
+        <span>{formatCount(counts[active.tab])}</span>
       </Button>
     );
   }
@@ -73,34 +48,33 @@ export function Header({ nav, counts, isOpen, onToggle }: HeaderProps) {
     else send({ type: 'show-tab', tab });
   };
 
+  const isInRow = (item: (typeof TABS)[number], i: number) => i < 3 || item === active;
+
   return (
-    <div ref={row} className={styles.tabs} {...tooltips}>
-      {TABS.map(({ tab, title, Icon }, i) => (
+    <div className={styles.tabs}>
+      {TABS.filter(isInRow).map(({ tab, title, Icon }) => (
         <Button
           key={tab}
-          active={i === active}
+          active={tab === active.tab}
           tooltip={title}
           hotkey={isTabHome(nav, tab) ? formatAltKey('M') : undefined}
-          hidden={!fits[i]}
           onClick={() => pick(tab)}
         >
           <Icon />
-          <span>{labels[i]}</span>
+          <span>{formatCount(counts[tab])}</span>
         </Button>
       ))}
-      {fits.includes(false) && (
-        <Menu title="More">
-          {TABS.filter((_, i) => !fits[i]).map(({ tab, title, Icon }) => (
-            <Row key={tab} onClick={() => pick(tab)}>
-              <RowIcon>
-                <Icon />
-              </RowIcon>
-              <RowName>{title}</RowName>
-              <RowCount>{counts[tab]}</RowCount>
-            </Row>
-          ))}
-        </Menu>
-      )}
+      <Menu title="More">
+        {TABS.filter((item, i) => !isInRow(item, i)).map(({ tab, title, Icon }) => (
+          <Row key={tab} onClick={() => pick(tab)}>
+            <RowIcon>
+              <Icon />
+            </RowIcon>
+            <RowName>{title}</RowName>
+            <RowCount>{counts[tab]}</RowCount>
+          </Row>
+        ))}
+      </Menu>
     </div>
   );
 }

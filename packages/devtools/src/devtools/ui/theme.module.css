@@ -18,6 +18,7 @@
   --surface-2: rgba(255, 255, 255, 0.1);
   --surface-3: rgba(255, 255, 255, 0.15);
   --border: #262626;
+  --guide: #383838;
   --backdrop: rgba(0, 0, 0, 0.4);
 
   --text: #d6d6dd;
@@ -26,6 +27,8 @@
 
   /* An entity is always the accent and a count is always grey */
   --accent: #519aba;
+  /* What is kept outside of the tables */
+  --sparse: #aaa0fa;
   --danger: #ff6b6b;
 
   /* Trait types. Poimandres mint, pink and light blue, Cursor Dark number gold, property lavender and string coral */
@@ -43,6 +46,7 @@
   /* Every line of the panel is one row tall and starts at the same edge */
   --row-height: 23px;
   --edge: 8px;
+  --indent: 12px;
   --header-height: 32px;
 
   --panel-width: 260px;

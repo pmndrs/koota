@@ -34,23 +34,49 @@ function forEachSparse(ctx: WorldContext, entity: Entity, visit: (instance: Trai
   }
 }
 
+/** Makes a test for whether an entity has at least one sparse trait of the app. */
+export function createSparseTest(world: World): (entity: Entity) => boolean {
+  // The bits to look for in each mask table. A world with no sparse traits has none.
+  const bitsByMasks = new Map<Uint32Array[], number>();
+  for (const trait of world.traits) {
+    const { splits, masks, bitflag } = world[$internal].traitInstances[trait.id]!;
+    if (splits || devtoolsTraits.has(trait)) continue;
+    bitsByMasks.set(masks, (bitsByMasks.get(masks) ?? 0) | bitflag);
+  }
+
+  return (entity) => {
+    const { entityId } = unpackEntity(entity);
+    for (const [masks, bits] of bitsByMasks) {
+      if ((masks[entityId >>> 10][(entityId & 1023) << 2] & bits) !== 0) return true;
+    }
+    return false;
+  };
+}
+
+/** The sparse traits of the entities, each with how many of them have it. The most common is first. */
+export function readSparseCounts(world: World, entities: readonly Entity[]): [Trait, number][] {
+  const counts = new Map<Trait, number>();
+  for (const entity of entities) {
+    forEachSparse(world[$internal], entity, ({ trait }) =>
+      counts.set(trait, (counts.get(trait) ?? 0) + 1)
+    );
+  }
+  return [...counts].sort((a, b) => b[1] - a[1]);
+}
+
 /** The archetypes a query can match. The world entity and its like are excluded from all of them. */
 function getArchetypes(world: World) {
   const { archetypes } = world[$internal];
   return archetypes.nodes.filter(({ instances }) => instances.every((i) => i.trait !== IsExcluded));
 }
 
-/**
- * The traits an entity holds in the order they were defined. None once it is destroyed. The world
- * entity is shown without the tag that keeps it out of queries, which is not the app's to remove.
- */
+/** The traits an entity holds in the order they were defined. None once it is destroyed. */
 export function readEntityTraits(world: World, entity: Entity): Trait[] {
   if (!world.has(entity)) return [];
   const ctx = world[$internal];
   const traits: Trait[] = getEntityArchetype(world, entity).instances.map(({ trait }) => trait);
   forEachSparse(ctx, entity, (instance) => traits.push(instance.trait));
-  const isWorld = entity === ctx.worldEntity;
-  return traits.filter((trait) => !isWorld || trait !== IsExcluded).sort((a, b) => a.id - b.id);
+  return traits.sort((a, b) => a.id - b.id);
 }
 
 /** The entities that hold a trait, the same ones a query for it would return. */

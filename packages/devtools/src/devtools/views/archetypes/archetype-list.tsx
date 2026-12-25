@@ -1,46 +1,186 @@
 import { useState } from 'react';
+import {
+  type ArchetypeGroup,
+  type ArchetypeNode,
+  nestArchetypes,
+  pickArchetypeGroups,
+  readArchetypeGroups,
+} from '../../model/archetype-groups';
 import { type Archetype, getArchetypeTraits } from '../../model/archetypes';
-import { matchesTraitFilter } from '../../model/trait-info';
-import { useWorldArchetypes } from '../../state/use-world-data';
+import { readTableSize } from '../../model/memory';
+import { getTraitName } from '../../model/trait-info';
+import { useSend } from '../../state/use-nav';
 import { useWorld } from '../../state/use-world';
-import { Section } from '../../ui/page';
-import { TextInput } from '../../ui/text-input';
-import { Toolbar } from '../../ui/toolbar';
+import { Bar } from '../../ui/bar';
+import { Branch } from '../../ui/branch';
+import { Chip } from '../../ui/chip';
+import { countDigits, formatAmount, formatCount } from '../../ui/format-count';
+import { withSize } from '../../ui/format-size';
+import { Chevron, UnfoldIcon } from '../../ui/icons';
+import { Row, RowIcon, RowKey, RowName, RowUsage } from '../../ui/row';
 import { VirtualList } from '../../ui/virtual-list';
-import { ArchetypeRow } from './archetype-row';
 
-export function ArchetypeList({ archetypes }: { archetypes: Archetype[] }) {
-  return (
-    <VirtualList
-      items={archetypes}
-      keyOf={(archetype) => archetype.id}
-      renderRow={(archetype) => <ArchetypeRow archetype={archetype} />}
-      emptyMessage="No archetypes"
-    />
-  );
+type Item =
+  | { type: 'archetype'; node: ArchetypeNode; place: Place | null }
+  /** Shows more rows among those above it. */
+  | { type: 'toggle'; id: string; label: string; count: number; isOpen: boolean }
+  /** Opens to the rows below it. */
+  | { type: 'fold'; id: string; label: string; count: number; isOpen: boolean }
+  | { type: 'gap'; id: string };
+
+/** Where a row hangs in the tree above it. See `Branch`. The first of a path has none. */
+interface Place {
+  levels: boolean[];
+  isNext: boolean;
 }
 
-/** What the world is made of. Archetypes that nothing is in now are folded away. */
-export function WorldArchetypeList() {
-  const archetypes = useWorldArchetypes(useWorld());
-  const [text, setText] = useState('');
-  const matches = archetypes.filter(
-    (archetype) =>
-      text === '' || getArchetypeTraits(archetype).some((trait) => matchesTraitFilter(trait, text))
-  );
-  const empty = matches.filter(({ entities }) => entities.length === 0);
+/** An archetype and all below it side by side, each with everything it adds. */
+function flatten({ children, ...node }: ArchetypeNode): ArchetypeNode[] {
+  const below = children.map((child) => ({ ...child, names: [...node.names, ...child.names] }));
+  return [{ ...node, children: [] }, ...below.flatMap(flatten)];
+}
+
+/** The rows of a tree. A path goes straight down and steps to the side only where it parts. */
+function listPaths(paths: ArchetypeNode[]): Item[] {
+  const items: Item[] = [];
+  const list = (nodes: ArchetypeNode[], levels: boolean[]) => {
+    const isNext = nodes.length === 1;
+    // A fourth step would leave no room for the names.
+    const rows = !isNext && levels.length === 2 ? nodes.flatMap(flatten) : nodes;
+    rows.forEach((node, i) => {
+      const place = { levels: isNext ? levels : [...levels, i < rows.length - 1], isNext };
+      items.push({ type: 'archetype', node, place });
+      list(node.children, place.levels);
+    });
+  };
+  for (const node of paths) {
+    items.push({ type: 'archetype', node, place: null });
+    list(node.children, []);
+  }
+  return items;
+}
+
+interface ArchetypeListProps {
+  archetypes: Archetype[];
+  /** See `RowUsage`. */
+  digits?: number;
+}
+
+/**
+ * Archetypes by the kind of entity they hold, each with how full its table is and how large next
+ * to the others. The first of a path lists its traits and every step down names those it adds.
+ * Tables that nothing is in are folded away below the others of their kind.
+ */
+export function ArchetypeList({ archetypes, digits }: ArchetypeListProps) {
+  const send = useSend();
+  const { stored, unused } = readArchetypeGroups(useWorld());
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const largest = Math.max(...archetypes.map(({ capacity }) => capacity));
+
+  // Some entities change archetype all the time, so one that was in use keeps its row.
+  const [seen] = useState(() => new WeakSet<Archetype>());
+  for (const archetype of archetypes) if (archetype.entities.length > 0) seen.add(archetype);
+
+  const toggle = (id: string) => {
+    const next = new Set(open);
+    if (!next.delete(id)) next.add(id);
+    setOpen(next);
+  };
+
+  const listGroup = (group: ArchetypeGroup, isShown: (archetype: Archetype) => boolean): Item[] => {
+    const empty = group.archetypes.filter((archetype) => !isShown(archetype)).length;
+    const [emptyId, smallId] = [`empty:${group.id}`, `small:${group.id}`];
+    const shown = open.has(emptyId) ? group.archetypes : group.archetypes.filter(isShown);
+    // A kind that is split over many starts with the largest of them.
+    const small = shown.length > 10 ? shown.length - 8 : 0;
+    const listed = open.has(smallId) ? shown : shown.slice(0, shown.length - small);
+
+    const listToggle = (id: string, label: string, count: number): Item[] =>
+      count > 0 ? [{ type: 'toggle', id, label, count, isOpen: open.has(id) }] : [];
+    return [
+      ...listPaths(nestArchetypes({ ...group, archetypes: listed })),
+      ...listToggle(smallId, 'smaller', small),
+      ...listToggle(emptyId, 'empty', empty),
+      { type: 'gap', id: `gap:${group.id}` },
+    ];
+  };
+
+  const listRest = (id: string, label: string, groups: ArchetypeGroup[]): Item[] => {
+    if (groups.length === 0) return [];
+    const isOpen = open.has(id);
+    const count = groups.flatMap(({ archetypes }) => archetypes).length;
+    const fold: Item = { type: 'fold', id, label, count, isOpen };
+    return isOpen ? [fold, ...groups.flatMap((group) => listGroup(group, () => true))] : [fold];
+  };
+
+  const groups = pickArchetypeGroups(stored, archetypes);
+  const inUse = groups.filter((group) => group.archetypes.some((a) => seen.has(a)));
+  const empty = groups.filter((group) => !inUse.includes(group));
+  const never = pickArchetypeGroups(unused, archetypes);
+
+  const renderRow = (item: Item) => {
+    if (item.type === 'gap') return <div style={{ height: 6 }} />;
+    if (item.type !== 'archetype') {
+      const { type, id, label, count, isOpen } = item;
+      return (
+        <Row aria-expanded={isOpen} onClick={() => toggle(id)}>
+          <RowIcon>
+            {type === 'fold' ? <Chevron open={isOpen} /> : <UnfoldIcon open={isOpen} />}
+          </RowIcon>
+          <RowKey>
+            {type === 'toggle' && (isOpen ? 'hide ' : 'show ')}
+            {label}
+          </RowKey>
+          <Chip>{formatCount(count)}</Chip>
+        </Row>
+      );
+    }
+
+    const { node, place } = item;
+    const { archetype, names, children } = node;
+    const { entities, capacity } = archetype;
+    const [first = 'No table traits', ...others] = names;
+    const spare = formatAmount(capacity - entities.length, 'spare row');
+    return (
+      <Row
+        wrap
+        title={getArchetypeTraits(archetype).map(getTraitName).join(', ')}
+        onClick={() => send({ type: 'open-archetype', archetype })}
+      >
+        <Branch
+          levels={place?.levels ?? []}
+          isNext={place?.isNext}
+          hasChildren={children.length > 0}
+          isFilled={entities.length > 0}
+        />
+        <RowName quiet={entities.length === 0} added={place !== null}>
+          {place ? names.join(', ') : first}
+          {!place && others.length > 0 && <RowKey>, {others.join(', ')}</RowKey>}
+        </RowName>
+        <RowUsage
+          bar={capacity > 0 && <Bar used={entities.length} capacity={capacity} />}
+          length={capacity / largest}
+          digits={digits ?? countDigits(largest)}
+          quiet={entities.length === 0}
+          title={capacity > 0 ? withSize(spare, readTableSize(archetype)) : undefined}
+        >
+          {formatCount(entities.length)}
+        </RowUsage>
+      </Row>
+    );
+  };
 
   return (
-    <>
-      <Toolbar>
-        <TextInput value={text} onChange={setText} placeholder="Search by trait" />
-      </Toolbar>
-      <ArchetypeList archetypes={matches.slice(0, matches.length - empty.length)} />
-      {empty.length > 0 && (
-        <Section label="Empty" summary={String(empty.length)}>
-          <ArchetypeList archetypes={empty} />
-        </Section>
-      )}
-    </>
+    <VirtualList
+      isUneven
+      items={[
+        ...inUse.flatMap((group) => listGroup(group, (archetype) => seen.has(archetype))),
+        ...listRest('empty', 'more empty', empty),
+        ...listRest('unused', 'never used', never),
+      ]}
+      keyOf={(item) => (item.type === 'archetype' ? item.node.archetype.id : item.id)}
+      renderRow={renderRow}
+      emptyMessage="No archetypes"
+    />
   );
 }

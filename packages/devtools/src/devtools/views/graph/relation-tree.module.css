@@ -1,6 +1,0 @@
-/* Leaves keep the space, so siblings line up whether or not they open */
-.toggle {
-  flex-shrink: 0;
-  width: 18px;
-  margin: 0 -3px;
-}

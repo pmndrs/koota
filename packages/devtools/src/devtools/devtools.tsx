@@ -14,7 +14,7 @@ import { Panel } from './ui/panel';
 import { ScrollArea } from './ui/scroll-area';
 import { useHotkeys } from './ui/use-hotkeys';
 import { ArchetypeDetail } from './views/archetypes/archetype-detail';
-import { WorldArchetypeList } from './views/archetypes/archetype-list';
+import { WorldArchetypeList } from './views/archetypes/world-archetype-list';
 import { EntityDetail } from './views/entities/entity-detail';
 import { WorldEntityList } from './views/entities/entity-list';
 import { RelationGraph } from './views/graph/relation-graph';

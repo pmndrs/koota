@@ -50,7 +50,7 @@ export function Sheet({ title, onBack, onClose, children }: SheetProps) {
         {title && (
           <Toolbar>
             {onBack && (
-              <Button icon onClick={onBack} title="Back">
+              <Button icon onClick={onBack} tooltip="Back">
                 ←
               </Button>
             )}
