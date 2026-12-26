@@ -78,6 +78,11 @@ export function Fact({ label, plain, title, children }: FactProps) {
   );
 }
 
+/** The heading of a group of rows. */
+export function SectionLabel({ children }: { children: ReactNode }) {
+  return <span className={styles.label}>{children}</span>;
+}
+
 interface SectionProps {
   label: string;
   /** A quiet detail after the label, such as how many rows there are. */
@@ -99,7 +104,7 @@ export function Section(props: SectionProps) {
         <RowIcon>
           <Chevron open={isOpen} />
         </RowIcon>
-        <span className={styles.label}>{label}</span>
+        <SectionLabel>{label}</SectionLabel>
         {meta !== undefined && <RowMeta>{meta}</RowMeta>}
         {info && <span className={styles.actions}>{info}</span>}
       </Row>

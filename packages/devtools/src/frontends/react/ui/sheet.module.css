@@ -8,6 +8,12 @@
   animation: backdropFadeIn 300ms ease-out;
 }
 
+/* Leaves the page to be seen and used */
+.clear {
+  background: none;
+  pointer-events: none;
+}
+
 .backdropExit {
   animation: backdropFadeOut 400ms ease-out forwards;
 }
@@ -54,10 +60,12 @@
   }
 }
 
-/* Leaves the page above it in view */
 .low {
   top: auto;
   max-height: calc(100% - var(--header-height));
+  border-color: var(--guide);
+  background: var(--bg-header);
+  pointer-events: auto;
 }
 
 .sheetExit {
