@@ -20,7 +20,7 @@ Every error has a stable code such as `[ENTITY_ALIVE]`, `[TRAIT_PRESENT]` or `[R
 
 - **Entity lifetime:** entity methods require a live entity. A stale handle cannot reach the entity that reused its id.
 - **Trait membership:** `set` and `changed` require the entity to have the trait, and a query view's `get` requires the entity to be in the query.
-- **Relation validity:** adding a pair requires a live target in the same world. Setting a pair requires it to exist.
+- **Relation validity:** adding a pair requires a live target in the same world. Setting a pair requires it to exist. A query and its modifiers require a target for a relation, or `'*'` for any.
 - **Required values:** adding a trait or pair requires every [required](../trait/introduction.md#required-fields) value.
 - **Identifier uniqueness:** assigning a key requires that no other entity holds it.
 - **Machine transitions:** changing states requires an allowed transition when a table is provided.
