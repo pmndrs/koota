@@ -21,11 +21,14 @@ export function bindSystem<A extends unknown[], R>(work: {
 }): System<A, R> {
   const id = systemCount++;
   const scope = { id, walks: work.walks } as SystemScope;
-  return (world, ...args) => {
+  const system: System<A, R> = (world, ...args) => {
     const ctx = world[$internal];
     const outer = ctx.system;
     const revision = ctx.archetypes.revision;
+    // A watcher that leaves while the system runs still hears of its end.
+    const watcher = ctx.systemWatcher;
     ctx.system = scope;
+    if (watcher !== null) watcher.start(system);
     try {
       const run = work.run;
       return run(world, ...args);
@@ -44,8 +47,10 @@ export function bindSystem<A extends unknown[], R>(work: {
           joinSchedule(ctx, id);
         }
       }
+      if (watcher !== null) watcher.end();
     }
   };
+  return system;
 }
 
 let systemCount = 0;

@@ -17,3 +17,9 @@ export type SystemScope = {
   /** Replaceable systems track compiled walks without keeping their worlds alive. */
   readonly walks?: { add(binding: ViewBinding): void };
 };
+
+/** Hears of each run of a system on a world, for tools such as the devtools. Koota has none itself. */
+export type SystemWatcher = {
+  start(system: System<any[], any>): void;
+  end(): void;
+};
