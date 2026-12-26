@@ -4,8 +4,15 @@ import { getEntityId } from '../entity/handle';
 import { setPage } from '../entity/page-table';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
-import { endStamps, markNewStamps, readStamp, setStamp, startStamps } from '../trait/membership';
-import type { TraitInstance } from '../trait/types';
+import {
+  createStamps,
+  endStamps,
+  markNewStamps,
+  readStamp,
+  setStamp,
+  startStamps,
+} from '../trait/membership';
+import type { Stamps, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { countArchetypeRows } from './archetypes';
 import { queueQueryRecheck } from './updates';
@@ -67,7 +74,7 @@ export function createTrackingReader(
 ) {
   const plain = findCandidateTerms(query.parameters);
   const born = ctx.reads;
-  const seen: Float64Array[] = [];
+  const seen = createStamps();
   query.reader = {
     born,
     last: 0,
@@ -88,7 +95,7 @@ export function createTrackingReader(
         startStamps(ctx, ctx.traitsByBit[g][31 - Math.clz32(bits & -bits)], type);
       }
     }
-    for (let p = 0; pairs !== null && p < pairs.length; p++) pairs[p].stamps = [];
+    for (let p = 0; pairs !== null && p < pairs.length; p++) pairs[p].stamps = createStamps();
   }
   if (plain !== null) bindTrackingStamps(ctx, query, query.reader);
   for (let c = 0; c < count; c++) {
@@ -186,7 +193,7 @@ function bindTrackingStamps(ctx: WorldContext, query: QueryInstance, reader: Tra
   reader.first = type === 'add' ? first.addedStamps : first.changedStamps;
 }
 
-function remainingAdded(stamps: Float64Array[][], eid: number, since: number) {
+function remainingAdded(stamps: Stamps[], eid: number, since: number) {
   for (let i = 0; i < stamps.length; i++) {
     if (readStamp(stamps[i], eid) <= since) return false;
   }
@@ -284,7 +291,7 @@ function testCandidates(
 function testMarked(
   ctx: WorldContext,
   reader: TrackingReader,
-  first: Float64Array[],
+  first: Stamps,
   candidates: QueryInstance,
   into: SparseSet
 ) {
@@ -294,7 +301,10 @@ function testMarked(
   let tested = -1;
   let passes = false;
   let entities: Entity[] = byId[0].entities;
-  for (let pageId = 0; pageId < marks.length; pageId++) {
+  // An entity is marked only where its trait has a stamp, so the pages of stamps cover the marks.
+  const held = first.held;
+  for (let h = 0; h < held.length; h++) {
+    const pageId = held[h];
     const marked = marks[pageId];
     if (marked === undefined) continue;
     const page = first[pageId];
@@ -326,6 +336,11 @@ function testMarked(
   }
 }
 
+/** Clears the marks of every page of stamps, which are all the pages that can hold one. */
+function clearMarks(marks: Uint32Array[], held: number[]) {
+  for (let h = 0; h < held.length; h++) marks[held[h]]?.fill(0);
+}
+
 /**
  * Reads the reader's batch into a set. It tests the entities of a plain query made from the
  * terms every match passes, in the lists that query's archetypes already keep, or every live
@@ -354,7 +369,7 @@ function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: Sparse
       const byRow = candidates.rowFilter !== null;
       const count = byRow ? countMarkedRows(candidates) : countArchetypeRows(nodes!);
       // The search reads at least eight stamps a page. A shorter list is tested whole.
-      if (!checkWrites || count > first.length << 3) limit = (count >> 1) + 1;
+      if (!checkWrites || count > first.held.length << 3) limit = (count >> 1) + 1;
       if (checkWrites && reader.marked < limit) {
         reader.marked += markNewStamps(first, reader.last, reader.marks, limit);
         if (reader.marked === 0) return;
@@ -363,7 +378,7 @@ function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: Sparse
     if (reader.marked < limit) {
       testMarked(ctx, reader, first!, candidates, into);
     } else {
-      if (reader.marked !== 0) for (let p = 0; p < reader.marks.length; p++) reader.marks[p]?.fill(0);
+      if (reader.marked !== 0) clearMarks(reader.marks, first!.held);
       if (nodes !== null && candidates.rowFilter === null && ctx.archetypes.leaving === undefined) {
         for (let n = 0; n < nodes.length; n++) {
           const entities = nodes[n].entities;

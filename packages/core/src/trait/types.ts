@@ -448,6 +448,6 @@ export type TraitInstanceArray = (TraitInstance | undefined)[];
 
 /**
  * For each entity, by entity page, the world's read count at its last event of one kind. Zero means
- * never.
+ * never. `held` lists the ids of the pages the table holds, lowest first.
  */
-export type Stamps = Float64Array[];
+export type Stamps = Float64Array[] & { held: number[] };

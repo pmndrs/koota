@@ -670,6 +670,16 @@ describe('Query modifiers', () => {
     expect(members(world.query(Changed(Position)))).toEqual([replacement]);
   });
 
+  it('reports a change to an entity spawned after thousands without the trait', () => {
+    const Changed = createChanged();
+    for (let i = 0; i < 5000; i++) world.spawn();
+    const entities = Array.from({ length: 2000 }, () => world.spawn(Position));
+    world.query(Changed(Position));
+
+    entities[1200].set(Position, { x: 1 });
+    expect(members(world.query(Changed(Position)))).toEqual([entities[1200]]);
+  });
+
   it('should track Changed on a relation', () => {
     const ChildOf = relation({ store: { order: 0 } });
     const Changed = createChanged();
