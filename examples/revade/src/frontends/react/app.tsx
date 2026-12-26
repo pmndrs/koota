@@ -1,4 +1,5 @@
 import type { World } from 'koota';
+import { Devtools } from 'koota/devtools/react';
 import { WorldProvider } from 'koota/react';
 import { useEffect } from 'react';
 import { playerActions } from '../../player/actions';
@@ -15,6 +16,7 @@ export function App({ world }: { world: World }) {
   return (
     <WorldProvider world={world}>
       <Revade />
+      <Devtools world={world} />
     </WorldProvider>
   );
 }

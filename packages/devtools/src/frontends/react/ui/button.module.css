@@ -1,0 +1,45 @@
+.button {
+  all: unset;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 3px 6px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+.button:hover,
+.button:focus-visible,
+.active {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.icon {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+}
+
+/* The glyph is what lines up with the edge, and not the room around it */
+.icon:first-child {
+  margin-left: -3px;
+}
+
+.icon:last-child {
+  margin-right: -3px;
+}
+
+.danger:hover {
+  background: color-mix(in srgb, var(--danger) 20%, transparent);
+  color: var(--danger);
+}

@@ -1,0 +1,748 @@
+import {
+  $internal,
+  createWorld,
+  type Entity,
+  f32,
+  getEntityId,
+  identifier,
+  machine,
+  Read,
+  relation,
+  system,
+  type Trait,
+  trait,
+} from '@koota/core';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { replaceableSystem } from '@koota/core/src/system/replace';
+import { IsDevtoolsHovered, IsDevtoolsInspecting, IsDevtoolsSelected } from '../src';
+import { Devtools } from '../src/frontends/react/devtools';
+import { getTraitName } from '../src/traits/trait-info';
+
+const Health = trait({ amount: 100, max: 100 });
+const IsPlayer = trait();
+const Name = identifier();
+const WireId = identifier<number>();
+
+const getCount = (tab: string) => Number(screen.getByLabelText(tab).textContent);
+/** Picks a tab, from behind the more button when it is not in the row. */
+const openTab = (tab: string) => {
+  if (!screen.queryByLabelText(tab)) fireEvent.click(screen.getByLabelText('More'));
+  fireEvent.click(screen.queryByLabelText(tab) ?? screen.getByText(tab));
+};
+
+/** The block under the title with this label. */
+const getFact = (label: string) => screen.getByText(label).parentElement!;
+
+const pressAlt = (code: string) => fireEvent.keyDown(window, { code, altKey: true });
+
+/** Lets the panel catch up with the world. */
+const refresh = () => {
+  act(() => {
+    vi.advanceTimersByTime(100);
+  });
+};
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  // jsdom has no layout to observe.
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  );
+});
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('Devtools', () => {
+  it('follows the entities and traits of a world', () => {
+    const world = createWorld();
+    render(<Devtools world={world} />);
+    const empty = getCount('Entities');
+
+    const player = world.spawn(Health);
+    world.spawn(Health, IsPlayer);
+    refresh();
+    expect(getCount('Entities')).toBe(empty + 2);
+
+    openTab('Traits');
+    expect(screen.getByText(getTraitName(Health))).toBeTruthy();
+    expect(screen.getByText(getTraitName(IsPlayer))).toBeTruthy();
+
+    player.destroy();
+    refresh();
+    expect(getCount('Entities')).toBe(empty + 1);
+
+    world.reset();
+    refresh();
+    expect(getCount('Entities')).toBe(empty);
+
+    world.destroy();
+    refresh();
+    expect(getCount('Entities')).toBe(0);
+  });
+
+  it('moves on to the next world of a list when the one on screen is destroyed', () => {
+    const [first, second] = [createWorld(), createWorld()];
+    second.spawn(Health);
+
+    render(<Devtools world={[first, second]} />);
+    expect(getCount('World')).toBe(2);
+    expect(getCount('Entities')).toBe(first.entities.length);
+
+    first.destroy();
+    refresh();
+    expect(getCount('World')).toBe(1);
+    expect(getCount('Entities')).toBe(second.entities.length);
+  });
+
+  it('counts the queries an app runs without adding any', () => {
+    const world = createWorld();
+    world.spawn(Health);
+    render(<Devtools world={world} />);
+    for (const tab of ['Entities', 'Archetypes', 'Traits', 'World', 'Queries']) openTab(tab);
+    refresh();
+    expect(getCount('Queries')).toBe(0);
+
+    world.query(Health);
+    refresh();
+    expect(getCount('Queries')).toBe(1);
+  });
+
+  it('shrinks to the tab on screen when that tab is picked again', () => {
+    const world = createWorld();
+    render(<Devtools world={world} />);
+
+    openTab('Entities');
+    expect(screen.getByLabelText('Traits')).toBeTruthy();
+    openTab('Entities');
+    expect(screen.queryByLabelText('Traits')).toBeNull();
+
+    world.spawn();
+    refresh();
+    const pill = screen.getByTitle(/^Show Entities/);
+    expect(Number(pill.textContent)).toBe(world.entities.length);
+
+    fireEvent.click(pill);
+    expect(screen.getByLabelText('Traits')).toBeTruthy();
+  });
+
+  it('shows the entity the app selects', () => {
+    const world = createWorld();
+    const [first, second] = [world.spawn(IsDevtoolsSelected), world.spawn()];
+    const getTitle = (entity: Entity) => screen.queryByText(`Entity ${getEntityId(entity)}`);
+
+    // Selected before the panel was there.
+    render(<Devtools world={world} />, { wrapper: StrictMode });
+    expect(getTitle(first)).toBeTruthy();
+
+    openTab('Traits');
+    refresh();
+    act(() => second.add(IsDevtoolsSelected));
+    expect(getTitle(second)).toBeTruthy();
+    expect([...world.query(IsDevtoolsSelected)]).toEqual([second]);
+
+    second.remove(IsDevtoolsSelected);
+    refresh();
+    expect(getTitle(second)).toBeNull();
+    // Back on the list of the tab it was selected from.
+    expect(screen.getByLabelText('Filter traits')).toBeTruthy();
+  });
+
+  it('filters traits from a sheet that stays open while values are picked', () => {
+    const world = createWorld();
+    world.spawn(IsPlayer);
+    world.spawn(Health).destroy();
+    render(<Devtools world={world} />);
+    openTab('Traits');
+
+    fireEvent.click(screen.getByLabelText('Filter traits'));
+    fireEvent.click(screen.getByRole('button', { name: /^tag/, pressed: false }));
+    expect(screen.queryByText(getTraitName(Health))).toBeNull();
+    expect(screen.getByText(getTraitName(IsPlayer))).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /struct of arrays/, pressed: false }));
+    expect(screen.getByText(getTraitName(Health))).toBeTruthy();
+
+    // No entity has it any more.
+    fireEvent.click(screen.getByRole('button', { name: /hide unused/, pressed: false }));
+    expect(screen.queryByText(getTraitName(Health))).toBeNull();
+    fireEvent.click(screen.getByText('clear'));
+    expect(screen.getByText(getTraitName(Health))).toBeTruthy();
+  });
+
+  it('names an entity by its identifier and finds it by name or id', () => {
+    const world = createWorld();
+    const kris = world.spawn(WireId(123), Name('kris'));
+    const { container } = render(<Devtools world={world} />);
+    openTab('Entities');
+
+    const search = (text: string) =>
+      fireEvent.change(screen.getByPlaceholderText(/^Search/), { target: { value: text } });
+    search('nobody');
+    expect(screen.getByText('No entities')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Clear'));
+    expect(screen.queryByText('No entities')).toBeNull();
+    expect(screen.queryByLabelText('Clear')).toBeNull();
+    for (const text of ['KRIS', `entity ${getEntityId(kris)}`]) {
+      search(text);
+      expect(screen.queryByText('No entities')).toBeNull();
+    }
+
+    act(() => kris.add(IsDevtoolsSelected));
+    expect(screen.getByText('kris', { selector: 'h2, [class*=title]' })).toBeTruthy();
+    kris.add(Name('sam'));
+    refresh();
+    expect(container.textContent).not.toContain('kris');
+    expect(container.textContent).toContain('sam');
+  });
+
+  it('edits the fields of a trait', () => {
+    const world = createWorld();
+    const Ship = trait({ speed: 1, isFiring: false, position: [1, 2, 3] });
+    const ship = world.spawn(Ship, IsDevtoolsSelected);
+    render(<Devtools world={world} />);
+    fireEvent.click(screen.getByText(getTraitName(Ship), { selector: '[aria-expanded] *' }));
+
+    // A name and its values share a row, which has inputs only while it is edited.
+    const row = (name: string) => screen.getByText(name).parentElement!;
+    const edit = (clicked: HTMLElement, label: string, value: string, key: string) => {
+      fireEvent.click(clicked);
+      const input = screen.getByLabelText<HTMLInputElement>(label);
+      expect(document.activeElement).toBe(input);
+      fireEvent.change(input, { target: { value } });
+      fireEvent.keyDown(input, { key });
+      expect(screen.queryByLabelText(label)).toBeNull();
+    };
+    edit(row('speed'), 'speed', '2.5', 'Enter');
+    edit(row('speed'), 'speed', '9', 'Escape');
+    edit(row('speed'), 'speed', 'fast', 'Enter');
+    edit(within(row('position')).getByText('2'), 'position 1', '-4', 'Enter');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'isFiring' }));
+    expect(ship.get(Ship)).toEqual({ speed: 2.5, isFiring: true, position: [1, -4, 3] });
+
+    // Follows the app.
+    ship.set(Ship, { speed: 7 });
+    refresh();
+    expect(within(row('speed')).getByText('7')).toBeTruthy();
+  });
+
+  it('keeps what is typed in the panel from the app', () => {
+    render(<Devtools world={createWorld()} />);
+    openTab('Entities');
+    const onKeyDown = vi.fn();
+    window.addEventListener('keydown', onKeyDown);
+
+    fireEvent.keyDown(screen.getByPlaceholderText(/^Search/), { key: 'w' });
+    expect(onKeyDown).not.toHaveBeenCalled();
+    window.removeEventListener('keydown', onKeyDown);
+  });
+
+  it('inspects with a hotkey until an entity is picked in the app', () => {
+    const world = createWorld();
+    const entity = world.spawn();
+    render(<Devtools world={world} defaultOpen={false} />);
+
+    pressAlt('KeyI');
+    expect(world.has(IsDevtoolsInspecting)).toBe(true);
+    expect(screen.getByPlaceholderText('Click one, Esc to stop')).toBeTruthy();
+
+    act(() => entity.add(IsDevtoolsHovered));
+    fireEvent.keyDown(window, { code: 'Escape' });
+    expect(world.has(IsDevtoolsInspecting)).toBe(false);
+    expect(screen.getByPlaceholderText('Search or Alt+I to inspect')).toBeTruthy();
+    expect(entity.has(IsDevtoolsHovered)).toBe(false);
+
+    pressAlt('KeyI');
+    act(() => entity.add(IsDevtoolsSelected));
+    expect(screen.getByText(`Entity ${getEntityId(entity)}`)).toBeTruthy();
+    expect(world.has(IsDevtoolsInspecting)).toBe(false);
+  });
+
+  it('minimizes with a hotkey, which ends inspecting', () => {
+    const world = createWorld();
+    render(<Devtools world={world} />);
+
+    pressAlt('KeyI');
+    pressAlt('KeyM');
+    expect(screen.queryByLabelText('Spawn entity')).toBeNull();
+    expect(world.has(IsDevtoolsInspecting)).toBe(false);
+
+    pressAlt('KeyM');
+    expect(screen.getByLabelText('Spawn entity')).toBeTruthy();
+  });
+
+  it('spawns an entity from the list and destroys it from its page', () => {
+    const world = createWorld();
+    render(<Devtools world={world} />);
+    const before = [...world.entities];
+
+    openTab('Entities');
+    fireEvent.click(screen.getByLabelText('Spawn entity'));
+    const [spawned] = world.entities.filter((entity) => !before.includes(entity));
+    expect(screen.getByText(`Entity ${getEntityId(spawned)}`)).toBeTruthy();
+
+    fireEvent.click(screen.getByLabelText('Destroy entity'));
+    expect(world.has(spawned)).toBe(false);
+    expect(screen.queryByLabelText('Destroy entity')).toBeNull();
+    refresh();
+    expect(getCount('Entities')).toBe(before.length);
+  });
+
+  it('shows all of a text that is cut once the mouse rests on it', () => {
+    const world = createWorld();
+    const Canvas = trait({ label: 'the canvas of the frame rate panel' });
+    world.spawn(Canvas, IsDevtoolsSelected);
+    render(<Devtools world={world} />);
+    fireEvent.click(screen.getByText(getTraitName(Canvas), { selector: '[aria-expanded] *' }));
+    // jsdom has no layout, so nothing is ever cut.
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(100);
+
+    const value = screen.getByText('"the canvas of the frame rate panel"');
+    fireEvent.mouseEnter(value);
+    fireEvent.mouseMove(value);
+    const tooltip = screen.getByText('the canvas of the frame rate panel');
+    const isShown = () => tooltip.closest('[data-tooltips=true]') !== null;
+    expect(isShown()).toBe(false);
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(isShown()).toBe(true);
+  });
+
+  it('leads from an entity to its archetype', () => {
+    // Lists only render the rows in view, and jsdom has no layout.
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(500);
+    const world = createWorld();
+    const entity = world.spawn(Health, IsDevtoolsSelected);
+    world.spawn(Health);
+    render(<Devtools world={world} />);
+    expect(within(getFact('id')).getByText(getEntityId(entity))).toBeTruthy();
+    // Two numbers of about 8 bytes.
+    expect(within(getFact('size')).getByText('~16 B')).toBeTruthy();
+
+    entity.add(IsPlayer);
+    refresh();
+    fireEvent.click(screen.getByTitle(`${getTraitName(Health)}, ${getTraitName(IsPlayer)}`));
+    expect(within(getFact('rows')).getByText('1')).toBeTruthy();
+    expect(within(getFact('spare')).getByText('3')).toBeTruthy();
+  });
+
+  it('goes back to a query as it was left', () => {
+    // Lists only render the rows in view, and jsdom has no layout.
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(500);
+    const world = createWorld();
+    world.spawn(Health, IsPlayer);
+    world.query(Health, IsPlayer);
+    render(<Devtools world={world} />);
+
+    openTab('Queries');
+    const name = `${getTraitName(Health)}, ${getTraitName(IsPlayer)}`;
+    refresh();
+    fireEvent.click(screen.getByText(name));
+    fireEvent.click(screen.getByText('Archetypes'));
+    expect(screen.queryByTitle(name)).toBeNull();
+    fireEvent.click(screen.getByText(getTraitName(Health)));
+    expect(getFact('storage')).toBeTruthy();
+
+    fireEvent.click(screen.getByLabelText(`Back to ${name}`));
+    expect(screen.getByText('Terms')).toBeTruthy();
+    expect(screen.queryByTitle(name)).toBeNull();
+    fireEvent.click(screen.getByLabelText('Back to Queries'));
+    expect(screen.getByPlaceholderText('Search by trait')).toBeTruthy();
+    expect(screen.queryByLabelText(/^Back/)).toBeNull();
+  });
+
+  it('shows how full and how large each table is and which of its entities have sparse traits', () => {
+    const world = createWorld();
+    const IsPicked = trait().setStorage('sparse');
+    for (let i = 0; i < 5; i++) world.spawn(Health);
+    world.spawn(Health, IsPicked);
+    render(<Devtools world={world} />);
+
+    // The world's own entity has a table too.
+    expect(within(getFact('tables')).getByText('2')).toBeTruthy();
+    expect(within(getFact('sparse')).getByText('1')).toBeTruthy();
+    const box = screen.getByLabelText(`${getTraitName(Health)}, 6 rows, 2 spare`);
+    fireEvent.mouseMove(box);
+    expect(screen.getByText('6 rows, 2 spare')).toBeTruthy();
+    fireEvent.mouseMove(box.querySelector('[data-part=marks]')!);
+    expect(screen.getByText(`${getTraitName(IsPicked)}, 1 of 6 rows`)).toBeTruthy();
+
+    fireEvent.click(box);
+    expect(screen.getByText('amount, max')).toBeTruthy();
+    // Two numbers of about 8 bytes in each of the 8 rows.
+    expect(within(getFact('rows')).getByText('6')).toBeTruthy();
+    expect(within(getFact('size')).getByText('~130 B')).toBeTruthy();
+    const table = screen.getByLabelText('6 of 8 rows in use');
+    fireEvent.mouseMove(table.querySelector('[data-part=used]')!);
+    expect(screen.getByText('6 of 8 rows in use, ~96 B')).toBeTruthy();
+    fireEvent.mouseMove(table.querySelector('[data-part=spare]')!);
+    expect(screen.getByText('2 spare rows, ~32 B')).toBeTruthy();
+    fireEvent.mouseMove(table.querySelector('[data-part=marks]')!);
+    expect(screen.getByText(`${getTraitName(IsPicked)}, 1 of 6 rows`)).toBeTruthy();
+    expect(screen.queryByText('World traits')).toBeNull();
+  });
+
+  it('shows which traits split a kind of entity over several tables', () => {
+    // Lists only render the rows in view, and jsdom has no layout.
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(500);
+    const world = createWorld();
+    const [IsEnemy, Position, Loot, Shield] = [trait(), trait({ x: 0 }), trait({ n: 0 }), trait()];
+    for (let i = 0; i < 3; i++) world.spawn(IsEnemy, Health, Position);
+    for (let i = 0; i < 2; i++) world.spawn(IsEnemy, Health, Position, Loot);
+    world.spawn(IsEnemy, Health, Position, Loot, Shield);
+    world.spawn(IsPlayer, Health);
+    // It leaves a table behind that nothing is in.
+    world.spawn(IsEnemy, Health).destroy();
+    render(<Devtools world={world} />);
+
+    fireEvent.click(screen.getByText('Tables'));
+    const [enemy, health, position, loot, shield] = [IsEnemy, Health, Position, Loot, Shield].map(
+      getTraitName
+    );
+    const listed = () => screen.getAllByRole('button').map((row) => row.textContent);
+    // The first table lists its traits and the others what they add to the one above.
+    const added = [`2${loot}`, `1${shield}`];
+    expect(listed()).toEqual(expect.arrayContaining([`3${enemy}, ${health}, ${position}`, ...added]));
+    expect(listed()).toContain(`1${getTraitName(IsPlayer)}, ${health}`);
+    // The world's own entity is in an archetype like any other.
+    expect(listed()).toContain('1IsExcluded');
+    expect(screen.getByLabelText(`${enemy}, ${health}, ${position}, 3 rows, 1 spare`)).toBeTruthy();
+
+    fireEvent.click(screen.getByText('show empty'));
+    expect(listed()).toEqual(
+      expect.arrayContaining([`0${enemy}, ${health}`, `3${position}`, ...added])
+    );
+    fireEvent.click(screen.getByText('hide empty'));
+    expect(listed()).not.toContain(`0${enemy}, ${health}`);
+
+    fireEvent.click(screen.getByText(shield));
+    expect(screen.getByText(/^Archetype \d+$/)).toBeTruthy();
+  });
+
+  it('draws how the tables in use differ and opens one', () => {
+    const world = createWorld();
+    const [Position, Loot, Shield] = [trait({ x: 0 }), trait({ n: 0 }), trait()];
+    const [thief] = [1, 2, 3].map(() => world.spawn(Health, Position, Loot));
+    world.spawn(Health, Position, Loot, IsPlayer);
+    // The table it was in without either of the two is empty again.
+    thief.remove(Loot);
+    thief.add(Shield);
+    render(<Devtools world={world} />);
+    openTab('Archetypes');
+
+    const [health, loot, shield, player] = [Health, Loot, Shield, IsPlayer].map(getTraitName);
+    const getTable = (trait: string) =>
+      within(screen.getByText(trait).closest<HTMLElement>('[transform]')!);
+    expect(getTable(player).queryByText(loot)).toBeNull();
+    expect(getTable(shield).getByText(loot)).toBeTruthy();
+    // Only the first table lists the traits that all of them have.
+    expect(screen.getAllByText(health)).toHaveLength(1);
+
+    const table = screen.getByText(shield).closest('[transform]')!;
+    fireEvent.mouseEnter(table);
+    expect(screen.getAllByText(health)).toHaveLength(2);
+    fireEvent.click(table);
+    expect(within(getFact('rows')).getByText('1')).toBeTruthy();
+
+    fireEvent.click(screen.getByLabelText('Back to Archetypes'));
+    expect(screen.getByLabelText('Fit to view')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('List'));
+    expect(screen.queryByLabelText('Fit to view')).toBeNull();
+  });
+
+  it('lists the tag that keeps the world out of queries, which cannot be removed', () => {
+    const world = createWorld();
+    world.add(IsPlayer);
+    render(<Devtools world={world} />);
+
+    const getRow = (name: string) => screen.getByText(name).closest<HTMLElement>('div')!;
+    expect(within(getRow('IsExcluded')).queryByLabelText('Remove trait')).toBeNull();
+    fireEvent.click(within(getRow(getTraitName(IsPlayer))).getByLabelText('Remove trait'));
+    expect(world.has(IsPlayer)).toBe(false);
+  });
+
+  it('lists what each sparse trait and relation keeps', () => {
+    const world = createWorld();
+    const Selected = trait({ since: f32(0) }).setStorage('sparse');
+    const Likes = relation();
+    const ChildOf = relation({ exclusive: true });
+    const Idle = trait();
+    const Work = machine({ states: { Idle }, initial: Idle });
+    const [a, b] = [world.spawn(Selected, Work), world.spawn()];
+    world.spawn(Likes(a), Likes(b), ChildOf(a));
+    render(<Devtools world={world} />);
+
+    fireEvent.click(screen.getByText('Sparse'));
+    const getRow = (trait: Trait) =>
+      screen.getByText(getTraitName(trait)).closest<HTMLElement>('[role=button]')!;
+    expect(getRow(Selected).textContent).toMatch(/1$/);
+    // A typed field takes 4 bytes for each of 1024 entity ids.
+    expect(within(getRow(Selected)).getByTitle('Kept by entity id, 4 KB')).toBeTruthy();
+    // One entity is linked to two others by one relation, and never to more than one by the other.
+    expect(getRow(Likes[$internal].trait).textContent).toMatch(/1$/);
+    expect(getFact('links').textContent).toBe('links2');
+    // The state of a machine starts out here.
+    expect(getRow(Idle).textContent).not.toContain('moved here');
+
+    fireEvent.click(screen.getByText('Sparse'));
+    expect(screen.queryByText('links')).toBeNull();
+  });
+
+  it('shows how much a trait churns until koota makes it sparse', () => {
+    const world = createWorld();
+    const IsStunned = trait();
+    const entity = world.spawn(Health);
+    const stun = (times: number) => {
+      for (let i = 0; i < times; i++) {
+        entity.add(IsStunned);
+        entity.remove(IsStunned);
+      }
+    };
+    stun(48);
+    render(<Devtools world={world} />);
+
+    const getHeading = (label: string) => screen.getByText(label).closest('[role=button]')!;
+    expect(getHeading('Churning').textContent).toBe('Churning1');
+    fireEvent.mouseEnter(screen.getByLabelText('About churn'));
+    expect(screen.getByText(/Koota makes it sparse/)).toBeTruthy();
+    fireEvent.mouseLeave(screen.getByLabelText('About churn'));
+
+    fireEvent.click(screen.getByText('Churning'));
+    fireEvent.click(screen.getByText('75%'));
+    expect(screen.getByText('removals').closest('div')!.textContent).toBe('removals48 of 64');
+    expect(screen.getByText('small tables').closest('div')!.textContent).toBe('small tables0 of 8');
+
+    stun(16);
+    refresh();
+    expect(getHeading('Churning').textContent).toBe('Churning0');
+    fireEvent.click(screen.getByText('Sparse'));
+    expect(screen.getByText('moved here')).toBeTruthy();
+  });
+
+  it('leads from a sparse trait to the archetypes of its entities and back', () => {
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(500);
+    const world = createWorld();
+    const IsPicked = trait().setStorage('sparse');
+    for (let i = 0; i < 4; i++) world.spawn(Health, IsPicked);
+    world.spawn(Health);
+    world.spawn(IsPlayer, IsPicked);
+    render(<Devtools world={world} />);
+
+    fireEvent.click(screen.getByText('Sparse'));
+    fireEvent.click(screen.getByText(getTraitName(IsPicked)));
+    fireEvent.click(screen.getByText('Archetypes'));
+    expect(screen.getAllByTitle('1 of 1 row').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByTitle('4 of 5 rows')[0]);
+
+    expect(within(getFact('rows')).getByText('5')).toBeTruthy();
+    expect(screen.getByTitle('4 of 5 rows')).toBeTruthy();
+    fireEvent.click(screen.getByText(getTraitName(IsPicked)));
+    expect(within(getFact('storage')).getByText('sparse')).toBeTruthy();
+  });
+
+  it('shortens a large count in its tab', () => {
+    const world = createWorld();
+    for (let i = 0; i < 1234; i++) world.spawn();
+    render(<Devtools world={world} />);
+    expect(screen.getByLabelText('Entities').textContent).toBe('1.2k');
+  });
+
+  it('keeps the tabs used less behind a more button until one is on screen', () => {
+    render(<Devtools world={createWorld()} />);
+    expect(screen.queryByLabelText('Relations')).toBeNull();
+
+    fireEvent.click(screen.getByLabelText('More'));
+    fireEvent.click(screen.getByText('Relations'));
+    expect(screen.getByLabelText('Graph')).toBeTruthy();
+    expect(screen.getByLabelText('Relations')).toBeTruthy();
+
+    openTab('World');
+    expect(screen.queryByLabelText('Relations')).toBeNull();
+  });
+
+  it('leads from entities that relate alike to their archetype and back', () => {
+    const world = createWorld();
+    const ChildOf = relation();
+    const parent = world.spawn(IsPlayer);
+    for (let i = 0; i < 3; i++) world.spawn(Health, ChildOf(parent));
+    render(<Devtools world={world} />);
+    openTab('Relations');
+
+    fireEvent.click(screen.getByText('3'));
+    const name = screen.getByText(/^Archetype \d+$/).textContent!;
+    fireEvent.click(screen.getByLabelText('Open archetype'));
+    expect(screen.getByText(name)).toBeTruthy();
+    expect(within(getFact('rows')).getByText('3')).toBeTruthy();
+
+    fireEvent.click(screen.getByLabelText('Back to Relations'));
+    expect(screen.getByLabelText('Graph')).toBeTruthy();
+    expect(screen.queryByLabelText('Open archetype')).toBeNull();
+  });
+
+  it('shows the systems of an app in the order they run, and what each does', () => {
+    const Position = trait({ x: 0 });
+    const Velocity = trait({ x: 1 });
+    const Damage = trait({ amount: 1 });
+    const world = createWorld();
+    const target = world.spawn(Health);
+
+    const hit = system((world) => {
+      world.query(Read(Damage)).each(({ amount }) => {
+        target.set(Health, (health) => ({ ...health, amount: health.amount - amount }));
+      });
+    });
+    const move = system((world) => {
+      world.query(Position, Read(Velocity)).each((position, velocity) => {
+        position.x += velocity.x;
+      });
+    });
+    const shoot = system((world) => void world.spawn(Position, Velocity, Damage));
+    const accelerate = system((world) => {
+      world.query(Velocity).each((velocity) => {
+        velocity.x += 1;
+      });
+    });
+    const frame = system((world) => {
+      hit(world);
+      move(world);
+      accelerate(world);
+      shoot(world);
+    });
+    const names = { frame, hit, move, accelerate, shoot };
+    for (const [name, system] of Object.entries(names)) {
+      Object.assign(system, { meta: { name, source: { file: '/app.ts', line: 1, column: 1 } } });
+    }
+
+    render(<Devtools world={world} />);
+    expect(screen.queryByLabelText('Systems')).toBeNull();
+    for (let i = 0; i < 20; i++) {
+      frame(world);
+      refresh();
+    }
+    expect(getCount('Systems')).toBe(5);
+
+    openTab('Systems');
+    const rows = screen.getAllByText(/^(frame|hit|move|accelerate|shoot)$/);
+    expect(rows.map((row) => row.textContent)).toEqual(Object.keys(names));
+
+    fireEvent.click(screen.getByText('move'));
+    const getSection = (label: string) =>
+      within(screen.getByText(label).closest('div')!.parentElement!);
+    expect(getSection('Writes').getByText(getTraitName(Position))).toBeTruthy();
+    // The system that writes it runs later.
+    const read = getSection('Reads').getByText(getTraitName(Velocity));
+    expect(read.parentElement!.textContent).toContain('last frame');
+
+    // A write to a single entity counts as well.
+    fireEvent.click(screen.getByLabelText('Back to Systems'));
+    fireEvent.click(screen.getByText('hit'));
+    expect(getSection('Writes').getByText(getTraitName(Health))).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Back to Systems'));
+    fireEvent.click(screen.getByText('shoot'));
+    expect(getSection('Changes').getByText('10 a second')).toBeTruthy();
+  });
+
+  it('follows the systems of an app that is edited while it runs', () => {
+    const [Position, Velocity] = [trait({ x: 0 }), trait({ x: 1 })];
+    const world = createWorld();
+    world.spawn(Position, Velocity);
+
+    const make = (name: string, run: Parameters<typeof system>[0]) => {
+      const declared = replaceableSystem(run);
+      const meta = { name, source: { file: '/app.ts', line: 1, column: 0 } };
+      Object.assign(declared.value, { meta });
+      return declared;
+    };
+    const move = make('move', (world) => {
+      world.query(Position).each((position) => void (position.x += 1));
+    });
+    const steer = make('steer', (world) => {
+      world.query(Read(Velocity)).each(() => {});
+    });
+    const frame = make('frame', (world) => {
+      move.value(world);
+      steer.value(world);
+    });
+    const save = (edited: typeof move, run: Parameters<typeof system>[0]) => {
+      edited.prepare(run, 'app.ts')();
+      const detail = { definitions: [edited.value] };
+      globalThis.dispatchEvent(new CustomEvent('koota:afterUpdate', { detail }));
+    };
+    const play = () => {
+      for (let i = 0; i < 20; i++) {
+        frame.value(world);
+        refresh();
+      }
+    };
+    const getNames = () => screen.getAllByText(/^(frame|move|steer)$/).map((row) => row.textContent);
+
+    render(<Devtools world={world} />);
+    play();
+    openTab('Systems');
+    expect(getNames()).toEqual(['frame', 'move', 'steer']);
+
+    // The page of an edited system stays, with what the new code does.
+    fireEvent.click(screen.getByText('move'));
+    expect(screen.getByText('Writes')).toBeTruthy();
+    save(move, (world) => {
+      world.query(Read(Position)).each(() => {});
+    });
+    play();
+    expect(screen.queryByText('Writes')).toBeNull();
+    expect(screen.getByText('Reads')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Back to Systems'));
+
+    save(frame, (world) => {
+      steer.value(world);
+      move.value(world);
+    });
+    play();
+    expect(getNames()).toEqual(['frame', 'steer', 'move']);
+
+    save(frame, (world) => void steer.value(world));
+    play();
+    expect(getNames()).toEqual(['frame', 'steer']);
+    expect(getCount('Systems')).toBe(2);
+  });
+
+  it('opens source in the editor that was picked', () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const world = createWorld();
+    const Tracked = Object.assign(trait(), {
+      meta: { name: 'Tracked', source: { file: '/src/traits.ts', line: 4, column: 23 } },
+    });
+    world.spawn(Tracked);
+
+    const { unmount } = render(<Devtools world={world} />);
+    refresh();
+    openTab('Traits');
+    fireEvent.click(screen.getByText('Tracked'));
+
+    // Only the first time has to ask.
+    fireEvent.click(screen.getByLabelText('Open source'));
+    fireEvent.click(screen.getByText('VS Code'));
+    expect(open).toHaveBeenLastCalledWith('vscode://file/src/traits.ts:4:24', '_self');
+    unmount();
+
+    render(<Devtools world={world} />);
+    refresh();
+    openTab('Settings');
+    fireEvent.click(screen.getByText('Zed'));
+    openTab('Traits');
+    fireEvent.click(screen.getByText('Tracked'));
+    fireEvent.click(screen.getByLabelText('Open source'));
+    expect(open).toHaveBeenLastCalledWith('zed://file/src/traits.ts:4:24', '_self');
+  });
+});

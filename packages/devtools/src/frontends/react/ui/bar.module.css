@@ -1,0 +1,52 @@
+.bar {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.used {
+  background: var(--accent);
+}
+
+.level {
+  background: var(--text-secondary);
+}
+
+/* As many slices as there are, down to a pixel each */
+.sliced {
+  border-radius: 0;
+  --slice: max(2px, calc(100% / var(--slices)));
+  mask-image: repeating-linear-gradient(
+    90deg,
+    #000 0 calc(var(--slice) - 1px),
+    transparent 0 var(--slice)
+  );
+}
+
+.table {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 0 3px;
+}
+
+.rows {
+  height: 10px;
+}
+
+/* Taller than what it shows, so the thin line is easy to point at */
+.marks {
+  height: 9px;
+  padding: 2px 0 3px;
+}
+
+/* What a label is about. Free room is a translucent white, which no filter makes brighter */
+.litColor {
+  filter: brightness(1.2);
+}
+
+.litRoom {
+  --surface-2: rgba(255, 255, 255, 0.25);
+}

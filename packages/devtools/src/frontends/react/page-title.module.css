@@ -1,0 +1,8 @@
+.back {
+  display: flex;
+}
+
+.title {
+  font-size: var(--text-base);
+  font-weight: 500;
+}

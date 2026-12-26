@@ -30,6 +30,7 @@ import { noop } from '../storage/accessors';
 import { dropColumns } from '../storage/table';
 import type { TraitStorage } from '../storage/types';
 import type { WorldContext } from '../world/types';
+import { countHolders, getRemovalFade, getRemovalLimit, readTagSplits } from './churn';
 import { dropEntityMembership, holdTraitMembership } from './membership';
 import { getTraitInstance } from './registry';
 import { ensureSharedStore, releaseStorePages } from './shared-records';
@@ -62,14 +63,6 @@ export function requestReview(ctx: WorldContext, instance: TraitInstance, lost =
   runAtRest(ctx, automaticReview(instance));
 }
 
-function countHolders(nodes: Archetype[], { generationId, bitflag }: TraitInstance) {
-  let held = 0;
-  for (let i = 0; i < nodes.length; i++) {
-    if ((nodes[i].words[generationId] & bitflag) !== 0) held += nodes[i].entities.length;
-  }
-  return held;
-}
-
 /**
  * Removals count for less as the app's schedule goes round, so a trait leaves the tables for
  * removals that keep coming and not for the sum of a long run. The count halves for each window
@@ -78,13 +71,11 @@ function countHolders(nodes: Archetype[], { generationId, bitflag }: TraitInstan
  * whose schedule has no step has no rounds and keeps both.
  */
 function expireRemovals(ctx: WorldContext, instance: TraitInstance) {
-  const window = ctx.round >> 6;
-  if (window === instance.removesWindow) return;
-  // A shift reads its count modulo 32.
-  const shift = Math.min(window - instance.removesWindow, 31);
-  instance.removes >>= shift;
-  instance.held >>= shift;
-  instance.removesWindow = window;
+  const fade = getRemovalFade(ctx, instance);
+  if (fade === 0) return;
+  instance.removes >>= fade;
+  instance.held >>= fade;
+  instance.removesWindow = ctx.round >> 6;
 }
 
 /**
@@ -172,7 +163,7 @@ function chooseStorage(ctx: WorldContext, instance: TraitInstance): TraitStorage
     }
     held += length;
   }
-  const floor = Math.max(2 * Math.max(held, instance.held), 64);
+  const floor = getRemovalLimit(Math.max(held, instance.held));
   const fragments = context.type === 'tag' && merged >= 8 && mergedRows < merged * 32;
   if (removes >= floor || fragments) return 'sparse';
   // The next review comes when the removals reach the minimum, where a doubled count may pass it.
@@ -269,12 +260,6 @@ function moveTrait(
   return false;
 }
 
-/** Whether a trait is a tag in tables that the trait domain may move. */
-function isMovableTag(instance: TraitInstance): boolean {
-  const context = instance.context;
-  return instance.splits && context.type === 'tag' && isMovable(context);
-}
-
 /**
  * Check for fragmentation each time the world doubles, in archetypes or in entity ids. A single
  * walk can queue enough tag additions to create thousands of tables, so the command log checks
@@ -293,78 +278,6 @@ function reviewGraphFragmentation(ctx: WorldContext) {
 }
 
 /**
- * Finds the movable tags that split the world's populated archetypes into small tables. The
- * archetypes that share a non-tag core form a group, and a tag splits a group when only some of
- * its archetypes hold the tag. A tag is found when the groups it splits come to at least 8 tables
- * that average under 16 rows.
- */
-function findCombinatorialTags(nodes: Archetype[]): Set<TraitInstance> {
-  const groups = new Map<string, { nodes: Archetype[]; rows: number; largest: Archetype }>();
-  for (let i = 0; i < nodes.length; i++) {
-    const node = nodes[i];
-    const len = node.entities.length;
-    if (len === 0) continue;
-    const instances = node.instances;
-    const coreIds: number[] = [];
-    for (let j = 0; j < instances.length; j++) {
-      if (!isMovableTag(instances[j])) coreIds.push(instances[j].edge);
-    }
-    if (coreIds.length > 1) coreIds.sort((a, b) => a - b);
-    const key = coreIds.join(',');
-    let group = groups.get(key);
-    if (group === undefined) {
-      group = { nodes: [], rows: 0, largest: node };
-      groups.set(key, group);
-    }
-    if (len > group.largest.entities.length) group.largest = node;
-    group.nodes.push(node);
-    group.rows += len;
-  }
-
-  // A tag splits a group when only some of its archetypes hold the tag. The tables of every
-  // group a tag splits are weighed together.
-  const split = new Map<TraitInstance, { tables: number; rows: number }>();
-  for (const group of groups.values()) {
-    const size = group.nodes.length;
-    if (size === 1) continue;
-    let tables = size;
-    let rows = group.rows;
-    let source: Archetype | undefined;
-    // During setup one table can still hold most of the entities waiting for tags. If the
-    // other tables are sparse, consider only them and the tags whose move leaves that table
-    // untouched.
-    const largest = group.largest.entities.length;
-    if (rows >= size * 16 && rows - largest < (size - 1) * 16) {
-      source = group.largest;
-      tables--;
-      rows -= largest;
-    }
-    const counts = new Map<TraitInstance, number>();
-    for (let i = 0; i < size; i++) {
-      const instances = group.nodes[i].instances;
-      for (let j = 0; j < instances.length; j++) {
-        const instance = instances[j];
-        if (isMovableTag(instance) && (source === undefined || !instance.inArchetype[source.id])) {
-          counts.set(instance, (counts.get(instance) ?? 0) + 1);
-        }
-      }
-    }
-    for (const [tag, count] of counts) {
-      if (count === size) continue;
-      let weight = split.get(tag);
-      if (weight === undefined) split.set(tag, (weight = { tables: 0, rows: 0 }));
-      weight.tables += tables;
-      weight.rows += rows;
-    }
-  }
-  const tags = new Set<TraitInstance>();
-  for (const [tag, weight] of split) {
-    if (weight.tables >= 8 && weight.rows < weight.tables * 16) tags.add(tag);
-  }
-  return tags;
-}
-
-/**
  * Moves every tag that splits the world's tables to sparse storage, regardless of who names or
  * walks it. A query that took whole tables keeps its tags there. No walk sees the intermediate
  * tables, so the queries are rebound once at the end. True when the world still holds rows.
@@ -373,8 +286,8 @@ function reviewTagSplits(ctx: WorldContext): boolean {
   const retired: Archetype[] = [];
   let moved = false;
   let retry = false;
-  for (const tag of findCombinatorialTags(ctx.archetypes.nodes)) {
-    if (ctx.holdsInTables(ctx, tag)) continue;
+  for (const [tag, { count, limit }] of readTagSplits(ctx.archetypes.nodes)) {
+    if (count < limit || ctx.holdsInTables(ctx, tag)) continue;
     if (moveTrait(ctx, tag, 'sparse', true, retired)) retry = true;
     else moved = true;
   }

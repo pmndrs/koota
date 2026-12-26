@@ -1,0 +1,41 @@
+/* As tall as its content up to a limit, or as tall as what holds it leaves over */
+.root {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.viewport {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  max-height: var(--content-height);
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+
+.content {
+  padding-bottom: var(--below, 0);
+}
+
+.thumb {
+  position: absolute;
+  top: 0;
+  right: 1px;
+  width: 6px;
+  border-radius: 3px;
+  background: var(--surface-2);
+  opacity: 0;
+  touch-action: none;
+  transition: opacity 0.15s;
+}
+
+.root:hover .thumb,
+.thumb:active {
+  opacity: 1;
+}
+
+.thumb:hover {
+  background: var(--surface-3);
+}

@@ -1,0 +1,148 @@
+.arrow {
+  fill: context-stroke;
+}
+
+/* Edges */
+.edge {
+  transition: opacity 0.15s;
+}
+
+.edgePath {
+  fill: none;
+  stroke: color-mix(in srgb, var(--text) 38%, transparent);
+  stroke-width: 1.2;
+  transition: stroke 0.15s;
+}
+
+.edge:hover .edgePath {
+  stroke: color-mix(in srgb, var(--text) 75%, transparent);
+}
+
+.edgeLabel {
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  fill: var(--text-secondary);
+  pointer-events: none;
+  user-select: none;
+  /* Halo so labels stay legible where they cross lines */
+  paint-order: stroke;
+  stroke: var(--bg-panel);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+
+.edgeCount {
+  fill: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Nodes */
+.node {
+  cursor: pointer;
+  transition: opacity 0.15s;
+  animation: nodeIn 0.25s ease-out;
+}
+
+@keyframes nodeIn {
+  from {
+    opacity: 0;
+  }
+}
+
+.shape {
+  stroke-width: 1.4;
+  transition:
+    fill 0.15s,
+    stroke 0.15s;
+}
+
+/* A group: several entities that cannot be told apart. It shows how many, so it is grey like every count */
+.nodeGroup .shape {
+  fill: color-mix(in srgb, var(--text-secondary) 20%, var(--bg-panel));
+  stroke: color-mix(in srgb, var(--text-secondary) 70%, transparent);
+}
+
+.nodeGroup:hover .shape {
+  fill: color-mix(in srgb, var(--text-secondary) 35%, var(--bg-panel));
+  stroke: var(--text);
+}
+
+/* One entity, in the color of its glyph */
+.nodeSingle .shape {
+  fill: color-mix(in srgb, var(--accent) 20%, var(--bg-panel));
+  stroke: var(--accent);
+}
+
+.nodeSingle:hover .shape {
+  fill: color-mix(in srgb, var(--accent) 35%, var(--bg-panel));
+  stroke: var(--text);
+}
+
+/* Singled out by the user: stays its own node until regrouped */
+.pinRing {
+  fill: none;
+  stroke: color-mix(in srgb, var(--accent) 50%, transparent);
+  stroke-width: 1;
+}
+
+.nodeLabel {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  fill: var(--text);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  user-select: none;
+}
+
+.dimmed {
+  opacity: 0.18;
+}
+
+/* Just vanished; kept in place for a moment so the layout does not churn */
+.ghost {
+  opacity: 0.3;
+  transition: opacity 0.4s;
+}
+
+.ghost .shape,
+.ghost .edgePath {
+  stroke-dasharray: 3 3;
+}
+
+/* Hover card */
+.card {
+  position: absolute;
+  z-index: 2;
+  transform: translateX(-50%);
+  max-width: 200px;
+  padding: 4px 7px;
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  pointer-events: none;
+}
+
+.cardAbove {
+  transform: translate(-50%, -100%);
+}
+
+.cardTitle {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.cardDetail {
+  margin-top: 2px;
+  font-size: var(--text-2xs);
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .node {
+    animation: none;
+  }
+}

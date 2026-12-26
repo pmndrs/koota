@@ -1,0 +1,201 @@
+.row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--row-height);
+  padding: 0 var(--edge) 0 calc(var(--edge) + var(--level) * var(--indent));
+  white-space: nowrap;
+  cursor: default;
+  outline: none;
+  transition: background-color 0.1s;
+}
+
+.tree {
+  background: repeating-linear-gradient(
+      90deg,
+      transparent 0 6px,
+      var(--guide) 6px 7px,
+      transparent 7px var(--indent)
+    )
+    var(--edge) 0 / calc(var(--level) * var(--indent)) 100% no-repeat;
+}
+
+/* Apart from the row after them */
+.inside {
+  padding-bottom: 4px;
+}
+
+.clickable {
+  cursor: pointer;
+}
+
+/* A row that leads to a page */
+.clickable:not([aria-expanded]):hover,
+.clickable:focus-visible {
+  background-color: var(--surface-1);
+}
+
+/* A row that opens in place only has its arrow and grey text lighten */
+.clickable[aria-expanded]:hover,
+.clickable[aria-expanded]:focus-visible {
+  --text-secondary: var(--text);
+  --text-muted: var(--text);
+}
+
+.active {
+  background-color: var(--surface-2);
+}
+
+.disabled > * {
+  opacity: 0.4;
+}
+
+.name {
+  font-size: var(--text-md);
+}
+
+.soft {
+  font-size: var(--text-sm);
+  color: var(--text-soft);
+}
+
+/* Its other lines start below the name and not below the sign */
+.added {
+  padding-left: 13px;
+  text-indent: -13px;
+}
+
+.added::before {
+  content: '+\00a0';
+}
+
+.icon {
+  display: flex;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 12px;
+  color: var(--text-secondary);
+}
+
+.tall {
+  align-items: flex-start;
+  height: auto;
+  min-height: var(--row-height);
+}
+
+/* In line with the text and not with the bar */
+.tall > .icon {
+  height: 14px;
+  margin-top: 4px;
+  align-items: center;
+}
+
+.stack {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  padding-block: 4px 5px;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 14px;
+}
+
+.line .name {
+  flex: 1;
+  line-height: 14px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* A detail stays with the name it is about */
+.line .name:has(+ .meta) {
+  flex: 0 1 auto;
+}
+
+.stack .count {
+  line-height: 14px;
+}
+
+/* Goes on in the lines of the name */
+.name > .key {
+  white-space: inherit;
+}
+
+/* The text goes on below it */
+.name > .count {
+  float: right;
+  margin-left: 10px;
+  text-indent: 0;
+}
+
+/* Easier to point at than the thin line it shows */
+.bar {
+  display: flex;
+  box-sizing: content-box;
+  height: 4px;
+  padding-block: 5px 2px;
+}
+
+.meta {
+  flex-shrink: 0;
+  padding: 1px 4px;
+  font-size: var(--text-2xs);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* With nothing after it, a detail can be long */
+.meta:last-child {
+  flex-shrink: 1;
+}
+
+.key {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+/* A long value is cut before the name in front of it */
+.value {
+  flex-shrink: 1000;
+  margin-left: auto;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}
+
+.count {
+  flex-shrink: 0;
+  margin-left: auto;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.actions {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.row:hover .actions,
+.actions:focus-within {
+  opacity: 1;
+}
+
+/* For something with nothing in it */
+.quiet {
+  color: var(--text-secondary);
+}
+
+.divider {
+  height: 1px;
+  margin: 4px var(--edge);
+  background: var(--border);
+}

@@ -24,7 +24,7 @@ import type {
   Table,
 } from '../query/types';
 import type { Relation, RelationPair } from '../relation/types';
-import type { SystemScope } from '../system/types';
+import type { SystemScope, SystemWatcher } from '../system/types';
 import type {
   ConfigurableTrait,
   ExtractSchema,
@@ -71,6 +71,7 @@ export type WorldContext = {
   actionInstances: (ActionInstance | undefined)[];
   /** The innermost system running on this world. */
   system: SystemScope | null;
+  systemWatcher: SystemWatcher | null;
   /**
    * How many rounds of the app's schedule have ended, and the round each system of the schedule
    * last ran in, by the system's id. A system that has not changed rows here holds -1. A walk

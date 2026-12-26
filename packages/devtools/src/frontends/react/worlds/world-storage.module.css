@@ -1,0 +1,34 @@
+.boxes {
+  display: flex;
+  gap: 5px;
+  width: 100%;
+  height: 100%;
+}
+
+/* The tables of one kind of entity */
+.group {
+  flex: 1 1 0;
+  display: flex;
+  gap: 1px;
+}
+
+.group > * {
+  flex: 1 1 0;
+  min-width: 4px;
+}
+
+.box {
+  all: unset;
+  width: 100%;
+  cursor: pointer;
+}
+
+/* Below the traits of a table, in its label */
+.rows {
+  color: var(--text-secondary);
+}
+
+/* Takes the place of the badge of a trait, so the text is below its name */
+.badge {
+  width: 21px;
+}

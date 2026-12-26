@@ -1,0 +1,40 @@
+.strip {
+  display: flex;
+  height: 10px;
+  margin: 2px 0 3px;
+  overflow: hidden;
+}
+
+.bars {
+  height: 20px;
+}
+
+/* The space between two parts belongs to the first, so the mouse is always on one */
+.part {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-end;
+  flex: 1 1 0;
+  min-width: min(3px, 100% / var(--parts));
+  padding-right: min(1px, 30% / var(--parts));
+}
+
+button.part {
+  cursor: pointer;
+}
+
+.part > span {
+  flex: 1;
+  height: 100%;
+  background: color-mix(in srgb, var(--time) calc(30% + 70% * var(--share)), var(--bg-panel));
+}
+
+.bars .part > span {
+  height: max(1px, 100% * var(--share));
+}
+
+.part:hover > span,
+.part:focus-visible > span {
+  filter: brightness(1.2);
+}

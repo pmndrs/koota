@@ -1,0 +1,12 @@
+.check {
+  color: var(--text);
+}
+
+/* As wide as the badge of a trait, so the names line up */
+.icon {
+  display: flex;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 21px;
+  color: var(--text-secondary);
+}

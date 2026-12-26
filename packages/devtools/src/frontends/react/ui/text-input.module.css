@@ -1,0 +1,22 @@
+.field {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.input {
+  all: unset;
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-md);
+}
+
+.input::placeholder {
+  color: var(--text-muted);
+}
+
+.active::placeholder {
+  color: var(--accent);
+}

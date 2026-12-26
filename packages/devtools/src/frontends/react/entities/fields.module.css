@@ -1,0 +1,77 @@
+/* Closer together than rows that lead somewhere */
+.fields {
+  --row-height: 18px;
+}
+
+/* A row that turns into an input */
+.fields [role='button']:not([aria-expanded]) {
+  cursor: text;
+}
+
+.name,
+.preview {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+/* One column at the right edge, however deep a field is */
+.preview {
+  flex: 0 0 146px;
+  margin-left: auto;
+  user-select: text;
+}
+
+/*
+ * A number has the same place as its input, so it holds still when it changes or is clicked. The
+ * box of an input is around text that stays in the column.
+ */
+.values {
+  display: flex;
+  flex: 0 0 148px;
+  gap: 3px;
+  min-width: 0;
+  margin-left: auto;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.input {
+  all: unset;
+}
+
+.value,
+.input {
+  box-sizing: border-box;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 2px;
+}
+
+.value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.number {
+  color: var(--tone-gold);
+}
+
+.string {
+  color: var(--tone-coral);
+}
+
+.boolean {
+  color: var(--tone-sky);
+}
+
+.input {
+  height: var(--row-height);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  text-overflow: ellipsis;
+  cursor: text;
+}
+
+.input:focus {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
