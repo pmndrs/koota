@@ -54,6 +54,11 @@
   font-size: var(--text-md);
 }
 
+.soft {
+  font-size: var(--text-sm);
+  color: var(--text-soft);
+}
+
 /* Its other lines start below the name and not below the sign */
 .added {
   padding-left: 13px;
