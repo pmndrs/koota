@@ -18,7 +18,8 @@ import type {
   RowModifier,
   SelfModifier,
   SelectionModifier,
-  TableRow,
+  Table as TableHandle,
+  TableModifier,
   TrackingModifierFactory,
   ValuePredicate,
   WhereModifier,
@@ -301,8 +302,9 @@ export const Self: SelfModifier = selectionModifier('self', 0.75);
 export const Index: IndexModifier = selectionModifier('index', 0.875);
 
 /**
- * Hands each and get where the entity is stored as one more value: its table and its row there.
- * It filters nothing, so the entities are the ones the other terms match.
+ * Hands each and get the entity's row in its table as one more value, which indexes the table's
+ * columns and entities. It filters nothing, so the entities are the ones the other terms match.
+ * A row means something only with its table, which the Table term hands over.
  */
 export const Row: RowModifier = selectionModifier('row', 0.5);
 
@@ -310,7 +312,16 @@ export const Row: RowModifier = selectionModifier('row', 0.5);
  * What a walk or get hands over for the Row term. The two share a name, as a class and its
  * instances do, so a callback written apart names its argument Row.
  */
-export type Row = TableRow;
+export type Row = number;
+
+/**
+ * Hands each and get the table the entity is stored in as one more value. It is the table
+ * tables() hands out for a query that holds it, and it filters nothing.
+ */
+export const Table: TableModifier = selectionModifier('table', 0.625);
+
+/** What a walk or get hands over for the Table term, and what ends an entry of tables(). */
+export type Table = TableHandle;
 
 /**
  * Hands each the value of every term read only, in the order given. A walk does not write the

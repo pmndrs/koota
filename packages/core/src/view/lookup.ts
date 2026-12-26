@@ -9,7 +9,7 @@ import { readAoS } from '../storage/accessors';
 import { notifyTraitChanged } from '../trait/hooks';
 import { isMovable, storageEpoch } from '../trait/trait';
 import type { TraitInstance } from '../trait/types';
-import { createRow, refreshViewBinding } from './binding';
+import { refreshViewBinding } from './binding';
 import type { Lookup, LookupView } from './types';
 
 /**
@@ -17,7 +17,7 @@ import type { Lookup, LookupView } from './types';
  * the selected traits: a cursor for a schema trait and the stored value for any other. An
  * entity's row names its archetype and its place there, which the lookup finds once for every
  * selected table trait. A trait stored by entity id is found at the entity's id. A selected Row
- * is that same row, handed over in a record the lookup keeps.
+ * is that same place and a selected Table the table of that archetype.
  *
  * There is no callback to end after and no walk to hold structural changes back. A cursor names
  * a row and writes in place, so it stands for its entity until the next lookup on the view or
@@ -49,7 +49,8 @@ export function createLookup(view: LookupView): Lookup {
   const scope = binding.scope!;
   if (binding.epoch !== storageEpoch) refreshViewBinding(binding);
   // Whether each selected trait is only read, in trait order, and what each value handed over is:
-  // a trait by its place among them, or -1 for the row. Self and Index belong only to each.
+  // a trait by its place among them, -1 for the row or -2 for the table. Self and Index belong
+  // only to each.
   const reads: boolean[] = [];
   const places: number[] = [];
   for (const part of projection) {
@@ -57,11 +58,12 @@ export function createLookup(view: LookupView): Lookup {
       places.push(reads.length);
       reads.push(typeof part !== 'function');
     } else if (part.type === 'row') places.push(-1);
+    else if (part.type === 'table') places.push(-2);
     else if ('instance' in part && part.type !== 'globalAbsent') return unreadable;
   }
   if (places.length === 0) return unreadable;
 
-  let key = places.map((place) => (place === -1 ? 'row' : '')).join('|') + ':';
+  let key = places.map((place) => (place >= 0 ? '' : place === -1 ? 'row' : 'table')).join('|') + ':';
   const guaranteed: boolean[] = [];
   const bound: unknown[] = [];
   for (let i = 0; i < traits.length; i++) {
@@ -100,7 +102,6 @@ export function createLookup(view: LookupView): Lookup {
     renewLookup,
     memberError,
     missingError,
-    places.includes(-1) ? createRow() : undefined,
     readTable,
     ...bound
   );
@@ -152,17 +153,7 @@ function ensureLookupFactory(
 ): LookupFactory {
   let factory = factories.get(key);
   if (factory !== undefined) return factory;
-  const names = [
-    'ctx',
-    'rows',
-    'view',
-    'state',
-    'renew',
-    'memberError',
-    'missingError',
-    'rw',
-    'readTable',
-  ];
+  const names = ['ctx', 'rows', 'view', 'state', 'renew', 'memberError', 'missingError', 'readTable'];
   const checks: string[] = [];
   const hoist: string[] = [];
   const written: number[] = [];
@@ -172,15 +163,10 @@ function ensureLookupFactory(
   const watched: string[] = [];
   const values: string[] = [];
   const watchedValues: string[] = [];
-  // The row is found as a table trait's is.
-  const rowed = places.includes(-1);
-  let tables = rowed;
+  // The row and the table are found as a table trait's row is.
+  let tables = places.some((place) => place < 0);
   let sparse = false;
   let canMove = false;
-  if (rowed) {
-    plain.push('rw.table = readTable(ctx, ta); rw.index = row;');
-    watched.push('rw.table = readTable(ctx, ta); rw.index = row;');
-  }
   for (let t = 0; t < instances.length; t++) {
     const context = instances[t].context;
     canMove ||= isMovable(context) || context.schemaId !== undefined;
@@ -230,10 +216,12 @@ function ensureLookupFactory(
   // An entity's page and its offset there, read off the handle.
   const page = '(entity << 8) >>> 18';
   const offset = '(entity & 1023)';
-  // What is handed over, in selection order. A cursor and the row are held for good.
-  const handed = places.map((place) => (place === -1 ? 'rw' : values[place]));
-  const handedWatched = places.map((place) => (place === -1 ? 'rw' : watchedValues[place]));
-  const kept = places.map((place) => place === -1 || instances[place].context.cursor !== undefined);
+  // What is handed over, in selection order. A cursor is held for good.
+  const handOver = (values: string[]) => (place: number) =>
+    place === -1 ? 'row' : place === -2 ? 'readTable(ctx, ta)' : values[place];
+  const handed = places.map(handOver(values));
+  const handedWatched = places.map(handOver(watchedValues));
+  const kept = places.map((place) => place >= 0 && instances[place].context.cursor !== undefined);
   const single = places.length === 1;
   const place = `${tables ? ', ta, row' : ''}${sparse ? ', pg, off' : ''}`;
   const counts = written.map((t) => `i${t}.version++;`).join(' ');

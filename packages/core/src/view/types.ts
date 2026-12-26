@@ -15,7 +15,8 @@ import type {
   RowModifier,
   SelfModifier,
   SelectionModifier,
-  TableRow,
+  Table,
+  TableModifier,
   UnwrapModifierData,
 } from '../query/types';
 import type { QueryLayout, SelectionLayout } from '../query/types';
@@ -57,19 +58,21 @@ export type InstancesFromParameters<
             : First extends GlobalModifier<infer G extends Trait[]>
               ? InstancesFromParameters<GlobalTraits<G>, false, Read>
               : First extends RowModifier
-                ? [TableRow]
-                : First extends Modifier
-                  ? IsNotModifier<First> extends true
-                    ? []
-                    : InstancesFromParameters<UnwrapModifierData<First>, false, Read>
-                  : Walk extends true
-                    ? First extends RelationPair
-                      ? RelationInstances<
-                          First['relation'][typeof $internal]['exclusive'],
-                          First['target']
-                        >
-                      : []
-                    : []),
+                ? [number]
+                : First extends TableModifier
+                  ? [Table]
+                  : First extends Modifier
+                    ? IsNotModifier<First> extends true
+                      ? []
+                      : InstancesFromParameters<UnwrapModifierData<First>, false, Read>
+                    : Walk extends true
+                      ? First extends RelationPair
+                        ? RelationInstances<
+                            First['relation'][typeof $internal]['exclusive'],
+                            First['target']
+                          >
+                        : []
+                      : []),
       ...(Rest extends QueryParameter[] ? InstancesFromParameters<Rest, Walk, Read> : []),
     ]
   : [];
@@ -418,8 +421,6 @@ export type IterationBuffers = {
   targetSnapshots: Entity[][];
   /** The cursor, copy or stored value of each world trait this walk hands over, by projection position. */
   globals: unknown[];
-  /** The row this walk hands over for a Row term, which it moves on with each entity. */
-  row: TableRow | undefined;
   iterators: ViewIterators | undefined;
   /** Whether each written trait has a change observer for this walk. */
   tracked: boolean[];

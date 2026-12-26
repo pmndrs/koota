@@ -224,8 +224,11 @@ export type GlobalModifier<T extends Trait[] = Trait[]> = Modifier<[], 'global'>
   read: ReadModifier | undefined;
 };
 
-/** Selects where an entity is stored. It joins no membership. */
+/** Selects an entity's row in its table. It joins no membership. */
 export type RowModifier = Modifier<[], 'row'>;
+
+/** Selects the table an entity is stored in. It joins no membership. */
+export type TableModifier = Modifier<[], 'table'>;
 
 /** Selects the current entity for each without filtering. */
 export type SelfModifier = Modifier<[], 'self'>;
@@ -233,18 +236,7 @@ export type SelfModifier = Modifier<[], 'self'>;
 /** Selects the zero-based position in this walk. */
 export type IndexModifier = Modifier<[], 'index'>;
 
-export type SelectionModifier = RowModifier | SelfModifier | IndexModifier;
-
-/**
- * Where an entity is stored: its table and its row there. It is borrowed. A walk moves it on
- * with each entity and get with each call, and it is good until entities enter, leave or move.
- */
-export type TableRow = {
-  /** The table tables() hands out for a query that holds it. */
-  readonly table: Table;
-  /** The entity's row in the table, which indexes its columns and entities. */
-  readonly index: number;
-};
+export type SelectionModifier = RowModifier | TableModifier | SelfModifier | IndexModifier;
 
 /** A term a walk can be handed read only. */
 export type ReadTerm = Trait | GlobalModifier;

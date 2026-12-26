@@ -94,7 +94,7 @@ it('uses projected scalars and leaves mutable snapshots and shadowed variables a
       world.query(Tag,Entity,P,Index,Row,R(V),Not(Disabled)).each((e,p,i,row,v)=>{
         const snapshot = e.get(P)
         snapshot.x=99
-        p.x+=i+row.index
+        p.x+=i+row
         p.x += e.get(V).x
         { const v={x:100}; p.x += e.get(V).x + v.x }
         e.get(V).x=22
@@ -667,16 +667,16 @@ function countKernels() {
 
 it('gives each selection used where it is written a list of its own', async () => {
   const source = `
-    import {system,trait,relation,Row,R,Global} from 'koota'
+    import {system,trait,relation,Row,Table,R,Global} from 'koota'
     export const P=trait({x:1}), V=trait({x:2}), Far=trait().setStorage('sparse')
     export const Time=trait({delta:2}), Near=relation({exclusive:true})
     export const read=system((world,list,T)=>{
       const moving=world.query(P)
-      const rows=moving.select(Row)
+      const rows=moving.select(Table,Row)
       const found=[]
       for(const entity of list){
-        const row=rows.get(entity)
-        found.push(row.index,row.table.entities[row.index]===entity)
+        const [table,row]=rows.get(entity)
+        found.push(row,table.entities[row]===entity)
         found.push(moving.select(V).get(entity).x)
         found.push(world.query(P,V).select(P,R(V)).get(entity).length)
         found.push(moving.select(T).get(entity).x)
