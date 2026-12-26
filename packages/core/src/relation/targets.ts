@@ -5,7 +5,7 @@ import {
   isEntityAlive,
 } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
-import { createSlotPage, setPage } from '../entity/page-table';
+import { createSlotPage, growPageTable, setPage } from '../entity/page-table';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import { getTraitInstance } from '../trait/registry';
@@ -194,7 +194,11 @@ function recordRelationSlot(
   if (traitData.context.relation![$internal].exclusive) page[eid & 1023] = slot;
   else {
     const targets = readTargetList(traitData.relationTargets, entity)!;
-    ((page[eid & 1023] ??= []) as number[])[targets.lastIndexOf(target)] = slot;
+    const held = (page[eid & 1023] ??= []) as number[];
+    const index = targets.lastIndexOf(target);
+    // Indexing walks the targets in the order of their ids, so a list is filled up to its slot.
+    if (held.length < index) growPageTable(held, index, -1);
+    held[index] = slot;
   }
 }
 
