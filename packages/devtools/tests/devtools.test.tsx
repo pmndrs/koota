@@ -187,6 +187,9 @@ describe('Devtools', () => {
       fireEvent.change(screen.getByPlaceholderText(/^Search/), { target: { value: text } });
     search('nobody');
     expect(screen.getByText('No entities')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Clear'));
+    expect(screen.queryByText('No entities')).toBeNull();
+    expect(screen.queryByLabelText('Clear')).toBeNull();
     for (const text of ['KRIS', `entity ${getEntityId(kris)}`]) {
       search(text);
       expect(screen.queryByText('No entities')).toBeNull();
@@ -368,8 +371,8 @@ describe('Devtools', () => {
     expect(within(getFact('sparse')).getByText('1')).toBeTruthy();
     const box = screen.getByLabelText(`${getTraitName(Health)}, 6 rows, 2 spare`);
     fireEvent.mouseMove(box);
-    expect(screen.getByText(`${getTraitName(Health)}, 6 rows, 2 spare`)).toBeTruthy();
-    fireEvent.mouseMove(box.lastElementChild!);
+    expect(screen.getByText('6 rows, 2 spare')).toBeTruthy();
+    fireEvent.mouseMove(box.querySelector('[data-part=marks]')!);
     expect(screen.getByText(`${getTraitName(IsPicked)}, 1 of 6 rows`)).toBeTruthy();
 
     fireEvent.click(box);
@@ -377,6 +380,13 @@ describe('Devtools', () => {
     // Two numbers of about 8 bytes in each of the 8 rows.
     expect(within(getFact('rows')).getByText('6')).toBeTruthy();
     expect(within(getFact('size')).getByText('~130 B')).toBeTruthy();
+    const table = screen.getByLabelText('6 of 8 rows in use');
+    fireEvent.mouseMove(table.querySelector('[data-part=used]')!);
+    expect(screen.getByText('6 of 8 rows in use, ~96 B')).toBeTruthy();
+    fireEvent.mouseMove(table.querySelector('[data-part=spare]')!);
+    expect(screen.getByText('2 spare rows, ~32 B')).toBeTruthy();
+    fireEvent.mouseMove(table.querySelector('[data-part=marks]')!);
+    expect(screen.getByText(`${getTraitName(IsPicked)}, 1 of 6 rows`)).toBeTruthy();
     expect(screen.queryByText('World traits')).toBeNull();
   });
 
@@ -404,7 +414,7 @@ describe('Devtools', () => {
     expect(listed()).toContain(`1${getTraitName(IsPlayer)}, ${health}`);
     // The world's own entity is in an archetype like any other.
     expect(listed()).toContain('1IsExcluded');
-    expect(screen.getByLabelText(`${enemy}, 3 rows, 1 spare`)).toBeTruthy();
+    expect(screen.getByLabelText(`${enemy}, ${health}, ${position}, 3 rows, 1 spare`)).toBeTruthy();
 
     fireEvent.click(screen.getByText('show empty'));
     expect(listed()).toEqual(
@@ -414,7 +424,7 @@ describe('Devtools', () => {
     expect(listed()).not.toContain(`0${enemy}, ${health}`);
 
     fireEvent.click(screen.getByText(shield));
-    expect(screen.getByText(`${enemy} + ${loot}, ${shield}`)).toBeTruthy();
+    expect(screen.getByText(/^Archetype \d+$/)).toBeTruthy();
   });
 
   it('draws how the tables in use differ and opens one', () => {
@@ -556,5 +566,24 @@ describe('Devtools', () => {
 
     openTab('World');
     expect(screen.queryByLabelText('Relations')).toBeNull();
+  });
+
+  it('leads from entities that relate alike to their archetype and back', () => {
+    const world = createWorld();
+    const ChildOf = relation();
+    const parent = world.spawn(IsPlayer);
+    for (let i = 0; i < 3; i++) world.spawn(Health, ChildOf(parent));
+    render(<Devtools world={world} />);
+    openTab('Relations');
+
+    fireEvent.click(screen.getByText('3'));
+    const name = screen.getByText(/^Archetype \d+$/).textContent!;
+    fireEvent.click(screen.getByLabelText('Open archetype'));
+    expect(screen.getByText(name)).toBeTruthy();
+    expect(within(getFact('rows')).getByText('3')).toBeTruthy();
+
+    fireEvent.click(screen.getByLabelText('Back to Relations'));
+    expect(screen.getByLabelText('Graph')).toBeTruthy();
+    expect(screen.queryByLabelText('Open archetype')).toBeNull();
   });
 });

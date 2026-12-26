@@ -1,6 +1,5 @@
 import type { Entity, MachineStateInput, Trait, World } from '@koota/core';
-import { getArchetypeName } from '../archetypes/archetype-groups';
-import { hasArchetype } from '../archetypes/archetypes';
+import { getArchetypeName, hasArchetype } from '../archetypes/archetypes';
 import { getEntityInfo } from '../entities/entity-info';
 import { getPanel } from '../panel/panel';
 import { getQueryName, hasQuery } from '../queries/queries';
@@ -115,7 +114,7 @@ function getScreenName(world: World, on: Entity): string {
     case ShowsTrait:
       return getTraitName(world.get(on, ShowsTrait)!.trait);
     case ShowsArchetype:
-      return getArchetypeName(app, world.get(on, ShowsArchetype)!.archetype).label;
+      return getArchetypeName(world.get(on, ShowsArchetype)!.archetype);
     case ShowsQuery:
       return getQueryName(app, world.get(on, ShowsQuery)!.query);
     default: {

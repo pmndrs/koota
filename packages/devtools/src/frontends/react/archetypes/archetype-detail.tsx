@@ -1,5 +1,4 @@
-import { getArchetypeName } from '../../../archetypes/archetype-groups';
-import { type Archetype, getArchetypeTraits } from '../../../archetypes/archetypes';
+import { type Archetype, getArchetypeName, getArchetypeTraits } from '../../../archetypes/archetypes';
 import { hasObjects, readRowSize, readTableSize } from '../../../storage/memory';
 import { readQueryArchetypes } from '../../../queries/queries';
 import { getTraitColumns } from '../../../traits/trait-info';
@@ -13,7 +12,9 @@ import { Empty, RowCount, RowValue } from '../ui/row';
 import { PageTitle } from '../page-title';
 import { EntityList } from '../entities/entity-list';
 import { QueryList } from '../queries/query-list';
+import { SparseInfo } from '../traits/sparse';
 import { TraitRow } from '../traits/trait-row';
+import { ArchetypeTable } from './archetype-table';
 
 /** One archetype: the traits it is made of, those its entities have besides, and who visits it. */
 export function ArchetypeDetail({ archetype }: { archetype: Archetype }) {
@@ -23,8 +24,7 @@ export function ArchetypeDetail({ archetype }: { archetype: Archetype }) {
   );
   const traits = getArchetypeTraits(archetype);
   const sparse = useArchetypeSparse(world, archetype);
-  const { label, title } = getArchetypeName(world, archetype);
-  const { id, entities, capacity } = archetype;
+  const { entities, capacity } = archetype;
   const size = readTableSize(archetype);
   const rowSize = formatSize(readRowSize(archetype));
   const objects = hasObjects(archetype) ? ' and its objects' : '';
@@ -32,11 +32,10 @@ export function ArchetypeDetail({ archetype }: { archetype: Archetype }) {
   return (
     <>
       <PageHeader>
-        <PageTitle title={title}>{label}</PageTitle>
+        <PageTitle>{getArchetypeName(archetype)}</PageTitle>
       </PageHeader>
       <PageBody>
         <PageFacts>
-          <Fact label="id">{id}</Fact>
           <Fact label="rows">{formatCount(entities.length)}</Fact>
           <Fact label="spare">{formatCount(capacity - entities.length)}</Fact>
           {size.bytes > 0 && (
@@ -45,6 +44,13 @@ export function ArchetypeDetail({ archetype }: { archetype: Archetype }) {
             </Fact>
           )}
         </PageFacts>
+        {capacity > 0 && (
+          <PageFacts>
+            <Fact plain label="table">
+              <ArchetypeTable archetype={archetype} />
+            </Fact>
+          </PageFacts>
+        )}
         <Section label="Traits" meta={traits.length}>
           {traits.length === 0 && <Empty>No table traits</Empty>}
           {traits.map((trait) => (
@@ -54,7 +60,7 @@ export function ArchetypeDetail({ archetype }: { archetype: Archetype }) {
           ))}
         </Section>
         {sparse.length > 0 && (
-          <Section label="Sparse" meta={sparse.length}>
+          <Section label="Sparse" meta={sparse.length} info={<SparseInfo />}>
             {sparse.map(([trait, { count, shares }]) => (
               <TraitRow key={trait.id} trait={trait} bar={<Marks shares={shares} />}>
                 <RowCount title={`${formatCount(count)} of ${formatAmount(entities.length, 'row')}`}>

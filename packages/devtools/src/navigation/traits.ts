@@ -76,7 +76,7 @@ export const Screen = machine({
     archetype: fromPage,
     queries: [...anywhere, ShowsQuery],
     query: fromPage,
-    relations: anywhere,
+    relations: [...anywhere, ShowsArchetype],
   },
 });
 
