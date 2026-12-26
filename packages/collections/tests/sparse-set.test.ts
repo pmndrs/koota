@@ -42,6 +42,21 @@ describe('SparseSet', () => {
     expect(set.has(2)).toBe(true);
   });
 
+  it.each([
+    ['close together', 3],
+    ['far apart', 7919],
+  ])('should keep many values that sit %s', (_, step) => {
+    const values = Array.from({ length: 200 }, (_, i) => i * step);
+    for (const value of values) set.add(value);
+    for (const value of values) set.add(value);
+    expect(set.length).toBe(200);
+
+    for (let i = 0; i < 200; i += 2) set.remove(values[i]);
+    expect(set.length).toBe(100);
+    for (let i = 0; i < 200; i++) expect(set.has(values[i])).toBe(i % 2 === 1);
+    expect(set.has(7)).toBe(false);
+  });
+
   it('should clear the set correctly', () => {
     set.add(1);
     set.add(2);
