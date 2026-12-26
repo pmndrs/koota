@@ -670,7 +670,7 @@ describe('Query modifiers', () => {
     expect(members(world.query(Changed(Position)))).toEqual([replacement]);
   });
 
-  it('reports the one entity written behind many that never held the trait', () => {
+  it('reports a change to an entity spawned after thousands without the trait', () => {
     const Changed = createChanged();
     for (let i = 0; i < 5000; i++) world.spawn();
     const entities = Array.from({ length: 2000 }, () => world.spawn(Position));
