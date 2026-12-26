@@ -56,16 +56,22 @@ interface PartProps {
 }
 
 interface RowNameProps extends PartProps {
+  /** For a list of names, of which none stands out. */
+  soft?: boolean;
   /** For something with nothing in it. */
   quiet?: boolean;
   /** Marks the name as what the row adds to the one above it. */
   added?: boolean;
 }
 
-export function RowName({ quiet, added, ...props }: RowNameProps) {
-  return (
-    <CutText {...props} className={cx(styles.name, quiet && styles.quiet, added && styles.added)} />
+export function RowName({ soft, quiet, added, ...props }: RowNameProps) {
+  const className = cx(
+    styles.name,
+    soft && styles.soft,
+    quiet && styles.quiet,
+    added && styles.added
   );
+  return <CutText {...props} className={className} />;
 }
 
 /**

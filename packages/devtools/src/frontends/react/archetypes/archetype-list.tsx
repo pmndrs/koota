@@ -129,7 +129,6 @@ export function ArchetypeList({ archetypes, sparse }: ArchetypeListProps) {
     const used = entities.length / capacity;
     const holders = isHolder && findHolders(entities, isHolder, length * used);
     const count = holders ? holders.count : entities.length;
-    const [first = 'No table traits', ...others] = names;
 
     const rows = formatAmount(entities.length, 'row');
     const spare = formatAmount(capacity - entities.length, 'spare row');
@@ -154,10 +153,9 @@ export function ArchetypeList({ archetypes, sparse }: ArchetypeListProps) {
           isSparse={sparse !== undefined}
         />
         <RowStack bar={capacity > 0 && bar} length={length} title={title}>
-          <RowName quiet={count === 0} added={place !== null}>
+          <RowName soft quiet={count === 0} added={place !== null}>
             <RowCount title={title}>{count}</RowCount>
-            {place ? names.join(', ') : first}
-            {!place && others.length > 0 && <RowKey>, {others.join(', ')}</RowKey>}
+            {names.join(', ') || 'No table traits'}
           </RowName>
         </RowStack>
       </Row>

@@ -24,7 +24,7 @@ export function measureCard(rows: CardRow[]) {
   const widths = rows.map((row) => getTraitName(row.trait).length * 5.45 + (hasSign(row) ? 9 : 0));
   // No narrower than what a card without rows says.
   return {
-    width: Math.max(rows.length === 0 ? 50 : 34, ...widths) + 12,
+    width: Math.max(rows.length === 0 ? 82 : 34, ...widths) + 12,
     height: getRowY(Math.max(1, rows.length)) - 4,
   };
 }
@@ -87,7 +87,7 @@ export function TableCard({ archetype, rows, isOpen }: TableCardProps) {
       </text>
       {rows.length === 0 && (
         <text x={6} y={getRowY(0)} className={styles.name}>
-          no traits
+          No table traits
         </text>
       )}
       {rows.map((row, i) => (
