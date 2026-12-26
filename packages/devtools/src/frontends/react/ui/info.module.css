@@ -1,4 +1,5 @@
-.text {
+/* Apart from the terms after it */
+.text:has(+ .term) {
   margin-bottom: 8px;
   padding-bottom: 8px;
   border-bottom: 1px solid var(--border);

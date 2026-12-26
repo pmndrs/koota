@@ -19,6 +19,7 @@ import { Bar, Marks } from '../ui/bar';
 import { cx } from '../ui/cx';
 import { formatAmount, formatCount } from '../ui/format-count';
 import { formatSize, withSize } from '../ui/format-size';
+import { Info, InfoNote, InfoText } from '../ui/info';
 import { Fact, PageFacts, Section } from '../ui/page';
 import { Row, RowCount, RowKey, RowMeta } from '../ui/row';
 import { Tooltip } from '../ui/tooltip';
@@ -104,11 +105,11 @@ export function WorldStorage() {
           <StorageStrip strip={strip} />
         </Fact>
       </PageFacts>
-      <Section label="Tables" meta={tables.length} defaultOpen={false}>
+      <Section label="Tables" meta={tables.length} info={<TableInfo />} defaultOpen={false}>
         <ArchetypeList archetypes={tables} />
       </Section>
       {sparse.length > 0 && (
-        <Section label="Sparse" meta={sparse.length} defaultOpen={false}>
+        <Section label="Sparse" meta={sparse.length} info={<SparseInfo />} defaultOpen={false}>
           <SparseList traits={sparse} strip={strip} />
         </Section>
       )}
@@ -208,6 +209,30 @@ function StorageStrip({ strip }: { strip: StorageBox[][] }) {
         </Tooltip>
       )}
     </div>
+  );
+}
+
+function TableInfo() {
+  return (
+    <Info label="About tables">
+      <InfoText>
+        Entities with the same traits share a table. It is fast to query, but adding or removing a
+        trait moves the entity.
+      </InfoText>
+      <InfoNote>Blue is in use, grey is spare room.</InfoNote>
+    </Info>
+  );
+}
+
+function SparseInfo() {
+  return (
+    <Info label="About sparse">
+      <InfoText>
+        A sparse trait is stored by entity, outside of the tables. It is cheap to add and remove, but
+        slower to query.
+      </InfoText>
+      <InfoNote>Purple marks entities that have it.</InfoNote>
+    </Info>
   );
 }
 
