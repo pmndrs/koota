@@ -6,6 +6,7 @@ import { SectionLabel } from './page';
 import { Row, RowCount, RowIcon, RowName } from './row';
 import { ScrollArea } from './scroll-area';
 import { Sheet } from './sheet';
+import { Spacer, Toolbar } from './toolbar';
 
 interface FilterProps {
   tooltip: string;
@@ -18,7 +19,7 @@ interface FilterProps {
   children: ReactNode;
 }
 
-/** An icon for the header that opens what the page can be narrowed by, below the page itself. */
+/** An icon for the header that opens a sheet with what the page can be narrowed by. */
 export function Filter({ tooltip, label, active, onClear, children }: FilterProps) {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -34,16 +35,13 @@ export function Filter({ tooltip, label, active, onClear, children }: FilterProp
         <FilterIcon />
       </Button>
       {isOpen && (
-        <Sheet low onClose={() => setIsOpen(false)}>
-          <ScrollArea>
-            <div className={styles.options}>
-              <div className={styles.heading}>
-                <SectionLabel>{label}</SectionLabel>
-                {active && <Button onClick={onClear}>clear</Button>}
-              </div>
-              {children}
-            </div>
-          </ScrollArea>
+        <Sheet onClose={() => setIsOpen(false)}>
+          <Toolbar>
+            <SectionLabel>{label}</SectionLabel>
+            <Spacer />
+            {active && <Button onClick={onClear}>clear</Button>}
+          </Toolbar>
+          <ScrollArea>{children}</ScrollArea>
         </Sheet>
       )}
     </>

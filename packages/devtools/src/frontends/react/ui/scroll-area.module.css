@@ -15,6 +15,10 @@
   scrollbar-width: none;
 }
 
+.content {
+  padding-bottom: var(--below, 0);
+}
+
 .thumb {
   position: absolute;
   top: 0;

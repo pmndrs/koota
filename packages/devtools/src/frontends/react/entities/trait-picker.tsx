@@ -127,10 +127,12 @@ function KeyPicker({ title, onSelect, onBack, onClose }: KeyPickerProps) {
         <TextInput value={key} onChange={setKey} placeholder="Key" />
       </Toolbar>
       {key !== '' && (
-        <Row onClick={() => onSelect(key)}>
-          <TraitTypeBadge type="id" />
-          <RowName>{key}</RowName>
-        </Row>
+        <ScrollArea>
+          <Row onClick={() => onSelect(key)}>
+            <TraitTypeBadge type="id" />
+            <RowName>{key}</RowName>
+          </Row>
+        </ScrollArea>
       )}
     </Sheet>
   );

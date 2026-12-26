@@ -77,7 +77,9 @@ export function ScrollArea({ keptAs, children }: ScrollAreaProps) {
     <ScrollContext.Provider value={viewportRef}>
       <div className={styles.root}>
         <div ref={viewportRef} className={styles.viewport}>
-          <div ref={contentRef}>{children}</div>
+          <div ref={contentRef} className={styles.content}>
+            {children}
+          </div>
         </div>
         <div
           ref={thumbRef}
