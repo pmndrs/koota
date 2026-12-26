@@ -29,7 +29,9 @@ import { filters, recordTerms } from './views.ts';
  * stale in between, since what a callback adds and removes waits until the walk is over.
  *
  * A tag, a state or a machine among the terms only filters. Which rows pass is then for the engine
- * to say, which hands the kernel their marks.
+ * to say, which hands the kernel their marks, 32 rows to a word. A stretch of words whose rows all
+ * pass is walked as a loop over its rows, which is what a tag kept in tables gives. Any other word
+ * is walked a mark at a time.
  *
  * A record under R or Read cannot be written. A callback that writes one is left as written, since
  * a column takes the write that the record refuses.
@@ -661,21 +663,39 @@ export function writeKernels({ module, emit, kernels, totals }: Compilation) {
     );
     const each = taken.length ? `{ let ${taken.join(', ')}; ${step} }` : step;
     const short = `throw new RangeError('koota: short column');`;
-    // A row found by its mark is held against the shortest column in the loop as well, which tells
-    // V8 the same. That test never fails. It leaves the loop with a break, since V8 repeats every
-    // check and load on each row of a loop that holds a throw.
+    // The rows of a word by their marks. The row is kept a whole number of 32 bits, which the
+    // sum alone does not tell V8.
     const bits = (declare: string) => `${p}rows: while (${p}word !== 0) {
-      ${declare}${row} = ${p}base + 31 - Math.clz32(${p}word & -${p}word);
+      ${declare}${row} = (${p}base + 31 - Math.clz32(${p}word & -${p}word)) | 0;
       ${p}word &= ${p}word - 1;
-      ${reach.length ? `if (${row} >= ${p}top) break;` : ''}
       ${each}
     }`;
-    // A kernel that leaves its rows for a branch has a loop around them, which runs the branch
-    // and goes back in at the next row.
+    // A stretch of rows as a loop over them. A kernel that leaves its rows for a branch has a
+    // loop around them, which runs the branch and goes back in at the next row.
+    const span = (from: string, to: string) =>
+      left
+        ? `for (let ${row} = ${from}; ${row} < ${to}; ${row}++) {
+    ${kernel.marked ? `let ${p}out = false;` : ''}
+    ${p}rows: for (; ${row} < ${to}; ${row}++) ${each}
+    if (${kernel.marked ? `${p}out` : `${row} < ${to}`}) ${left}
+  }`
+        : `${p}rows: for (let ${row} = ${from}; ${row} < ${to}; ${row}++) ${each}`;
+    // Words whose rows all pass follow one another wherever a filter leaves a table whole, and
+    // are taken together as one stretch. Going through marks costs the same however the rows
+    // lie, and a loop over rows costs less where there is no gap to leave it at.
     const rounds = kernel.marked
       ? `for (let ${p}w = 0; ${p}w < ${p}n; ${p}w += 2) {
     const ${p}base = ${p}words[${p}w];
     let ${p}word = ${p}words[${p}w + 1];
+    if (${p}word === -1) {
+      let ${p}end = ${p}base + 32;
+      while (${p}w + 2 < ${p}n && ${p}words[${p}w + 3] === -1 && ${p}words[${p}w + 2] === ${p}end) {
+        ${p}w += 2;
+        ${p}end += 32;
+      }
+      ${span(`${p}base`, `${p}end`)}
+      continue;
+    }
     ${
       left
         ? `while (${p}word !== 0) {
@@ -686,12 +706,7 @@ export function writeKernels({ module, emit, kernels, totals }: Compilation) {
         : bits('const ')
     }
   }`
-      : left
-        ? `for (let ${row} = ${p}from; ${row} < ${p}to; ${row}++) {
-    ${p}rows: for (; ${row} < ${p}to; ${row}++) ${each}
-    if (${row} < ${p}to) ${left}
-  }`
-        : `${p}rows: for (let ${row} = ${p}from; ${row} < ${p}to; ${row}++) ${each}`;
+      : span(`${p}from`, `${p}to`);
     const loop = out.length ? `let ${out.join(', ')};\n  ${rounds}` : rounds;
     const rows = kernel.marked ? ['words', 'n'] : ['from', 'to'];
     if (kernel.tests.size) rows.push('marks');
