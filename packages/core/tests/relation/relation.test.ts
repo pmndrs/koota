@@ -332,15 +332,15 @@ describe('Relation', () => {
     const Contains = relation();
 
     // @ts-expect-error the relation is not called
-    expect(() => world.query(Contains)).toThrow();
+    expect(() => world.query(Contains)).toThrow('RELATION_TARGET');
     // @ts-expect-error the relation is not called
-    Not(Contains);
+    expect(() => Not(Contains)).toThrow('RELATION_TARGET');
     // @ts-expect-error the relation is not called
-    Or(Contains);
+    expect(() => Or(Contains)).toThrow('RELATION_TARGET');
     // @ts-expect-error the relation is not called
-    createAdded()(Contains);
+    expect(() => createAdded()(Contains)).toThrow('RELATION_TARGET');
     // @ts-expect-error the relation is not called
-    createChanged()(Contains);
+    expect(() => createChanged()(Contains)).toThrow('RELATION_TARGET');
   });
 
   it('should query a specific relation targeting an entity', () => {

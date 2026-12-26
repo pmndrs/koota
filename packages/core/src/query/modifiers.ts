@@ -1,6 +1,6 @@
 import { assertsEnabled } from '../build-flags';
 import { $internal, $stable } from '../internal';
-import { isRelationPair } from '../relation/relation';
+import { assertRelationCalled, isRelationPair } from '../relation/relation';
 import type { RelationPair } from '../relation/types';
 import { resolveTrait } from '../trait/trait';
 import type { ExtractModifierTraits, TagTrait, Trait, TraitInput } from '../trait/types';
@@ -106,6 +106,7 @@ function createModifier<TType extends string>(
       // A wildcard pair is the relation's membership, which the trait masks cover.
       inputs[count++] = input.relation[$internal].trait;
     } else {
+      if (assertsEnabled) assertRelationCalled(input);
       inputs[count++] = resolveTrait(input);
     }
   }

@@ -1,9 +1,10 @@
 import { SparseSet } from '@koota/collections';
 import { getMatchWords } from '../archetype/rows';
+import { assertsEnabled } from '../build-flags';
 import { getEntityId } from '../entity/handle';
 import { isIdentifier, isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
-import { isRelationPair } from '../relation/relation';
+import { assertRelationCalled, isRelationPair } from '../relation/relation';
 import type { Relation, RelationPair } from '../relation/types';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import { trait } from '../trait/trait';
@@ -312,6 +313,7 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
       }
     } else {
       const t = parameter as Trait;
+      if (assertsEnabled) assertRelationCalled(t);
       required.push(ensureTraitInstance(ctx, t));
     }
   }

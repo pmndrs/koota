@@ -169,3 +169,12 @@ function sameTerms(a: readonly unknown[], b: readonly unknown[]): boolean {
 export /* @inline @pure */ function isRelationPair(value: unknown): value is RelationPair {
   return !!(value as RelationPair | null | undefined)?.[$relationPair];
 }
+
+/** A relation is the function that makes its pairs, so an uncalled one can stand in for a term. */
+export function assertRelationCalled(term: object): void {
+  if ($relation in term) {
+    throw new Error(
+      "Koota: [RELATION_TARGET] A relation in a query needs a target. Call it with '*' to match any target."
+    );
+  }
+}
