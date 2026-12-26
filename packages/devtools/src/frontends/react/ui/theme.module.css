@@ -23,6 +23,8 @@
   --backdrop: rgba(0, 0, 0, 0.4);
 
   --text: #d6d6dd;
+  /* For a lot of names at once, which are too bright in the color of text */
+  --text-soft: #bababf;
   --text-secondary: #868686;
   --text-muted: #4a4a4a;
 
@@ -39,6 +41,10 @@
   --tone-pink: #f087bd;
   --tone-sky: #89ddff;
   --tone-coral: #e394a0;
+
+  /* What one thing has and another has not, as in a diff */
+  --added: color-mix(in srgb, var(--tone-mint) 50%, var(--text-secondary));
+  --removed: color-mix(in srgb, var(--tone-coral) 62%, var(--text-secondary));
 
   --radius-sm: 3px;
   --radius-md: 4px;

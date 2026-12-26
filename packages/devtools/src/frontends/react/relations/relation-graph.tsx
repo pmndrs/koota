@@ -11,7 +11,7 @@ import { useWorldVersion } from '../use-app-data';
 import { Button } from '../ui/button';
 import { Filter, FilterOption } from '../ui/filter';
 import { FitIcon, GraphIcon, GroupIcon, TreeIcon } from '../ui/icons';
-import { PageHeader } from '../ui/page';
+import { PageHeader, PageView } from '../ui/page';
 import { Empty } from '../ui/row';
 import { ScrollArea } from '../ui/scroll-area';
 import { Select } from '../ui/select';
@@ -20,7 +20,6 @@ import { useKeptState } from '../ui/use-kept-state';
 import { EntityPicker } from '../entities/entity-picker';
 import { GraphCanvas, type CanvasEdge, type CanvasNode } from './graph-canvas';
 import { buildEntityGraph, resolveRelations } from '../../../relations/relation-graph';
-import styles from './relation-graph.module.css';
 import { RelationTree } from './relation-tree';
 
 interface RelationGraphProps {
@@ -143,7 +142,7 @@ export function RelationGraph({ relationTraits }: RelationGraphProps) {
           </Select>
         )}
       </PageHeader>
-      <div className={styles.container}>
+      <PageView>
         {mode === 'graph' && (
           <GraphCanvas
             nodes={nodes}
@@ -184,7 +183,7 @@ export function RelationGraph({ relationTraits }: RelationGraphProps) {
             }}
           />
         )}
-      </div>
+      </PageView>
     </>
   );
 }

@@ -417,6 +417,37 @@ describe('Devtools', () => {
     expect(screen.getByText(`${enemy} + ${loot}, ${shield}`)).toBeTruthy();
   });
 
+  it('draws how the tables in use differ and opens one', () => {
+    const world = createWorld();
+    const [Position, Loot, Shield] = [trait({ x: 0 }), trait({ n: 0 }), trait()];
+    const [thief] = [1, 2, 3].map(() => world.spawn(Health, Position, Loot));
+    world.spawn(Health, Position, Loot, IsPlayer);
+    // The table it was in without either of the two is empty again.
+    thief.remove(Loot);
+    thief.add(Shield);
+    render(<Devtools world={world} />);
+    openTab('Archetypes');
+
+    const [health, loot, shield, player] = [Health, Loot, Shield, IsPlayer].map(getTraitName);
+    const getTable = (trait: string) =>
+      within(screen.getByText(trait).closest<HTMLElement>('[transform]')!);
+    expect(getTable(player).queryByText(loot)).toBeNull();
+    expect(getTable(shield).getByText(loot)).toBeTruthy();
+    // Only the first table lists the traits that all of them have.
+    expect(screen.getAllByText(health)).toHaveLength(1);
+
+    const table = screen.getByText(shield).closest('[transform]')!;
+    fireEvent.mouseEnter(table);
+    expect(screen.getAllByText(health)).toHaveLength(2);
+    fireEvent.click(table);
+    expect(within(getFact('rows')).getByText('1')).toBeTruthy();
+
+    fireEvent.click(screen.getByLabelText('Back to Archetypes'));
+    expect(screen.getByLabelText('Fit to view')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('List'));
+    expect(screen.queryByLabelText('Fit to view')).toBeNull();
+  });
+
   it('lists the tag that keeps the world out of queries, which cannot be removed', () => {
     const world = createWorld();
     world.add(IsPlayer);

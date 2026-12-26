@@ -52,6 +52,11 @@ export function PageBody({ children }: { children: ReactNode }) {
   );
 }
 
+/** The rest of a page that does not scroll, such as a canvas, and is as tall as the panel can be. */
+export function PageView({ children }: { children: ReactNode }) {
+  return <div className={styles.view}>{children}</div>;
+}
+
 /** What there is to do here, as icons at the right edge. */
 export function PageActions({ children }: { children: ReactNode }) {
   return <span className={styles.actions}>{children}</span>;
