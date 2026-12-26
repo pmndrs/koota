@@ -25,6 +25,7 @@ export {
   Read as R,
   Row,
   Self,
+  Table,
   Where,
 } from './query/modifiers';
 export { $modifier, $query, createQuery } from './query/query';
@@ -45,7 +46,6 @@ export type {
   TrackingModifierFactory,
   QueryParameter,
   QueryView,
-  Table,
   QuerySubscriber,
   QueryUnsubscriber,
   QueryHash,
@@ -56,6 +56,7 @@ export type {
   ReadTerm,
   RowModifier,
   SelfModifier,
+  TableModifier,
 } from './query/types';
 export { $identifier, $identifierPair, identifier } from './identifier/identifier';
 export type {

@@ -25,7 +25,7 @@ import { compileHoldsTrait } from '../trait/membership';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { storageEpoch } from '../trait/trait';
-import { createRow, refreshViewBinding } from './binding';
+import { refreshViewBinding } from './binding';
 import type {
   DenseWalk,
   Callback,
@@ -99,6 +99,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   let tabled = false;
   let paged = false;
   let givesRow = false;
+  let givesTable = false;
   // Whether every walked trait is read and written through a cursor.
   let cursored = true;
 
@@ -192,7 +193,11 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     if (typeof part === 'function' || part.type === 'read') return args[traitIndex++];
     if (part.type === 'row') {
       givesRow = true;
-      return 'rw';
+      return 'rn';
+    }
+    if (part.type === 'table') {
+      givesTable = true;
+      return 'tb';
     }
     if (part.type === 'index') {
       // Lists have i already. A walk across tables counts only the rows it visits.
@@ -285,16 +290,21 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     globals.push(...globalBind);
   }
   if (countIndex) globals.push('var ordinal = 0;');
-  if (givesRow) globals.push('var rw = buffers.row;');
-  const tableOfRun = givesRow ? 'rw.table = readTable(ctx, pg);' : '';
-  const rowOfRun = givesRow ? 'rw.index = row;' : '';
+  // The Row term hands over the row as it is and the Table term the table of the run, which is
+  // read once for all its rows.
+  const placed = givesRow || givesTable;
+  if (givesTable) globals.push('var tb;');
+  const tableOfRun = givesTable ? 'tb = readTable(ctx, pg);' : '';
+  const rowOfRun = givesRow ? 'var rn = row;' : '';
   // A walk by entity finds the row in the row pages. The table is read again when the archetype
   // is another one than the last entity's.
-  const rowsOfEntities = givesRow ? 'var rwp = ctx.archetypes.rows, rwa = 0;' : '';
-  const rowOfEntity = givesRow
+  const rowsOfEntities = placed
+    ? `var rwp = ctx.archetypes.rows${givesTable ? ', rwa = 0' : ''};`
+    : '';
+  const rowOfEntity = placed
     ? `var rwe = entity & ${ENTITY_ID_MASK}, rwi = rwp[rwe >>> 10], rws = (rwe & 1023) << 1;
-      if (rwi[rws] !== rwa) rw.table = readTable(ctx, (rwa = rwi[rws]));
-      rw.index = rwi[rws + 1];`
+      ${givesTable ? 'if (rwi[rws] !== rwa) tb = readTable(ctx, (rwa = rwi[rws]));' : ''}
+      ${givesRow ? 'var rn = rwi[rws + 1];' : ''}`
     : '';
   const begin = (kind: CursorKind, rows = rowsOfEntities) => {
     const miss = kind === 'write' ? 'return 0;' : 'return;';
@@ -325,7 +335,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     if (rebind.length > 0) return compileSparseLoop(rebind.join(' '), body);
     return `
     for (var i = 0; i < length; i++) {
-      ${self || givesRow || needsId || observed ? 'var entity = entities[i];' : ''}
+      ${self || placed || needsId || observed ? 'var entity = entities[i];' : ''}
       ${needsId ? `var eid = entity & ${ENTITY_ID_MASK};` : ''}
       ${body}
     }`;
@@ -418,15 +428,15 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     return function pages(ctx, callback, layout) {
       ${begin('plain')}
       var offsets = layout.offsets, ids = layout.pageIds;
-      ${self || givesRow ? 'var members = layout.entities;' : ''}
+      ${self || placed ? 'var members = layout.entities;' : ''}
       var starts = layout.pageStarts, counts = layout.pageCounts, firsts = layout.pageFirsts;
       for (var p = 0, total = layout.pageCount; p < total; p++) {
         var pg = ids[p], i = starts[p], end = i + counts[p], shift = firsts[p] - i;
         ${rebind.join(' ')}
         if (firsts[p] >= 0) {
-          ${compileRowBlocks('i', 'i', 'end', `${self || givesRow ? 'var entity = members[i];' : ''} var off = (i + shift) | 0; ${plain}`)}
+          ${compileRowBlocks('i', 'i', 'end', `${self || placed ? 'var entity = members[i];' : ''} var off = (i + shift) | 0; ${plain}`)}
         } else {
-          ${compileRowBlocks('i', 'i', 'end', `${self || givesRow ? 'var entity = members[i];' : ''} var off = offsets[i]; ${plain}`)}
+          ${compileRowBlocks('i', 'i', 'end', `${self || placed ? 'var entity = members[i];' : ''} var off = offsets[i]; ${plain}`)}
         }
       }
       ${finish}
@@ -917,7 +927,6 @@ function addIterationBuffers(pool: IterationBufferPool): IterationBuffers {
     cursors: [],
     targetSnapshots: [],
     globals: [],
-    row: undefined,
     iterators: undefined,
     tracked: [],
     atomicSnapshots: [],
@@ -991,7 +1000,6 @@ function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding
     const part = projection[i];
     if (typeof part === 'function') continue;
     if (part.type === 'filter') buffers.targetSnapshots[i] ??= [];
-    else if (part.type === 'row') buffers.row ??= createRow();
     else if (part.type === 'global') {
       buffers.globals[i] = part.instance.context.cursor?.createFixed();
     } else if (part.type === 'globalRead') {

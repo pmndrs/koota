@@ -85,7 +85,7 @@ export async function readModule(
     if (node.type !== 'Identifier' && node.type !== 'MemberExpression') return;
     if (!moduleBinding(node.type === 'Identifier' ? node : node.object)) return;
     const kind = imports.name(node as ESTree.Expression);
-    if (kind === 'Self' || kind === 'Index' || kind === 'Row') return { kind };
+    if (kind === 'Self' || kind === 'Index' || kind === 'Row' || kind === 'Table') return { kind };
     if (node.type !== 'Identifier') return;
     const lost = unfollowed.get(node.name);
     if (lost) warnUnfollowed(context, lost);

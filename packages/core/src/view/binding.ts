@@ -10,7 +10,7 @@ import {
   resolveTargetQuery,
   sameParams,
 } from '../query/query';
-import type { QueryParameter, TableRow } from '../query/types';
+import type { QueryParameter } from '../query/types';
 import { isRelationPair } from '../relation/relation';
 import type { RelationPair } from '../relation/types';
 import type { SystemScope } from '../system/types';
@@ -366,15 +366,6 @@ function internProjection(instance: TraitInstance, mode: TraitProjection['type']
   const entry = modes[mode];
   if (entry !== undefined && entry.storage === storage) return entry;
   return (modes[mode] = { instance, type: mode, storage } as TraitProjection);
-}
-
-/**
- * The row a walk or a lookup hands over for the Row term. Each keeps one and writes it for every
- * entity. The index comes second, since a store to an object's first field has V8 read the
- * length of every array in the loop again.
- */
-export function createRow(): TableRow {
-  return { table: undefined!, index: 0 };
 }
 
 /** A pair matches a stored projection by relation instance, read mode and target query match set. */
