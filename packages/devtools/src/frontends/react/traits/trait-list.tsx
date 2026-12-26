@@ -9,7 +9,7 @@ import {
 import { useTraitCounts } from '../use-app-data';
 import { useAppWorld } from '../use-app-world';
 import { Filter, FilterOption } from '../ui/filter';
-import { EntityIcon } from '../ui/icons';
+import { HideIcon } from '../ui/icons';
 import { PageBody, PageHeader } from '../ui/page';
 import { Empty, RowCount } from '../ui/row';
 import { TextInput } from '../ui/text-input';
@@ -33,7 +33,13 @@ export function TraitList({ traits }: { traits: Trait[] }) {
   const [text, setText] = useKeptState('search', '');
   // Each filter narrows the list, so with none picked every trait shows.
   const [types, setTypes] = useKeptState('types', new Set<TraitType>());
-  const [onlyUsed, setOnlyUsed] = useKeptState('used', false);
+  const [hidesUnused, setHidesUnused] = useKeptState('hides unused', false);
+
+  const isFiltered = types.size > 0 || hidesUnused;
+  const clear = () => {
+    setTypes(new Set());
+    setHidesUnused(false);
+  };
 
   const toggleType = (type: TraitType) => {
     setTypes((prev) => {
@@ -44,38 +50,50 @@ export function TraitList({ traits }: { traits: Trait[] }) {
     });
   };
 
+  /** Whether the world knows it but no entity has it now. */
+  const isUnused = (trait: Trait) => (counts.get(trait) ?? 0) === 0;
+
   const visibleTraits = useMemo(() => {
     const filter = text.trim();
     return traits
       .filter((trait) => {
         if (types.size > 0 && !types.has(getTraitType(trait))) return false;
-        if (onlyUsed && (counts.get(trait) ?? 0) === 0) return false;
+        if (hidesUnused && isUnused(trait)) return false;
         return matchesTraitFilter(trait, filter);
       })
       .sort(compareTraitNames);
-  }, [traits, text, types, onlyUsed, counts]);
+  }, [traits, text, types, hidesUnused, counts]);
 
   return (
     <>
       <PageHeader>
         <TextInput value={text} onChange={setText} placeholder="Search traits" />
-        <Filter tooltip="Filter traits" active={types.size > 0 || onlyUsed}>
-          {TRAIT_TYPES.map(([type, name]) => (
-            <FilterOption
-              key={type}
-              icon={<TraitTypeBadge type={type} />}
-              picked={types.has(type)}
-              onClick={() => toggleType(type)}
-            >
-              {name}
-            </FilterOption>
-          ))}
+        <Filter tooltip="Filter traits" label="Type" active={isFiltered} onClear={clear}>
+          {TRAIT_TYPES.map(([type, name]) => {
+            const count = traits.filter((trait) => getTraitType(trait) === type).length;
+            const isLeftOut = types.size > 0 && !types.has(type);
+            if (count === 0 && !types.has(type)) return null;
+            return (
+              <FilterOption
+                key={type}
+                icon={<TraitTypeBadge type={type} quiet={isLeftOut} />}
+                count={count}
+                picked={types.has(type)}
+                quiet={isLeftOut}
+                onClick={() => toggleType(type)}
+              >
+                {name}
+              </FilterOption>
+            );
+          })}
           <FilterOption
-            icon={<EntityIcon />}
-            picked={onlyUsed}
-            onClick={() => setOnlyUsed(!onlyUsed)}
+            apart
+            icon={<HideIcon />}
+            count={traits.filter(isUnused).length}
+            picked={hidesUnused}
+            onClick={() => setHidesUnused(!hidesUnused)}
           >
-            in use
+            hide unused
           </FilterOption>
         </Filter>
       </PageHeader>

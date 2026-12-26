@@ -2,6 +2,23 @@
   padding: 4px 0;
 }
 
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 22px;
+  padding: 0 var(--edge);
+}
+
+/* The word is in line with the edge and not the room around it */
+.heading > button {
+  margin-right: -6px;
+}
+
+.check {
+  color: var(--text);
+}
+
 /* As wide as the badge of a trait, so the names line up */
 .icon {
   display: flex;
@@ -11,7 +28,8 @@
   color: var(--text-secondary);
 }
 
-.check {
-  display: flex;
-  margin-left: auto;
+.line {
+  height: 1px;
+  margin: 4px var(--edge);
+  background: var(--guide);
 }

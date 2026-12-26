@@ -157,7 +157,8 @@ describe('Devtools', () => {
 
   it('filters traits from a sheet that stays open while values are picked', () => {
     const world = createWorld();
-    world.spawn(Health, IsPlayer);
+    world.spawn(IsPlayer);
+    world.spawn(Health).destroy();
     render(<Devtools world={world} />);
     openTab('Traits');
 
@@ -167,6 +168,12 @@ describe('Devtools', () => {
     expect(screen.getByText(getTraitName(IsPlayer))).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: /struct of arrays/, pressed: false }));
+    expect(screen.getByText(getTraitName(Health))).toBeTruthy();
+
+    // No entity has it any more.
+    fireEvent.click(screen.getByRole('button', { name: /hide unused/, pressed: false }));
+    expect(screen.queryByText(getTraitName(Health))).toBeNull();
+    fireEvent.click(screen.getByText('clear'));
     expect(screen.getByText(getTraitName(Health))).toBeTruthy();
   });
 

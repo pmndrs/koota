@@ -34,3 +34,8 @@
 .fsm {
   background: var(--tone-coral);
 }
+
+.quiet {
+  background: var(--surface-2);
+  color: var(--text-secondary);
+}

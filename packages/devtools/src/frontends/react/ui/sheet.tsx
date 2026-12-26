@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from './button';
 import { cx } from './cx';
@@ -14,7 +14,7 @@ interface SheetProps {
   /** Returns to the step before this one. */
   onBack?: () => void;
   onClose: () => void;
-  /** Only as tall as what is in it, so the page stays in view while it changes. */
+  /** Only as tall as what is in it. The page above stays in use, and a press there closes it. */
   low?: boolean;
   children: ReactNode;
 }
@@ -25,9 +25,11 @@ interface SheetProps {
  */
 export function Sheet({ title, onBack, onClose, low, children }: SheetProps) {
   const panel = useContext(PanelContext);
+  const ref = useRef<HTMLDivElement>(null);
   const [isClosing, setIsClosing] = useState(false);
 
   const close = () => {
+    if (isClosing) return;
     setIsClosing(true);
     setTimeout(onClose, 400);
   };
@@ -38,8 +40,15 @@ export function Sheet({ title, onBack, onClose, low, children }: SheetProps) {
       if (onBack) onBack();
       else close();
     };
+    const onPointerDown = (e: Event) => {
+      if (low && !ref.current!.contains(e.target as Node)) close();
+    };
     document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
+    panel?.addEventListener('pointerdown', onPointerDown, true);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      panel?.removeEventListener('pointerdown', onPointerDown, true);
+    };
   });
 
   if (!panel) return null;
@@ -47,10 +56,10 @@ export function Sheet({ title, onBack, onClose, low, children }: SheetProps) {
   return createPortal(
     <div
       data-sheet
-      className={cx(styles.backdrop, isClosing && styles.backdropExit)}
-      onClick={(e) => e.target === e.currentTarget && !isClosing && close()}
+      className={cx(styles.backdrop, low && styles.clear, isClosing && styles.backdropExit)}
+      onClick={(e) => e.target === e.currentTarget && close()}
     >
-      <div className={cx(styles.sheet, low && styles.low, isClosing && styles.sheetExit)}>
+      <div ref={ref} className={cx(styles.sheet, low && styles.low, isClosing && styles.sheetExit)}>
         {title && (
           <Toolbar>
             {onBack && (

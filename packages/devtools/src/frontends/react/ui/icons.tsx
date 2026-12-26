@@ -146,6 +146,15 @@ export function CheckIcon(props: IconProps) {
   return <Lines {...props} d="M3.5 8.5l3 3 6-7" />;
 }
 
+export function HideIcon(props: IconProps) {
+  return (
+    <Lines
+      {...props}
+      d="M1.8 8.2C3.2 5.6 5.4 4 8 4s4.8 1.6 6.2 4.2C12.8 10.8 10.6 12.4 8 12.4S3.2 10.8 1.8 8.2zM3.2 13.8L12.8 2.6"
+    />
+  );
+}
+
 export function FitIcon(props: IconProps) {
   return (
     <Lines {...props} d="M2.5 5.8V2.5h3.3M10.2 2.5h3.3v3.3M13.5 10.2v3.3h-3.3M5.8 13.5H2.5v-3.3" />

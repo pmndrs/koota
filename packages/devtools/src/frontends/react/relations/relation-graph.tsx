@@ -109,9 +109,19 @@ export function RelationGraph({ relationTraits }: RelationGraphProps) {
               <FitIcon />
             </Button>
             {relationNames.length > 1 && (
-              <Filter tooltip="Filter relations" active={names.size > 0}>
+              <Filter
+                tooltip="Filter relations"
+                label="Relation"
+                active={names.size > 0}
+                onClear={() => setNames(new Set())}
+              >
                 {relationNames.map((name) => (
-                  <FilterOption key={name} picked={names.has(name)} onClick={() => toggleName(name)}>
+                  <FilterOption
+                    key={name}
+                    picked={names.has(name)}
+                    quiet={names.size > 0 && !names.has(name)}
+                    onClick={() => toggleName(name)}
+                  >
                     {name}
                   </FilterOption>
                 ))}
