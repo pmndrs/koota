@@ -131,6 +131,7 @@ actions(world).spawnPlayer()
 
 - Choose each column's type by wrapping its default, as in `trait({ position: f32([0, 0]), opacity: u8(255) })`. Pass ordinary values to `spawn` and `set`.
 - `tables()` exposes the typed arrays. A tuple starts at `row * tupleLength`. A large array starts partway into its buffer, so pass the array itself on, not its `buffer`. `setColumnStagger(false)` before spawning starts every array at its buffer, at the cost of slower row walks over large tables. In `each`, a tuple cursor's `array` and `offset` give the same array and where the entity's tuple starts.
+- Each field of a schema has its own array, which is best for walks. Put numbers that are read together for single entities, as with a view's `get`, in one tuple so they lie next to each other.
 - A numeric tuple can be any length and can be made by code: `i32(Array(127).fill(0))`. A tuple cursor names each element, as in `$0`, for up to 16 elements. A longer tuple, or one of a length the type does not know, has `at`, `set`, `read`, `write`, `array` and `offset` only.
 - Integers (`i8`, `i16`, `i32`, `u8`, `u16`, `u32`) truncate fractions and wrap on overflow. Floats (`f16`, `f32`, `f64`) round to the chosen precision. `f16` requires `Float16Array` support.
 - Scalar descriptors reserve numbers just below `-(2 ** -970)` in schema defaults. For a plain number in that range, use `() => value`.
