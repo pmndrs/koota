@@ -76,12 +76,17 @@ export function RowName({ soft, quiet, added, ...props }: RowNameProps) {
   return <CutText {...props} className={className} />;
 }
 
+interface RowIconProps extends PartProps {
+  /** As wide as the badge of a trait, so the names line up in a list with both. */
+  wide?: boolean;
+}
+
 /**
  * The first column of a row: its arrow if it opens, else its glyph. Left empty it keeps names in
  * line. It is grey for everything that is not an entity.
  */
-export function RowIcon(props: PartProps) {
-  return <span {...props} className={styles.icon} />;
+export function RowIcon({ wide, ...props }: RowIconProps) {
+  return <span {...props} className={cx(styles.icon, wide && styles.wide)} />;
 }
 
 interface RowToggleProps {

@@ -14,7 +14,12 @@ import {
 } from '../../../traits/trait-info';
 import { getQueryTerms } from '../../../queries/queries';
 import { previewValue } from '../entities/value-preview';
-import { useTraitEntities, useWorldChurn, useWorldQueries } from '../use-app-data';
+import {
+  useTraitEntities,
+  useTraitSubscriptions,
+  useWorldChurn,
+  useWorldQueries,
+} from '../use-app-data';
 import { useAppWorld } from '../use-app-world';
 import { formatPercent } from '../ui/format-count';
 import { Fact, PageBody, PageFacts, PageHeader, Section } from '../ui/page';
@@ -25,6 +30,7 @@ import { EntityList } from '../entities/entity-list';
 import { FieldList, FieldText } from '../entities/fields';
 import { QueryList } from '../queries/query-list';
 import { SourceAction } from '../source/source-action';
+import { Subscriptions } from '../subscriptions/subscription-list';
 import { ChurnInfo, ChurnSigns } from './trait-churn';
 
 interface TraitDetailProps {
@@ -129,6 +135,8 @@ export function TraitDetail({ trait }: TraitDetailProps) {
             <QueryList queries={queries} />
           </Section>
         )}
+
+        <Subscriptions subscriptions={useTraitSubscriptions(world, trait)} />
 
         <Section label="Entities" meta={entities.length}>
           <EntityList entities={entities} />

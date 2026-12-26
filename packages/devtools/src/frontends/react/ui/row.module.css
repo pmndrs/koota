@@ -77,6 +77,10 @@
   color: var(--text-secondary);
 }
 
+.wide {
+  width: 21px;
+}
+
 .tall {
   align-items: flex-start;
   height: auto;

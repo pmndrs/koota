@@ -22,6 +22,13 @@ import {
 import { readQueries, type Query } from '../../queries/queries';
 import { readQueriesInUse } from '../../systems/system-info';
 import { readSparseHolders, readStorage } from '../../storage/storage';
+import {
+  readQuerySubscriptions,
+  readSubscribed,
+  readTraitSubscriptions,
+  type Subscription,
+  subscriptionRevision,
+} from '../../subscriptions/subscriptions';
 import { onTick } from './clock';
 import { useRecording } from './systems/use-recording';
 
@@ -110,4 +117,19 @@ export function useTraitCounts(world: World): Map<Trait, number> {
 export function useEntityTraits(world: World, entity: Entity): Trait[] {
   const read = useCallback((w: World) => readEntityTraits(w, entity), [entity]);
   return useWorldValue(world, membershipRevision, read);
+}
+
+/** Whatever the app subscribes to in the world. */
+export function useWorldSubscribed(world: World) {
+  return useWorldValue(world, subscriptionRevision, readSubscribed);
+}
+
+export function useTraitSubscriptions(world: World, trait: Trait): Subscription[] {
+  const read = useCallback((w: World) => readTraitSubscriptions(w, trait), [trait]);
+  return useWorldValue(world, subscriptionRevision, read);
+}
+
+export function useQuerySubscriptions(world: World, query: Query): Subscription[] {
+  const read = useCallback(() => readQuerySubscriptions(query), [query]);
+  return useWorldValue(world, subscriptionRevision, read);
 }

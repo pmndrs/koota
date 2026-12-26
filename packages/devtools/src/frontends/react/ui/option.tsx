@@ -21,7 +21,7 @@ export function Option({ picked, quiet, icon, meta, count, onClick, children }: 
   return (
     <Row aria-pressed={picked} onClick={onClick}>
       <RowIcon>{picked && <CheckIcon className={styles.check} />}</RowIcon>
-      {icon && <span className={styles.icon}>{icon}</span>}
+      {icon && <RowIcon wide>{icon}</RowIcon>}
       <RowName quiet={quiet}>{children}</RowName>
       {meta}
       {count !== undefined && <RowCount>{count}</RowCount>}
