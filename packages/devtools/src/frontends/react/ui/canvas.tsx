@@ -52,7 +52,10 @@ interface CanvasProps {
   children: ReactNode;
 }
 
-/** A drawing to drag and to zoom with the wheel. What a drag ends on is not clicked. */
+/**
+ * A drawing to move with a drag or two fingers, and to zoom with a pinch or with the wheel and the
+ * control or command key. What a drag ends on is not clicked.
+ */
 export function Canvas({ drawing, fitSignal = 0, empty, overlay, children }: CanvasProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -97,23 +100,49 @@ export function Canvas({ drawing, fitSignal = 0, empty, overlay, children }: Can
     setTarget(next);
   }, []);
 
-  // Zooms around the cursor. A native listener can keep the page from scrolling.
+  // Two fingers on a trackpad are a wheel in both directions. A pinch is a wheel with the control
+  // key, except in Safari, which has events of its own for it. Native listeners can keep the page
+  // from scrolling and zooming.
   useEffect(() => {
     const svg = svgRef.current;
     if (!svg) return;
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
+
+    const zoom = (to: number, { clientX, clientY }: Pick<WheelEvent, 'clientX' | 'clientY'>) => {
       const rect = svg.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
+      const x = clientX - rect.left;
+      const y = clientY - rect.top;
       const current = viewRef.current;
-      const scale = clampScale(current.scale * Math.exp(-e.deltaY * 0.0015), 4);
+      const scale = clampScale(to, 4);
       const k = scale / current.scale;
       moveView({ x: x - (x - current.x) * k, y: y - (y - current.y) * k, scale });
     };
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const { x, y, scale } = viewRef.current;
+      if (!e.ctrlKey && !e.metaKey) return moveView({ x: x - e.deltaX, y: y - e.deltaY, scale });
+      // One notch of a mouse is many times what a pinch sends at once.
+      const delta = Math.max(-25, Math.min(e.deltaY, 25));
+      zoom(scale * Math.exp(-delta * 0.01), e);
+    };
+
+    let startScale = 1;
+    const onGesture = (e: Event) => {
+      e.preventDefault();
+      if (e.type === 'gesturestart') startScale = viewRef.current.scale;
+      const gesture = e as WheelEvent & { scale: number };
+      zoom(startScale * gesture.scale, gesture);
+    };
+
     svg.addEventListener('wheel', onWheel, { passive: false });
-    return () => svg.removeEventListener('wheel', onWheel);
+    svg.addEventListener('gesturestart', onGesture);
+    svg.addEventListener('gesturechange', onGesture);
+    return () => {
+      svg.removeEventListener('wheel', onWheel);
+      svg.removeEventListener('gesturestart', onGesture);
+      svg.removeEventListener('gesturechange', onGesture);
+    };
   }, [moveView, isEmpty]);
 
   const dragRef = useRef<{ x: number; y: number; view: View } | null>(null);
