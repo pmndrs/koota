@@ -47,5 +47,5 @@ export type MachineInstance = {
   subscribers: Map<TransitionSubscriber, number>;
   byEntity: Map<Entity, Map<TransitionSubscriber, number>>;
   subscriptionVersion: number;
-  revisions: number[][];
+  revisions: (Int32Array | undefined)[];
 };

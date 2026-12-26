@@ -17,8 +17,8 @@ describe('SparseSet', () => {
     set.add(1);
     set.add(2);
     expect(set.toArray()).toEqual([0, 1, 2]);
-    expect(set.sparse[1]).toBe(1);
-    expect(set.sparse[2]).toBe(2);
+    expect(set.getIndex(1)).toBe(1);
+    expect(set.getIndex(2)).toBe(2);
   });
 
   it('should not add duplicate values', () => {
@@ -40,6 +40,18 @@ describe('SparseSet', () => {
     expect(set.toArray()).toEqual([2]);
     expect(set.has(1)).toBe(false);
     expect(set.has(2)).toBe(true);
+  });
+
+  it.each([
+    ['close together', 3],
+    ['far apart', 7919],
+  ])('should keep many values that sit %s', (_, step) => {
+    const values = Array.from({ length: 200 }, (_, i) => i * step);
+    for (const value of values) set.add(value);
+    for (let i = 0; i < 200; i += 2) set.remove(values[i]);
+
+    expect(set.length).toBe(100);
+    for (let i = 0; i < 200; i++) expect(set.has(values[i])).toBe(i % 2 === 1);
   });
 
   it('should clear the set correctly', () => {
@@ -65,9 +77,9 @@ describe('SparseSet', () => {
     set.remove(4);
     set.sort();
     expect(set.toArray()).toEqual([1, 2, 3]);
-    expect(set.sparse[1]).toBe(0);
-    expect(set.sparse[2]).toBe(1);
-    expect(set.sparse[3]).toBe(2);
+    expect(set.getIndex(1)).toBe(0);
+    expect(set.getIndex(2)).toBe(1);
+    expect(set.getIndex(3)).toBe(2);
     expect(set.has(4)).toBe(false);
   });
 

@@ -17,7 +17,7 @@ import type {
   OrderedRelation,
   Relation,
   RelationPair,
-  RelationSources,
+  RelationSourcePages,
   RelationTargetPages,
 } from '../relation/types';
 import type {
@@ -369,10 +369,10 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
    * For exclusive: relationSlots[pageId][offset] = position (number)
    * For non-exclusive: relationSlots[pageId][offset] = [position1, position2, ...] (number[])
    */
-  relationSlots?: any[][];
+  relationSlots?: ((number | number[] | undefined)[] | undefined)[];
   identifier: IdentifierIndex | undefined;
   machine: MachineInstance | undefined;
-  relationSourcesByTarget?: RelationSources[];
+  relationSourcesByTarget?: RelationSourcePages;
   /**
    * The id openRelationSources flagged last, so a run of pairs with one target flags it once. A
    * handle would not do, since browsers box the larger ones.

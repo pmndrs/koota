@@ -667,7 +667,7 @@ export /* @inline */ function removeTargetAt(
   if (idx !== lastIdx) targets[idx] = targets[lastIdx];
   targets.pop();
   if (data.relationSlots !== undefined) {
-    const slots = data.relationSlots[eid >>> 10][eid & 1023] as number[];
+    const slots = data.relationSlots[eid >>> 10]![eid & 1023] as number[];
     if (idx !== lastIdx) slots[idx] = slots[lastIdx];
     slots.pop();
   }
