@@ -116,6 +116,10 @@ export function AddIcon(props: IconProps) {
   return <Lines {...props} d="M8 3v10M3 8h10" />;
 }
 
+export function ClearIcon(props: IconProps) {
+  return <Lines {...props} d="M4 4l8 8M12 4l-8 8" />;
+}
+
 /** For taking away anything, be it an entity or a trait of one. */
 export function DestroyIcon(props: IconProps) {
   return (
