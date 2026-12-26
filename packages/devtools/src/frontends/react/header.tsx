@@ -35,7 +35,7 @@ const TABS = [
 ] as const;
 
 interface HeaderProps {
-  /** Nothing is known of the systems while they are not recorded. */
+  /** Undefined for the systems as long as nobody knows, such as while they are not recorded. */
   counts: Record<Exclude<Tab, 'settings' | 'systems'>, number> & { systems: number | undefined };
   isOpen: boolean;
 }
@@ -68,8 +68,8 @@ export function Header({ counts, isOpen }: HeaderProps) {
   }
 
   const isInRow = (item: (typeof TABS)[number], i: number) =>
-    // An app does not have to use systems, and then their tab has nothing to show.
-    i < 3 || item === active || (item.tab === 'systems' && counts.systems);
+    // An app that is known to run no systems has nothing to show in their tab.
+    i < 3 || item === active || (item.tab === 'systems' && counts.systems !== 0);
 
   return (
     <div className={styles.tabs}>
@@ -94,7 +94,7 @@ export function Header({ counts, isOpen }: HeaderProps) {
                 <Icon />
               </RowIcon>
               <RowName>{title}</RowName>
-              {tab !== 'settings' && <RowCount>{counts[tab] ?? 'off'}</RowCount>}
+              {tab !== 'settings' && <RowCount>{counts[tab]}</RowCount>}
             </Row>
           </Fragment>
         ))}

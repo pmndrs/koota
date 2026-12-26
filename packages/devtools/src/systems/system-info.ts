@@ -15,6 +15,20 @@ export function getSystemSource(system: System): Source | undefined {
   return system.meta?.source;
 }
 
+/**
+ * How many systems the app has run. Nobody knows while they are not recorded, or when a query tells
+ * of a system that has yet to run since the recording started.
+ */
+export function countSystems(recording: Recording | undefined): number | undefined {
+  if (recording === undefined) return undefined;
+  const { world, systems } = recording;
+  if (systems.size > 0) return systems.size;
+  const isWaiting = readQueries(world).some(({ viewBindings }) =>
+    viewBindings.some((selection) => selection.system && recording.isInUse(selection))
+  );
+  return isWaiting ? undefined : 0;
+}
+
 /* Time ---------------------------------------------------------------------------------------- */
 
 /** How long a call takes on average, going by the last ones. */

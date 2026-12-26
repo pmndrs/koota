@@ -806,7 +806,7 @@ describe('Devtools', () => {
     move(world);
     refresh();
     expect(getScale()).toBe('1.5');
-    openTab('Systems');
+    fireEvent.click(screen.getByLabelText('Systems'));
     expect(screen.getByText('Recording is off')).toBeTruthy();
 
     fireEvent.click(screen.getByText('settings'));

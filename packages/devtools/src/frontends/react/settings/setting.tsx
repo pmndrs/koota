@@ -36,7 +36,10 @@ interface PercentSettingProps {
   onEdit: (value: number) => void;
 }
 
-/** A row with an input for a percentage, with or without its sign. What is out of range is moved in. */
+/**
+ * A row with a percentage, which a click anywhere on the row edits in place. It can be typed with or
+ * without its sign. What is out of range is moved in.
+ */
 export function PercentSetting({ label, value, min, max, onEdit }: PercentSettingProps) {
   return (
     <Row

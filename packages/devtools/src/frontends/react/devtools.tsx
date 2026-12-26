@@ -35,7 +35,7 @@ import { panelActions } from '../../panel/actions';
 import { IsOpen, Scale } from '../../panel/traits';
 import { runSchedule } from '../../schedule';
 import { type Editor, isEditor } from '../../source/editors';
-import { readQueriesInUse } from '../../systems/system-info';
+import { countSystems, readQueriesInUse } from '../../systems/system-info';
 import { getTraitType } from '../../traits/trait-info';
 import { createWorld } from '../../world';
 import { worldActions } from '../../worlds/actions';
@@ -152,7 +152,7 @@ function Inspected({ app, defaultPosition }: Required<InspectorProps> & { app: W
     queries: recording ? readQueriesInUse(recording).length : queries,
     worlds: useTrait(panel, AppWorlds)!.length,
     traits: traits.length,
-    systems: recording?.systems.size,
+    systems: countSystems(recording),
     relations: relationTraits.length,
   };
   // Any screen can show the name of an entity.
