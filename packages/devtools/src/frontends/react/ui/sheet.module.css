@@ -4,7 +4,9 @@
   z-index: 1000;
   overflow: hidden;
   border-radius: inherit;
-  background: var(--backdrop);
+  /* Lighter the further the sheet is pulled down */
+  background: color-mix(in srgb, var(--backdrop) var(--shade), transparent);
+  transition: background 300ms;
   animation: backdropFadeIn 300ms ease-out;
 }
 
@@ -42,6 +44,11 @@
   overflow: hidden;
   background: var(--bg-panel);
   border-top: 1px solid var(--border);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  /* Fills in below it when it is pulled up */
+  box-shadow: 0 10px 0 var(--bg-panel);
+  touch-action: none;
+  transition: translate 400ms cubic-bezier(0.32, 0.72, 0, 1);
   animation: sheetSlideIn 750ms cubic-bezier(0.16, 1, 0.3, 1);
   animation-fill-mode: both;
 }
@@ -52,6 +59,22 @@
     animation: sheetSlideIn 750ms linear(0, 0.012 0.9%, 0.05 2%, 0.411 9.2%, 0.517 11.8%, 0.611 14.6%, 0.694 17.7%, 0.765 21.1%, 0.824 24.8%, 0.872 28.9%, 0.91 33.4%, 0.939 38.4%, 0.977 50.9%, 0.994 68.4%, 1);
     animation-fill-mode: both;
   }
+}
+
+/* It is where the pointer has it */
+.held,
+.held .sheet {
+  transition: none;
+  cursor: grabbing;
+}
+
+.handle {
+  flex-shrink: 0;
+  width: 24px;
+  height: 3px;
+  margin: 5px auto -1px;
+  border-radius: 2px;
+  background: var(--surface-3);
 }
 
 .sheetExit {
