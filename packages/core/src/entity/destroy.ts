@@ -8,6 +8,7 @@ import { removeDyingIdentifier } from '../identifier/ownership';
 import { $internal } from '../internal';
 import { removeDyingState } from '../machine/transitions';
 import { evictEntityFromQuery } from '../query/membership';
+import { dropTargetSubscriptions } from '../query/hooks';
 import { exitTraitlessQueries, reconcileDyingTraitQueries } from '../query/reconciliation';
 import { dropTargetQueries } from '../query/registry';
 import { batchQueryUpdates } from '../query/updates';
@@ -50,6 +51,7 @@ export function releaseUnpublishedEntity(ctx: WorldContext, entity: Entity) {
   const eid = getEntityId(entity);
   const queries = ctx.targetQueries[eid >>> 10]?.[eid & 1023];
   if (queries) dropTargetQueries(ctx, queries, entity);
+  dropTargetSubscriptions(ctx, entity);
 }
 
 export function destroyEntity(ctx: WorldContext, entity: Entity) {
@@ -321,7 +323,7 @@ function removeDyingTraits(ctx: WorldContext, entity: Entity, dying: TraitInstan
 
 /**
  * A destroyed entity leaves the batches of the tracking queries on what it held, without a second
- * removal event, and the queries that name it as a target go.
+ * removal event, and the queries and subscribers that name it as a target go.
  */
 function forgetEntity(ctx: WorldContext, entity: Entity, dying: TraitInstance[], count: number) {
   for (let i = 0; i < count; i++) {
@@ -331,4 +333,5 @@ function forgetEntity(ctx: WorldContext, entity: Entity, dying: TraitInstance[],
   const eid = getEntityId(entity);
   const targetQueries = ctx.targetQueries[eid >>> 10]?.[eid & 1023];
   if (targetQueries) dropTargetQueries(ctx, targetQueries, entity);
+  dropTargetSubscriptions(ctx, entity);
 }

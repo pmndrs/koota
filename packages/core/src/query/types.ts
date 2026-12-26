@@ -430,6 +430,8 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   /** Every term is a Global. The query matches no entities and each visits the world once. */
   ofWorld: boolean;
   viewBindings: ViewBinding[];
+  /** The target shapes that read this query, one for each relation they name a target of. */
+  targetShapes: TargetShape[] | null;
 };
 
 /**
@@ -593,6 +595,66 @@ export type InlineQueryNode = {
   /** Pruning stops at the stable prefix before the first identifier key or concrete target. */
   parent: InlineQueryNode | null;
   key: InlineQueryKey | null;
+  /**
+   * The target shape the terms stand for, whatever the target is, and where the pair that names
+   * the target sits in them.
+   */
+  shape: TargetShape | null;
+  pairIndex: number;
+};
+
+/**
+ * What a query that names one target of a relation is made of. The relation keeps the sources
+ * of every target, so the query keeps no list and the world builds nothing for a target. One
+ * shape serves every target. The entities of a target are its sources that pass the shape's
+ * query, which is the same terms with any target.
+ *
+ * A shape is the scope of its views. Their sequence is a plain list, so it has no nodes.
+ */
+export type TargetShape = {
+  isTracking: false;
+  viewBindings: ViewBinding[];
+  filters: null;
+  masks: number[];
+  nodes: null;
+  rowFilter: null;
+  /** The same terms with any target. */
+  query: QueryInstance;
+  /** The relation whose lists of sources the views read. */
+  relation: TraitInstance;
+  /**
+   * Whether each archetype is one of the query's, by archetype id. It is kept for the list of
+   * archetypes the query had and for how many of them and of the world's were counted.
+   */
+  members: Uint8Array;
+  counting: readonly unknown[] | null;
+  counted: number;
+  seen: number;
+  /**
+   * The archetype of a source says whether it passes the query, which is so when the query
+   * tests no trait stored by entity id but the relation.
+   */
+  byArchetype: boolean;
+  /**
+   * The archetypes that can hold a source and are not the query's. While none of them has an
+   * entity of the relation, every source passes.
+   */
+  outside: Archetype[];
+  /**
+   * The subscribers of each target, by the page and offset of its id, and how many targets have
+   * any. Nothing is kept of who is in the query of a target. An entity is in it when it holds
+   * the pair and passes the shape's query. A write that changes a trait changes that query, and
+   * a write that changes a pair notes the target it took and the one it gave.
+   */
+  subscriptions: ((TargetSubscriptions | undefined)[] | undefined)[] | null;
+  subscribed: number;
+};
+
+/** The subscribers of the query of one target, which go when the target is destroyed. */
+export type TargetSubscriptions = {
+  target: Entity;
+  add: QuerySubscriptions | null;
+  remove: QuerySubscriptions | null;
 };
 
 export type InlineQueryKey = QueryParameter | Relation<Trait> | IdentifierKey | TargetTerms;

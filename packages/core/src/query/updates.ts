@@ -51,6 +51,7 @@ export function batchQueryUpdates(
     }
   } catch (error) {
     while (pending.length) pending.pop()!.subjects!.clear();
+    dropPairNotes(ctx);
     // The events of an update that failed are not reported.
     const events = ctx.queryEvents;
     while (ctx.queryEventCount > start) events[--ctx.queryEventCount] = undefined;
@@ -59,6 +60,13 @@ export function batchQueryUpdates(
     ctx.queryRoot = undefined;
   }
   if (ctx.queryEventCount !== start) publishQueryEvents(ctx, start);
+}
+
+/** Forgets the pair notes of a write and the shapes it had yet to tell. */
+export function dropPairNotes(ctx: WorldContext) {
+  const { pendingShapes, pairNotes } = ctx;
+  while (pendingShapes.length !== 0) pendingShapes.pop();
+  while (pairNotes.length !== 0) pairNotes.pop();
 }
 
 /** Mark a subject once, however many inputs changed. Tracking hits are recorded by their input. */
@@ -124,7 +132,7 @@ function snapshotSubscriptions(subs: QuerySubscriptions): QuerySubscription {
 }
 
 /* A batch waits for all its queries to reconcile. A nested write waits for its turn in the log. */
-function queueQueryEvent(ctx: WorldContext, subs: QuerySubscriptions, entity: Entity) {
+export function queueQueryEvent(ctx: WorldContext, subs: QuerySubscriptions, entity: Entity) {
   const subscription = (subs.delivery ??= snapshotSubscriptions(subs));
   if (ctx.queryRoot === undefined) {
     deliverQueryEvent(ctx, subscription, entity);

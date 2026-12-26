@@ -98,6 +98,7 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
     relationQueries: [],
     relationQueryIdentifiers: undefined,
     anchorRelations: [],
+    subscribedShapes: [],
     schema: trait.schema,
     changeHook: createHook(),
     addHook: createHook(),

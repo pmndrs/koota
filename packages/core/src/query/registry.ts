@@ -46,10 +46,12 @@ import {
 import type {
   InlineQueryKey,
   InlineQueryNode,
+  Modifier,
   Query,
   QueryInstance,
   QueryParameter,
   ResolvedRelationFilter,
+  TargetShape,
   TargetTerms,
 } from './types';
 
@@ -110,6 +112,7 @@ export function registerQuery<T extends QueryParameter[]>(
     traitless: false,
     ofWorld: namesOnlyWorld(parameters),
     viewBindings: [],
+    targetShapes: null,
   };
 
   const checksTraitless = compileQueryTerms(ctx, query);
@@ -605,7 +608,12 @@ export function ensureQueryInstance(ctx: WorldContext, query: Query): QueryInsta
   return instance;
 }
 
-/** One lookup per parameter, shared by full queries and first-match queries. */
+/**
+ * One lookup per parameter, shared by full queries and first-match queries. The node the terms
+ * end at has their query, unless they name a relation target. A pair that names a target goes
+ * on from its relation, so terms that differ only by target end at one node. It has their
+ * target shape, which is for every target, or leads on by target to the query of each.
+ */
 export function findInlineQuery(ctx: WorldContext, params: QueryParameter[]): InlineQueryNode | null {
   let node = ctx.inlineQueries;
   for (let i = 0; i < params.length; i++) {
@@ -616,21 +624,36 @@ export function findInlineQuery(ctx: WorldContext, params: QueryParameter[]): In
     if (next === undefined) return null;
     node = next;
   }
-  return node.query === null ? null : node;
+  return node;
 }
 
-/** Fresh pairs share a path by definition and target. Kept out of line so trait lookups stay small. */
+/** Fresh pairs share a path by definition. Kept out of line so trait lookups stay small. */
 function findInlinePairNode(
   children: Map<InlineQueryKey, InlineQueryNode>,
   param: QueryParameter
 ): InlineQueryNode | undefined {
   if ('relation' in param && typeof param.target === 'number' && isRelationPair(param)) {
-    return children.get(param.relation as Relation<Trait>)?.next?.get(param.target);
+    return children.get(param.relation as Relation<Trait>);
   }
   if ('identifier' in param && isIdentifierPair(param)) {
     return children.get(param.identifier)?.next?.get(param.target);
   }
   return undefined;
+}
+
+/** A query kept for its targets is under its terms by the targets they name, in their order. */
+export function findInlineTargets(
+  node: InlineQueryNode,
+  params: QueryParameter[]
+): InlineQueryNode | null {
+  let found: InlineQueryNode | undefined = node;
+  for (let i = 0; i < params.length && found !== undefined; i++) {
+    const param = params[i];
+    if ('relation' in param && typeof param.target === 'number' && isRelationPair(param)) {
+      found = found.next?.get(param.target);
+    }
+  }
+  return found === undefined || found.query === null ? null : found;
 }
 
 /**
@@ -658,22 +681,128 @@ export function rememberInlineQuery(
       node = ensureInlineNode(ensureInlineNode(node, param.identifier), param.target);
       continue;
     }
-    const pair = param as RelationPair;
-    const relationStep = ensureInlineNode(node, pair.relation as Relation<Trait>);
-    node = ensureInlineNode(relationStep, pair.target as Entity);
+    node = ensureInlineNode(node, (param as RelationPair).relation as Relation<Trait>);
+  }
+  for (let i = 0; i < params.length; i++) {
+    const param = params[i];
+    if (namesTarget(param)) node = ensureInlineNode(node, param.target as Entity);
   }
   node.params = params;
   node.query = query;
   if (node.parent !== null) (query.inlineNodes ??= []).push(node);
 }
 
-/** Lists the query of compiled terms under its target. It is dropped with the other paths to it. */
+/** The root of a world's inline queries, and any node that is found without a key. */
+export function createInlineRoot(): InlineQueryNode {
+  return {
+    next: null,
+    params: null,
+    query: null,
+    parent: null,
+    key: null,
+    shape: null,
+    pairIndex: -1,
+  };
+}
+
+/** Whether a term is a pair that names a target of a relation. */
+function namesTarget(param: QueryParameter): param is RelationPair {
+  return typeof param !== 'function' && isRelationPair(param) && typeof param.target === 'number';
+}
+
+/**
+ * Whether a term only tests which traits an entity holds, in a way a query answers without a
+ * list: a trait, a relation with any target, a selection, or traits an entity must not hold.
+ */
+function testsTraits(param: QueryParameter): boolean {
+  if (typeof param === 'function') return true;
+  if (isIdentifierPair(param)) return false;
+  if (isRelationPair(param)) return param.target === '*';
+  if (isSelectionModifier(param)) return true;
+  if (isWorldTerm(param)) return false;
+  const { type, pairs, modifiers } = param as Modifier;
+  return (type === 'read' || type === 'not') && pairs === null && modifiers === null;
+}
+
+/**
+ * The target shape of a parameter list, if it has one: a single pair that names a target, and
+ * other terms that only test which traits an entity holds. The query of the shape is the same
+ * terms with any target. It keeps no list, and neither does the shape. Stable terms are listed
+ * in the tree, where every target finds them.
+ */
+export function findTargetShape(ctx: WorldContext, params: QueryParameter[]): InlineQueryNode | null {
+  let pairIndex = -1;
+  for (let i = 0; i < params.length; i++) {
+    const param = params[i];
+    if (namesTarget(param)) {
+      if (pairIndex !== -1) return null;
+      pairIndex = i;
+    } else if (!testsTraits(param)) return null;
+  }
+  if (pairIndex === -1) return null;
+  const relation = (params[pairIndex] as RelationPair).relation as Relation<Trait>;
+  const any = params.slice();
+  any[pairIndex] = relation('*');
+  const query = ensureInlineQuery(ctx, any);
+  const instance = getTraitInstance(ctx.traitInstances, relation[$internal].trait)!;
+  const shapes = (query.targetShapes ??= []);
+  let shape: TargetShape | undefined;
+  for (let i = 0; i < shapes.length; i++) if (shapes[i].relation === instance) shape = shapes[i];
+  if (shape === undefined) {
+    shape = {
+      isTracking: false,
+      viewBindings: [],
+      filters: null,
+      masks: query.masks,
+      nodes: null,
+      rowFilter: null,
+      query,
+      relation: instance,
+      members: new Uint8Array(0),
+      counting: null,
+      counted: 0,
+      seen: 0,
+      byArchetype: false,
+      outside: [],
+      subscriptions: null,
+      subscribed: 0,
+    };
+    shapes.push(shape);
+  }
+  let node: InlineQueryNode | null = ctx.inlineQueries;
+  for (let i = 0; i < params.length && node !== null; i++) {
+    const param = params[i];
+    if (i === pairIndex) node = ensureInlineNode(node, relation);
+    else node = isStableParameter(param) ? ensureInlineNode(node, param) : null;
+  }
+  // Terms made anew on each call are found again by their kinds each time.
+  node ??= createInlineRoot();
+  if (node.shape === null) {
+    node.params = params;
+    node.shape = shape;
+    node.pairIndex = pairIndex;
+  }
+  return node;
+}
+
+/**
+ * Lists the query of compiled terms under its target. It is dropped with the other paths to it.
+ * Terms of a target shape are listed once, for every target.
+ */
 export function rememberTargetQuery(
   ctx: WorldContext,
   terms: TargetTerms,
   target: Entity
 ): InlineQueryNode {
   const params = terms(target);
+  const shaped = findTargetShape(ctx, params);
+  if (shaped !== null) {
+    const site = ensureInlineNode(ctx.inlineQueries, terms);
+    site.params = shaped.params;
+    site.shape = shaped.shape;
+    site.pairIndex = shaped.pairIndex;
+    return site;
+  }
   const query = ensureInlineQuery(ctx, params);
   const node = ensureInlineNode(ensureInlineNode(ctx.inlineQueries, terms), target);
   node.params = params;
@@ -693,6 +822,8 @@ function ensureInlineNode(node: InlineQueryNode, key: InlineQueryKey) {
       parent:
         node.parent !== null || typeof key === 'number' || typeof key === 'string' ? node : null,
       key,
+      shape: null,
+      pairIndex: -1,
     };
     next.set(key, child);
   }

@@ -22,6 +22,7 @@ import type {
   QueryUnsubscriber,
   QueryView,
   Table,
+  TargetShape,
 } from '../query/types';
 import type { Relation, RelationPair } from '../relation/types';
 import type { SystemScope } from '../system/types';
@@ -119,6 +120,13 @@ export type WorldContext = {
   reads: number;
   /** Queries indexed by target entity page and offset. */
   targetQueries: (QueryInstance[] | undefined)[][];
+  /**
+   * The targets the write in progress took from its entity and gave it, as flat entries of
+   * relation, target and whether the entity held it before, and the target shapes still to be
+   * told of them.
+   */
+  pairNotes: (TraitInstance | Entity | number)[];
+  pendingShapes: TargetShape[];
   /** Flat entries of command, entity and two arguments. */
   commands: unknown[];
   /** Entries in use. The array keeps its store between flushes and is cleared in bulk. */
@@ -142,7 +150,10 @@ export type WorldContext = {
   changeMark: number;
   /** Pending entities in this world's current destruction cascade. */
   destroyQueue: Entity[];
-  /** Target and awaiting bits paged by entity id. See relation/targets.ts and relation/cascade.ts. */
+  /**
+   * Target, awaiting and subscribed bits paged by entity id. See relation/targets.ts,
+   * relation/cascade.ts and query/hooks.ts.
+   */
   targetFlags: (Uint8Array | undefined)[];
   /** The entity being destroyed cannot accept new scope children from an immediate spawn. */
   destroying: Entity | undefined;

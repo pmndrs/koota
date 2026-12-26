@@ -42,6 +42,8 @@ export function canBatchDestroy(ctx: WorldContext): boolean {
     const instance = ctx.traitInstances[trait.id]!;
     if (instance.removeHook.count !== 0 && needsNotification(instance.removeHook.all)) return false;
     if (instance.orderedTraits !== undefined) return false;
+    // The subscribers of a relation target are told of each entity that leaves.
+    if (instance.subscribedShapes.length !== 0) return false;
     if (instance.relationFilterHooks !== null && instance.relationFilterHooks.size !== 0) {
       return false;
     }

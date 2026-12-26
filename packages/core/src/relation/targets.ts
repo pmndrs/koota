@@ -71,14 +71,15 @@ export /* @inline @pure */ function readRelationSources(
 export const EMPTY_ENTITY_ARRAY: readonly Entity[] = Object.freeze([]) as readonly Entity[];
 
 /**
- * Marks an id that a relation has pointed at. Destroy releases sources only for an id that carries
- * the flag, so an entity nothing ever pointed at skips that work. The flag stays with the id, so a
- * later entity on it only pays a check that finds nothing. It is bit 1 of the id's target flags.
+ * Sets a bit of an id's target flags. Bit 1 marks an id that a relation has pointed at. Destroy
+ * releases sources only for an id that carries it, so an entity nothing ever pointed at skips that
+ * work. It stays with the id, so a later entity on it only pays a check that finds nothing. Bit 4
+ * marks an entity whose queries as a target have subscribers, which go when it is destroyed.
  */
-function flagTarget(ctx: WorldContext, id: number) {
+export function flagTarget(ctx: WorldContext, id: number, bit: 1 | 4) {
   const flags =
     ctx.targetFlags[id >>> 10] ?? setPage(ctx.targetFlags, id >>> 10, new Uint8Array(1024));
-  flags[id & 1023] |= 1;
+  flags[id & 1023] |= bit;
 }
 
 /**
@@ -150,7 +151,7 @@ export /* @inline */ function openRelationSources(
   const buckets = traitData.relationSourcesByTarget;
   if (buckets === undefined) {
     if (traitData.lastFlaggedId !== targetId) {
-      flagTarget(ctx, targetId);
+      flagTarget(ctx, targetId, 1);
       traitData.lastFlaggedId = targetId;
     }
     return undefined;
@@ -160,8 +161,8 @@ export /* @inline */ function openRelationSources(
   let bucket = page[targetId & 1023];
   if (bucket === undefined) {
     // A bucket outlives its entity, so the id keeps its flag too.
-    bucket = page[targetId & 1023] = [];
-    flagTarget(ctx, targetId);
+    bucket = page[targetId & 1023] = Object.assign([], { revision: 0 });
+    flagTarget(ctx, targetId, 1);
   }
   bucket.target = target;
   return bucket;
@@ -173,6 +174,7 @@ export /* @inline */ function addRelationSource(
   entity: Entity,
   target: Entity
 ) {
+  bucket.revision++;
   bucket.push(entity);
   if (traitData.relationSlots !== undefined) {
     recordRelationSlot(traitData, entity, target, bucket.length - 1);
@@ -248,8 +250,8 @@ export function removeFromRelationSources(
 ): void {
   const buckets = traitData.relationSourcesByTarget;
   if (buckets === undefined) return;
-  const bucket: RelationSources =
-    readRelationSources(buckets, getEntityId(target)) ?? (EMPTY_ENTITY_ARRAY as Entity[]);
+  const bucket =
+    readRelationSources(buckets, getEntityId(target)) ?? (EMPTY_ENTITY_ARRAY as RelationSources);
   const last = bucket.length - 1;
   let slot: number;
   // A dying target walks its sources from the end, so the last slot is checked first.
@@ -269,6 +271,7 @@ export function removeFromRelationSources(
     bucket[slot] = moved;
     if (traitData.relationSlots !== undefined) recordRelationSlot(traitData, moved, target, slot);
   }
+  bucket.revision++;
   bucket.pop();
 }
 
