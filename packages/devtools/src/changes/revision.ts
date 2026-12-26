@@ -16,16 +16,19 @@ export const rowRevision = (world: World): number => world[$internal].archetypes
 /** Moves when the world uses a trait for the first time. */
 export const traitRevision: Revision = (world) => world.traits.size;
 
-/** Moves when an entity gains or loses a trait, a relation target, an identifier key or a state. */
+/**
+ * Moves when an entity gains or loses a trait, a relation target, an identifier key or a state, and
+ * when a hot update changes the fields of a trait.
+ */
 export const membershipRevision = (world: World): number => {
   let revision = rowRevision(world);
   for (const trait of world.traits) {
     if (devtoolsTraits.has(trait)) continue;
     const instance = world[$internal].traitInstances[trait.id]!;
-    const { kind } = instance.context;
+    const { kind, schemaId = 0 } = instance.context;
     // A new target, key or order is a write to a trait the entity already holds.
     const isLink = kind === 'relation' || kind === 'identifier' || isOrderedTrait(trait);
-    revision += isLink ? instance.version : instance.membership;
+    revision += schemaId + (isLink ? instance.version : instance.membership);
   }
   return revision;
 };

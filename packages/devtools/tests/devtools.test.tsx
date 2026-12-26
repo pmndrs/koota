@@ -16,8 +16,10 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { replaceableSystem } from '@koota/core/src/system/replace';
+import { replaceableTrait } from '@koota/core/src/trait/replace';
 import { IsDevtoolsHovered, IsDevtoolsInspecting, IsDevtoolsSelected } from '../src';
 import { Devtools } from '../src/frontends/react/devtools';
+import { Devtools as DevtoolsEntry } from '../src/frontends/react/react-entry';
 import { getTraitName } from '../src/traits/trait-info';
 
 const Health = trait({ amount: 100, max: 100 });
@@ -715,6 +717,48 @@ describe('Devtools', () => {
     play();
     expect(getNames()).toEqual(['frame', 'steer']);
     expect(getCount('Systems')).toBe(2);
+
+    // The query that only the old code ran is gone as well.
+    openTab('Queries');
+    expect(getCount('Queries')).toBe(1);
+    openTab('Traits');
+    fireEvent.click(screen.getByText(getTraitName(Position)));
+    expect(screen.queryByText('Queries')).toBeNull();
+  });
+
+  it('shows the new fields of a trait that is edited while the app is paused', () => {
+    const declared = replaceableTrait({ x: 0 });
+    const Position = declared.value;
+    const world = createWorld();
+    world.spawn(Position);
+    render(<Devtools world={world} />);
+    refresh();
+    const size = getFact('size').textContent;
+
+    declared.prepare({ x: 0, y: 0, z: 0 }, 'app.ts')();
+    refresh();
+    expect(getFact('size').textContent).not.toBe(size);
+    openTab('Traits');
+    fireEvent.click(screen.getByText(getTraitName(Position)));
+    expect(screen.getByText('z')).toBeTruthy();
+  });
+
+  it('stays as it is when an edit mounts its component again', async () => {
+    const world = createWorld();
+    const load = () => act(() => vi.dynamicImportSettled());
+    const { rerender, unmount } = render(<DevtoolsEntry key="before" world={world} />);
+    await load();
+    openTab('Traits');
+    expect(screen.getByPlaceholderText('Search traits')).toBeTruthy();
+
+    rerender(<DevtoolsEntry key="after" world={world} />);
+    await load();
+    refresh();
+    expect(screen.getByPlaceholderText('Search traits')).toBeTruthy();
+
+    unmount();
+    refresh();
+    expect(screen.queryByPlaceholderText('Search traits')).toBeNull();
   });
 
   it('opens source in the editor that was picked', () => {

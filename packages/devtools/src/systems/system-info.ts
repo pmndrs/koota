@@ -70,6 +70,14 @@ function getSelections(recording: Recording, { id }: SystemRecord, query: Query)
   );
 }
 
+/** Koota keeps every query that has run. This leaves out those that only code from before an edit ran. */
+export function readQueriesInUse(recording: Recording): Query[] {
+  return readQueries(recording.world).filter(
+    ({ viewBindings }) =>
+      viewBindings.length === 0 || viewBindings.some((selection) => recording.isInUse(selection))
+  );
+}
+
 /** The queries that the system runs. */
 export function readSystemQueries(recording: Recording, record: SystemRecord): Query[] {
   return readQueries(recording.world).filter(

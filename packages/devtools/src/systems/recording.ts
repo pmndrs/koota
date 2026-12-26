@@ -90,7 +90,7 @@ export interface Recording {
   steps: readonly Step[];
   /** Traits that were written while no system ran. */
   writtenOutside: ReadonlySet<Trait>;
-  /** False for what is left of code that was edited, until it is walked again. */
+  /** False for what is left of code that was edited or is no longer called. */
   isInUse(selection: Selection): boolean;
   /** Moves when a step comes or moves, and when a second ends. */
   readonly version: number;
@@ -107,12 +107,15 @@ export interface Recording {
 export function recordSystems(world: World): Recording {
   const ctx = world[$internal];
   const systems = new Map<System, SystemRecord>();
+  /** Systems that edited code no longer calls, by id. */
+  const dropped = new Set<number>();
 
   const getRecord = (system: System): SystemRecord => {
     let record = systems.get(system);
     if (record === undefined) {
       record = createRecord(system, ctx.system!.id);
       systems.set(system, record);
+      dropped.delete(record.id);
     }
     return record;
   };
@@ -172,13 +175,21 @@ export function recordSystems(world: World): Recording {
     });
   };
 
-  /** Declarations that were edited, until they run again. */
-  const edited = new Set<unknown>();
+  /** Systems that were edited, until they run again. */
+  const edited = new Set<System>();
+  /** Systems that have run since the last edit of what they walk, by id. */
+  const caughtUp = new Set<number>();
   const walked = new WeakSet<Selection>();
+  /** What was walked before an edit and not since. */
+  const old = new WeakSet<Selection>();
   const selections = () => readQueries(world).flatMap(({ viewBindings }) => viewBindings);
   const isWalked = ({ walkBuffers }: Selection) => walkBuffers.length > 0;
   const markWalked = () => {
-    for (const selection of selections()) if (isWalked(selection)) walked.add(selection);
+    for (const selection of selections()) {
+      if (!isWalked(selection)) continue;
+      walked.add(selection);
+      old.delete(selection);
+    }
   };
 
   const forget = (steps: Call[]) => {
@@ -201,15 +212,24 @@ export function recordSystems(world: World): Recording {
   /** Koota announces the declarations that a hot update replaced. They keep their identity. */
   const onEdit = (event: Event) => {
     const { definitions } = (event as CustomEvent<{ definitions: readonly unknown[] }>).detail;
-    for (const definition of definitions) edited.add(definition);
+    for (const [system, { id }] of systems) {
+      if (!definitions.includes(system)) continue;
+      edited.add(system);
+      caughtUp.delete(id);
+    }
     // An edited trait moves its version, which is no write.
     settle();
     outside.record.written.clear();
     // Koota drops the buffers of an edited system, and they come back with its next walk. The
     // same tells whether a system still walks the old terms of an edited query.
-    if (!definitions.some(isQuery)) return;
-    markWalked();
-    for (const { walkBuffers } of selections()) walkBuffers.length = 0;
+    if (definitions.some(isQuery)) {
+      markWalked();
+      caughtUp.clear();
+      for (const { walkBuffers } of selections()) walkBuffers.length = 0;
+    }
+    for (const selection of selections()) {
+      if (walked.has(selection) && !isWalked(selection)) old.add(selection);
+    }
   };
   // There is no such event outside of a page or a worker.
   globalThis.addEventListener?.('koota:afterUpdate', onEdit);
@@ -259,6 +279,7 @@ export function recordSystems(world: World): Recording {
       record.times.push(elapsed);
       if (record.times.length > 100) record.times.shift();
       record.calls++;
+      caughtUp.add(record.id);
       current.calls.total++;
       parent!.elapsed += elapsed;
       current = parent!;
@@ -284,7 +305,12 @@ export function recordSystems(world: World): Recording {
     systems,
     steps: outside.steps,
     writtenOutside: outside.record.written,
-    isInUse: (selection) => isWalked(selection) || !walked.has(selection),
+    isInUse(selection) {
+      const id = selection.system?.id ?? -1;
+      if (dropped.has(id)) return false;
+      // Nothing is known of a system until it has run again, such as while the app is paused.
+      return isWalked(selection) || !old.has(selection) || !caughtUp.has(id);
+    },
     get version() {
       return version;
     },
@@ -293,9 +319,12 @@ export function recordSystems(world: World): Recording {
       if (seconds < 1) return;
       second = performance.now();
       endSteps(outside.steps, seconds);
-      for (const { system, calls, spawned, destroyed } of systems.values()) {
-        // The edited code of another system no longer calls it.
-        if (calls === 0) systems.delete(system);
+      for (const { system, id, calls, spawned, destroyed } of systems.values()) {
+        if (calls === 0) {
+          systems.delete(system);
+          edited.delete(system);
+          dropped.add(id);
+        }
         endSecond(spawned, seconds);
         endSecond(destroyed, seconds);
       }

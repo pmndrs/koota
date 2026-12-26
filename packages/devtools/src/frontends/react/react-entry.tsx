@@ -12,6 +12,11 @@ export {
   IsDevtoolsSelecting,
 } from '../../tags/traits';
 
+type Panel = ReturnType<typeof createDevtools>;
+
+/** Panels whose component has just left. An edit to the app can put it back in the same moment. */
+const left = new Set<Panel>();
+
 /**
  * Mounts the devtools panel next to a React app. The panel renders into its
  * own root so it never shares a tree with the host and is loaded lazily to
@@ -20,26 +25,38 @@ export {
  */
 export function Devtools(props: DevtoolsProps) {
   const propsRef = useRef(props);
-  const instanceRef = useRef<ReturnType<typeof createDevtools> | null>(null);
+  const panelRef = useRef<Panel | null>(null);
 
   useEffect(() => {
     propsRef.current = props;
-    instanceRef.current?.update(props.world);
+    panelRef.current?.update(props.world);
   });
 
   useEffect(() => {
     let isMounted = true;
 
-    void import('./create-devtools').then(({ createDevtools }) => {
-      if (!isMounted) return;
-      const { world, ...options } = propsRef.current;
-      instanceRef.current = createDevtools(world, options);
-    });
+    const [panel] = left;
+    if (panel) {
+      left.delete(panel);
+      panel.update(propsRef.current.world);
+      panelRef.current = panel;
+    } else {
+      void import('./create-devtools').then(({ createDevtools }) => {
+        if (!isMounted) return;
+        const { world, ...options } = propsRef.current;
+        panelRef.current = createDevtools(world, options);
+      });
+    }
 
     return () => {
       isMounted = false;
-      instanceRef.current?.unmount();
-      instanceRef.current = null;
+      const panel = panelRef.current;
+      panelRef.current = null;
+      if (panel === null) return;
+      left.add(panel);
+      setTimeout(() => {
+        if (left.delete(panel)) panel.unmount();
+      });
     };
   }, []);
 

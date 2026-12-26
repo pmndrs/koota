@@ -20,8 +20,10 @@ import {
   traitRevision,
 } from '../../changes/revision';
 import { readQueries, type Query } from '../../queries/queries';
+import { readQueriesInUse } from '../../systems/system-info';
 import { readSparseHolders, readStorage } from '../../storage/storage';
 import { onTick } from './clock';
+import { useRecording } from './systems/use-recording';
 
 /** A number that changes, at most once per tick, when the revision of the world moves. */
 export function useWorldVersion(world: World, revision: Revision): number {
@@ -87,9 +89,11 @@ export function useArchetypeSparse(world: World, archetype: Archetype) {
   return useWorldValue(world, membershipRevision, read);
 }
 
-/** The list is new whenever the result of a query may have changed. */
+/** The queries that the app runs. The list is new whenever the result of one may have changed. */
 export function useWorldQueries(world: World): Query[] {
-  return useWorldValue(world, queryRevision, readQueries);
+  const queries = useWorldValue(world, queryRevision, readQueries);
+  const recording = useRecording();
+  return recording ? readQueriesInUse(recording) : queries;
 }
 
 export function useTraitEntities(world: World, trait: Trait): Entity[] {

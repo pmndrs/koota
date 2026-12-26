@@ -34,6 +34,7 @@ import { panelActions } from '../../panel/actions';
 import { IsOpen } from '../../panel/traits';
 import { runSchedule } from '../../schedule';
 import type { Editor } from '../../source/editors';
+import { readQueriesInUse } from '../../systems/system-info';
 import { getTraitType } from '../../traits/trait-info';
 import { createWorld } from '../../world';
 import { worldActions } from '../../worlds/actions';
@@ -134,8 +135,11 @@ function Inspected({ app, defaultPosition }: Required<InspectorProps> & { app: W
     [traits]
   );
   const recording = useRecording();
+  const { entities, archetypes, queries } = useWorldCounts(app);
   const counts = {
-    ...useWorldCounts(app),
+    entities,
+    archetypes,
+    queries: recording ? readQueriesInUse(recording).length : queries,
     worlds: useTrait(panel, AppWorlds)!.length,
     traits: traits.length,
     systems: recording?.systems.size ?? 0,

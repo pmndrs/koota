@@ -92,10 +92,20 @@ The pages follow how koota stores a world, and every row opens what it stands fo
 - A sparse trait is not part of the archetype, so the archetype of an entity does not list it among the others. The page of a trait names its storage, and says "moved to sparse" when the world took it out of the tables on its own.
 - A query is listed once the app has run it, by the terms it was written with.
 - A system is listed once it has run while the panel was on the page, below the system that calls it and in the order they run. A place it is rarely called from is left out, such as an event that also runs the schedule. The strip above the list has a part for each system, as wide as the time it takes without the systems it calls. A time is the average of the last hundred calls. Browsers round their clock, some to a tenth of a millisecond, so a single short call can say little.
-- An edit that the `koota()` plugin applies while the app runs is followed. The page of an edited system stays open and starts over with what the new code does. A system that is no longer called leaves the list, and one that moved is listed where it runs now.
 - The page of a system lists the traits its queries hand over to be written, and those that changed while it ran, such as with `entity.set`. An object that is changed in place shows no change. A trait it reads is marked "last frame" when only systems that run later write it, so it reads what they left in the frame before, or in the pass before when they run several times a frame. It also says how many entities the system spawns and destroys, and which traits it removes, which adds to their churn.
 
 Hovering a tab names it. A tab shortens a large count, as in 9.2k. Archetypes, queries and relations are used less, so they are behind the more button at the end of the row, and so are the systems of an app that has run none and the settings of the devtools. One of them joins the row while it is on screen. Picking the tab that is already on screen shrinks the panel to that tab, and picking it again brings the panel back.
+
+## Hot updates
+
+The panel follows edits that the `koota()` plugin applies while the app runs, and stays on the page it is on.
+
+- The page of an edited system starts over with what the new code does. A system that is no longer called leaves the list, and one that moved is listed where it runs now.
+- Koota keeps the queries of the old code until the world is reset. The panel leaves out those that no system walks any more. It can only tell once the system has run again, so while the app is paused everything stays.
+- New and removed fields of a trait show on every entity, and in the sizes.
+- When the edit mounts the component of the devtools again, the panel is handed over and not made anew. In a module that accepts its own edits, pass `devtools.unmount` of `createDevtools` to `import.meta.hot.dispose`, or a second panel appears.
+
+An edit that koota cannot apply reloads the page, and the panel starts at the world page.
 
 ## Navigation
 
