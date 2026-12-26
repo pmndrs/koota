@@ -86,26 +86,32 @@ export function SystemDetail({ system }: { system: System }) {
       </PageHeader>
       <PageBody>
         <PageFacts>
-          <Fact label="time" title="Average of the last calls, with the systems it calls">
-            {formatTime(getAverageTime(record))}
-          </Fact>
-          <Fact label="longest" title="Of the last calls">
-            {formatTime(longest)}
-          </Fact>
+          {times.length > 0 && (
+            <>
+              <Fact label="time" title="Average of the last calls, with the systems it calls">
+                {formatTime(getAverageTime(record))}
+              </Fact>
+              <Fact label="longest" title="Of the last calls">
+                {formatTime(longest)}
+              </Fact>
+            </>
+          )}
           {queries.length > 0 && (
             <Fact label="entities" title="Found by its queries">
               {formatCount(countQueryEntities(world, queries))}
             </Fact>
           )}
         </PageFacts>
-        <PageFacts>
-          <Fact plain label="last calls">
-            <Strip
-              bars
-              parts={times.map((time, index) => ({ key: index, time, label: formatTime(time) }))}
-            />
-          </Fact>
-        </PageFacts>
+        {times.length > 0 && (
+          <PageFacts>
+            <Fact plain label="last calls">
+              <Strip
+                bars
+                parts={times.map((time, index) => ({ key: index, time, label: formatTime(time) }))}
+              />
+            </Fact>
+          </PageFacts>
+        )}
 
         {changes.length + removes.length > 0 && (
           <Section label="Changes">

@@ -14,7 +14,10 @@ export interface SystemRecord {
   id: number;
   /** How many times it ran, wherever it was called. */
   calls: number;
-  /** How long the last calls took in milliseconds, with the systems they called. The latest is at the end. */
+  /**
+   * How long the last calls took in milliseconds, with the systems they called. The latest is at the
+   * end, and there are none while nothing is measured.
+   */
   times: number[];
   /** Traits it was seen to write, by a query or on one entity. */
   written: Set<Trait>;
@@ -85,6 +88,8 @@ const createCall = (record: SystemRecord, parent: Call | null): Call => ({
 /** What the systems of a world have done since the recording started. */
 export interface Recording {
   world: World;
+  /** False if only the systems and their order are known, and not their times and changes. */
+  readonly measures: boolean;
   systems: ReadonlyMap<System, SystemRecord>;
   /** The systems that no other calls, in order. */
   steps: readonly Step[];
@@ -94,6 +99,8 @@ export interface Recording {
   isInUse(selection: Selection): boolean;
   /** Moves when a step comes or moves, and when a second ends. */
   readonly version: number;
+  /** Starts or stops measuring. The systems stay, and what was measured of them goes. */
+  measure(isOn: boolean): void;
   /** Ends the second once it is over. */
   tick(): void;
   stop(): void;
@@ -102,9 +109,10 @@ export interface Recording {
 /**
  * Follows the systems of a world. Koota says when one starts and ends, and the rest is worked out
  * here. Whatever has changed since the last start or end is the work of the system in between, so
- * a system never answers for those it calls.
+ * a system never answers for those it calls. That is most of what a recording costs, and one that
+ * does not measure leaves it out.
  */
-export function recordSystems(world: World): Recording {
+export function recordSystems(world: World, measures: boolean): Recording {
   const ctx = world[$internal];
   const systems = new Map<System, SystemRecord>();
   /** Systems that edited code no longer calls, by id. */
@@ -137,6 +145,7 @@ export function recordSystems(world: World): Recording {
 
   /** Puts what has changed since the last start or end down to the step that ran. */
   const settle = () => {
+    if (!measures) return;
     const passed = performance.now() - time;
     const { record } = current;
     current.elapsed += passed;
@@ -276,7 +285,7 @@ export function recordSystems(world: World): Recording {
         return;
       }
       const { elapsed, parent, record } = current;
-      record.times.push(elapsed);
+      if (measures) record.times.push(elapsed);
       if (record.times.length > 100) record.times.shift();
       record.calls++;
       caughtUp.add(record.id);
@@ -302,6 +311,9 @@ export function recordSystems(world: World): Recording {
 
   return {
     world,
+    get measures() {
+      return measures;
+    },
     systems,
     steps: outside.steps,
     writtenOutside: outside.record.written,
@@ -313,6 +325,17 @@ export function recordSystems(world: World): Recording {
     },
     get version() {
       return version;
+    },
+    measure(isOn) {
+      measures = isOn;
+      for (const record of systems.values()) {
+        const { system, id, calls } = record;
+        Object.assign(record, createRecord(system, id), { calls });
+      }
+      // What changed in the meantime is nobody's.
+      settle();
+      outside.record.written.clear();
+      version++;
     },
     tick() {
       const seconds = (performance.now() - second) / 1000;

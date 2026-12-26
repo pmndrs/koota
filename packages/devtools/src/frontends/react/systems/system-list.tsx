@@ -10,8 +10,7 @@ import {
 import { formatPercent } from '../ui/format-count';
 import { formatTime } from '../ui/format-time';
 import { Fact, PageBody, PageFacts, PageHeader } from '../ui/page';
-import { Link } from '../ui/link';
-import { Empty, Row, RowIcon, RowKey, RowMeta, RowToggle, RowValue } from '../ui/row';
+import { Empty, RowMeta, RowToggle } from '../ui/row';
 import { Strip } from '../ui/strip';
 import { TextInput } from '../ui/text-input';
 import { useKeptState } from '../ui/use-kept-state';
@@ -21,7 +20,7 @@ import { useRecording } from './use-recording';
 
 /** The schedule of the app: every system below the one that calls it, in the order they run. */
 export function SystemList() {
-  const { openSystem, showTab } = useActions(navigationActions);
+  const { openSystem } = useActions(navigationActions);
   const recording = useRecording();
   const [text, setText] = useKeptState('search', '');
   const [closed, setClosed] = useKeptState<ReadonlySet<System>>('closed', new Set());
@@ -52,7 +51,7 @@ export function SystemList() {
         <TextInput value={text} onChange={setText} placeholder="Search systems" />
       </PageHeader>
       <PageBody>
-        {!filter && steps.length > 0 && (
+        {recording?.measures && !filter && steps.length > 0 && (
           <PageFacts>
             <Fact plain label="time by system">
               <Strip
@@ -75,15 +74,6 @@ export function SystemList() {
           </PageFacts>
         )}
 
-        {!recording && (
-          <Row>
-            <RowIcon />
-            <RowKey>Recording is off</RowKey>
-            <RowValue>
-              <Link onClick={() => showTab('settings')}>settings</Link>
-            </RowValue>
-          </Row>
-        )}
         {recording && rows.length === 0 && (
           <Empty>{filter ? 'No systems' : 'No system has run'}</Empty>
         )}

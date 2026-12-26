@@ -806,14 +806,18 @@ describe('Devtools', () => {
     move(world);
     refresh();
     expect(getScale()).toBe('1.5');
+    // The systems are still listed, only without their times.
+    expect(getCount('Systems')).toBe(1);
     fireEvent.click(screen.getByLabelText('Systems'));
-    expect(screen.getByText('Recording is off')).toBeTruthy();
+    expect(screen.queryByText(/^[\d.]+ (ms|µs)$/)).toBeNull();
 
-    fireEvent.click(screen.getByText('settings'));
+    openTab('Settings');
     fireEvent.click(screen.getByRole('switch', { name: 'Record systems' }));
+    expect(getCount('Systems')).toBe(1);
     move(world);
     refresh();
-    expect(getCount('Systems')).toBe(1);
+    openTab('Systems');
+    expect(screen.getByText(/^[\d.]+ (ms|µs)$/)).toBeTruthy();
   });
 
   it('comes back as it was when the page is reloaded', () => {

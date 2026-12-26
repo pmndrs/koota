@@ -9,20 +9,22 @@ import { Recording, RecordsSystems } from './traits';
 
 export const tickRecording = system((world) => getRecording(world)?.tick());
 
-/** Records the systems of the world that is followed and of no other, unless that is turned off. */
+/** Records the systems of the world that is followed and of no other. */
 export function subscribeRecording(world: World) {
   const update = () => {
-    const followed = world.has(RecordsSystems) ? getFollowedWorld(world) : undefined;
+    const followed = getFollowedWorld(world);
     const recorded = world.queryFirst(Recording);
     if (recorded === followed) return;
     if (recorded !== undefined) world.remove(recorded, Recording);
     if (followed === undefined) return;
     const app = world.get(followed, AppWorld)!;
-    if (!isWorldDestroyed(app)) world.add(followed, Recording(recordSystems(app)));
+    if (isWorldDestroyed(app)) return;
+    world.add(followed, Recording(recordSystems(app, world.has(RecordsSystems))));
   };
   subscribeFollowed(world, update);
-  world.onAdd(RecordsSystems, whenSettled(update));
-  world.onRemove(RecordsSystems, whenSettled(update));
+  const measure = whenSettled(() => getRecording(world)?.measure(world.has(RecordsSystems)));
+  world.onAdd(RecordsSystems, measure);
+  world.onRemove(RecordsSystems, measure);
   // Also when the app no longer lists the world.
   world.onRemove(Recording, (appWorld) => world.get(appWorld, Recording)!.stop());
 }

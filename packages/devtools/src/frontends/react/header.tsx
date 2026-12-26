@@ -35,7 +35,7 @@ const TABS = [
 ] as const;
 
 interface HeaderProps {
-  /** Undefined for the systems as long as nobody knows, such as while they are not recorded. */
+  /** Undefined for the systems as long as nobody knows. */
   counts: Record<Exclude<Tab, 'settings' | 'systems'>, number> & { systems: number | undefined };
   isOpen: boolean;
 }

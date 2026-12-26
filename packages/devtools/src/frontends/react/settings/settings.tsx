@@ -38,8 +38,9 @@ export function Settings() {
           info={
             <Info label="About recording">
               <InfoText>
-                Follows every system for the systems tab. This takes about half a microsecond for each
-                call while the panel is on the page, so turn it off to profile your app.
+                Times every system and sees what it changes. This takes about half a microsecond for
+                each call while the panel is on the page, so turn it off to profile your app. The
+                systems tab then only lists them.
               </InfoText>
             </Info>
           }

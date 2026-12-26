@@ -96,7 +96,7 @@ The pages follow how koota stores a world, and every row opens what it stands fo
 - A system is listed once it has run while the panel was on the page, below the system that calls it and in the order they run. A place it is rarely called from is left out, such as an event that also runs the schedule. The strip above the list has a part for each system, as wide as the time it takes without the systems it calls. A time is the average of the last hundred calls. Browsers round their clock, some to a tenth of a millisecond, so a single short call can say little.
 - The page of a system lists the traits its queries hand over to be written, and those that changed while it ran, such as with `entity.set`. An object that is changed in place shows no change. A trait it reads is marked "last frame" when only systems that run later write it, so it reads what they left in the frame before, or in the pass before when they run several times a frame. It also says how many entities the system spawns and destroys, and which traits it removes, which adds to their churn.
 
-Hovering a tab names it. A tab shortens a large count, as in 9.2k. Archetypes, queries and relations are used less, so they are behind the more button at the end of the row, and so are the settings of the devtools and the systems of an app that has run none. With recording off the systems keep their tab, without a count. One of them joins the row while it is on screen. Picking the tab that is already on screen shrinks the panel to that tab, and picking it again brings the panel back.
+Hovering a tab names it. A tab shortens a large count, as in 9.2k. Archetypes, queries and relations are used less, so they are behind the more button at the end of the row, and so are the settings of the devtools and the systems of an app that has run none. One of them joins the row while it is on screen. Picking the tab that is already on screen shrinks the panel to that tab, and picking it again brings the panel back.
 
 ## Hot updates
 
@@ -135,11 +135,11 @@ The search field of the entity list names the key for inspecting and says when i
 
 The gear behind the more button leads to the settings. The browser keeps them for every visit to the page.
 
-| Setting        | What it does                                                                                        |
-| -------------- | --------------------------------------------------------------------------------------------------- |
-| Open source in | The editor for the source of a trait or a system.                                                   |
-| Scale          | How large the panel shows, from 50% to 300%. The page keeps its own zoom.                           |
-| Record systems | Follows the systems of the app for their tab. Turn it off to profile the app without what it costs. |
+| Setting        | What it does                                                                                       |
+| -------------- | -------------------------------------------------------------------------------------------------- |
+| Open source in | The editor for the source of a trait or a system.                                                  |
+| Scale          | How large the panel shows, from 50% to 300%. The page keeps its own zoom.                          |
+| Record systems | Times the systems and sees what they change. Turned off, they are only listed, to profile the app. |
 
 ## Highlighting
 
@@ -168,4 +168,4 @@ The panel sits next to a real-time loop, so it follows four rules.
 - Never run a query of the app. A run takes the changes a `Changed` or `Added` query holds. `queries/queries.ts` works out what a query finds from its archetypes.
 - Never move the app's rows. The highlight tags use sparse storage, so pointing at an entity leaves it in its archetype.
 
-Koota tells the devtools when a system starts and ends, through a slot of the world that is empty without them, and measures nothing itself. `systems/recording.ts` reads the clock and the same counters between two of these, and puts what has moved down to the system that ran. That takes about half a microsecond for each call of a system, and none of it counts as the time of the system. With "Record systems" off in the settings the slot stays empty, and the panel cannot tell the queries of edited code from others.
+Koota tells the devtools when a system starts and ends, through a slot of the world that is empty without them, and measures nothing itself. `systems/recording.ts` reads the clock and the same counters between two of these, and puts what has moved down to the system that ran. That takes about half a microsecond for each call of a system, and none of it counts as the time of the system. With "Record systems" off in the settings it only notes which systems run and in what order, which takes about 25 nanoseconds for each call.

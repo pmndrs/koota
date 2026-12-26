@@ -16,8 +16,8 @@ export function getSystemSource(system: System): Source | undefined {
 }
 
 /**
- * How many systems the app has run. Nobody knows while they are not recorded, or when a query tells
- * of a system that has yet to run since the recording started.
+ * How many systems the app has run. Nobody knows when a query tells of a system that has yet to run
+ * since the recording started.
  */
 export function countSystems(recording: Recording | undefined): number | undefined {
   if (recording === undefined) return undefined;
@@ -158,7 +158,9 @@ export function readReads(recording: Recording, record: SystemRecord): Trait[] {
  * the last time round.
  */
 export function findLateReads(recording: Recording, record: SystemRecord): Set<Trait> {
-  const { systems, steps, writtenOutside } = recording;
+  const { measures, systems, steps, writtenOutside } = recording;
+  // A write that no query tells of could be anywhere.
+  if (!measures) return new Set();
   const order = listSteps(steps).map(({ step }) => step.record);
   const last = order.lastIndexOf(record);
   const writers = [...systems.values()].map((other) => ({

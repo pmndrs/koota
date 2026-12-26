@@ -36,7 +36,9 @@ export function SystemRow({ record, depth, quiet, toggle, children }: SystemRowP
       )}
       <RowName quiet={quiet}>{getSystemName(record)}</RowName>
       {children}
-      <RowCount title="Average of the last calls">{formatTime(getAverageTime(record))}</RowCount>
+      {record.times.length > 0 && (
+        <RowCount title="Average of the last calls">{formatTime(getAverageTime(record))}</RowCount>
+      )}
     </Row>
   );
 }
