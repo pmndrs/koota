@@ -25,7 +25,7 @@ function openDevtools(...apps: World[]) {
   const devtools = {
     ...navigationActions(world),
     ...highlightActions(world),
-    list: worldActions(world).list,
+    ...worldActions(world),
     isAtHome: (tab: Tab) => isAtHome(world, tab),
     pointed: () => world.get(getPanel(world), PointsFromApp)?.entity,
     selected: () => getSelected(world),

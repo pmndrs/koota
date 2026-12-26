@@ -32,6 +32,8 @@
   --accent: #519aba;
   /* What is kept outside of the tables */
   --sparse: #aaa0fa;
+  /* How long something takes */
+  --time: color-mix(in srgb, #ebc88d 75%, #868686);
   --danger: #ff6b6b;
 
   /* Trait types, and the values of a trait. Poimandres mint, pink and light blue, Cursor Dark number gold, property lavender and string coral */

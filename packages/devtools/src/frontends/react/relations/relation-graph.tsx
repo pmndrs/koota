@@ -10,7 +10,8 @@ import { navigationActions } from '../../../navigation/actions';
 import { useAppWorld } from '../use-app-world';
 import { useWorldVersion } from '../use-app-data';
 import { Button } from '../ui/button';
-import { Filter, FilterOption } from '../ui/filter';
+import { Filter } from '../ui/filter';
+import { Option } from '../ui/option';
 import { FitIcon, GraphIcon, GroupIcon, OpenIcon, TreeIcon } from '../ui/icons';
 import { PageHeader, PageView } from '../ui/page';
 import { Empty } from '../ui/row';
@@ -125,14 +126,14 @@ export function RelationGraph({ relationTraits }: RelationGraphProps) {
                 onClear={() => setNames(new Set())}
               >
                 {relationNames.map((name) => (
-                  <FilterOption
+                  <Option
                     key={name}
                     picked={names.has(name)}
                     quiet={names.size > 0 && !names.has(name)}
                     onClick={() => toggleName(name)}
                   >
                     {name}
-                  </FilterOption>
+                  </Option>
                 ))}
               </Filter>
             )}

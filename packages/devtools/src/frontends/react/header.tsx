@@ -5,18 +5,28 @@ import { Screen, type Tab } from '../../navigation/traits';
 import { panelActions } from '../../panel/actions';
 import { Button } from './ui/button';
 import { formatCount } from './ui/format-count';
-import { ArchetypeIcon, EntityIcon, GraphIcon, QueryIcon, TraitIcon, WorldIcon } from './ui/icons';
+import {
+  ArchetypeIcon,
+  EntityIcon,
+  GraphIcon,
+  OptionsIcon,
+  QueryIcon,
+  SystemIcon,
+  TraitIcon,
+  WorldIcon,
+} from './ui/icons';
 import { Menu } from './ui/menu';
-import { Row, RowCount, RowIcon, RowName } from './ui/row';
+import { Row, RowCount, RowDivider, RowIcon, RowName } from './ui/row';
 import { formatAltKey } from './ui/use-hotkeys';
 import { usePanel } from './use-panel';
 import styles from './header.module.css';
 
-/** The ones after the third are used less and wait behind the more button. */
+/** The ones after the systems are used less and wait behind the more button. */
 const TABS = [
   { tab: 'worlds', title: 'World', Icon: WorldIcon },
   { tab: 'entities', title: 'Entities', Icon: EntityIcon },
   { tab: 'traits', title: 'Traits', Icon: TraitIcon },
+  { tab: 'systems', title: 'Systems', Icon: SystemIcon },
   { tab: 'archetypes', title: 'Archetypes', Icon: ArchetypeIcon },
   { tab: 'queries', title: 'Queries', Icon: QueryIcon },
   { tab: 'relations', title: 'Relations', Icon: GraphIcon },
@@ -25,13 +35,14 @@ const TABS = [
 interface HeaderProps {
   counts: Record<Tab, number>;
   isOpen: boolean;
+  onOpenOptions: () => void;
 }
 
 /**
  * The tabs used most, with a menu at the end for the others. One picked from the menu joins the row
  * while it is on screen, and the tab on screen is all that is left of the panel once minimized.
  */
-export function Header({ counts, isOpen }: HeaderProps) {
+export function Header({ counts, isOpen, onOpenOptions }: HeaderProps) {
   const world = useWorld();
   const { pickTab } = useActions(navigationActions);
   const { toggle } = useActions(panelActions);
@@ -48,7 +59,9 @@ export function Header({ counts, isOpen }: HeaderProps) {
     );
   }
 
-  const isInRow = (item: (typeof TABS)[number], i: number) => i < 3 || item === active;
+  const isInRow = (item: (typeof TABS)[number], i: number) =>
+    // An app does not have to use systems, and then their tab has nothing to show.
+    i < 3 || item === active || (item.tab === 'systems' && counts.systems > 0);
 
   return (
     <div className={styles.tabs}>
@@ -74,6 +87,13 @@ export function Header({ counts, isOpen }: HeaderProps) {
             <RowCount>{counts[tab]}</RowCount>
           </Row>
         ))}
+        <RowDivider />
+        <Row onClick={onOpenOptions}>
+          <RowIcon>
+            <OptionsIcon />
+          </RowIcon>
+          <RowName>Options</RowName>
+        </Row>
       </Menu>
     </div>
   );

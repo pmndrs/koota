@@ -3,6 +3,7 @@ import type { Archetype } from '../archetypes/archetypes';
 import { panelActions } from '../panel/actions';
 import { getPanel } from '../panel/panel';
 import type { Query } from '../queries/queries';
+import type { System } from '../systems/recording';
 import { worldActions } from '../worlds/actions';
 import { getInspectedWorld } from '../worlds/inspected-world';
 import { getWorldEntity } from '../worlds/world-info';
@@ -26,6 +27,7 @@ import {
   ShowsEntities,
   ShowsEntity,
   ShowsQuery,
+  ShowsSystem,
   ShowsTrait,
   ShowsWorld,
   type Tab,
@@ -117,6 +119,7 @@ export const navigationActions = createActions((world) => {
     },
 
     openTrait: (trait: Trait) => open(ShowsTrait({ trait })),
+    openSystem: (system: System) => open(ShowsSystem({ system })),
     openArchetype: (archetype: Archetype) => open(ShowsArchetype({ archetype })),
     openQuery: (query: Query) => open(ShowsQuery({ query })),
   };

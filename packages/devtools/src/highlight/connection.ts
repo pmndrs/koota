@@ -12,10 +12,11 @@ import {
   IsDevtoolsSelected,
   IsDevtoolsSelecting,
 } from '../tags/traits';
-import { AppWorld, Inspects } from '../worlds/traits';
+import { getFollowedWorld } from '../worlds/inspected-world';
+import { AppWorld } from '../worlds/traits';
 import { isWorldDestroyed } from '../worlds/world-info';
 import { getHovered, getSelected } from './highlighted';
-import { Connection, IsFollowing, Pointer, PointsFromApp, PointsNowhere } from './traits';
+import { Connection, Pointer, PointsFromApp, PointsNowhere } from './traits';
 
 /**
  * What the panel points at and has selected is tagged on the entities of the app, and an app adds
@@ -96,14 +97,13 @@ export function disconnect(world: World, appWorld: Entity) {
   moveTags(world.get(appWorld, AppWorld)!, last, {}, false);
 }
 
-/** Connects to the world that is inspected and to no other. */
-export function followInspected(world: World) {
-  const panel = getPanel(world);
-  const appWorld = world.has(panel, IsFollowing) ? world.targetFor(panel, Inspects) : undefined;
-  const followed = world.queryFirst(Connection);
-  if (followed === appWorld) return;
+/** Connects to the world that is followed and to no other. */
+export function connectFollowed(world: World) {
+  const followed = getFollowedWorld(world);
+  const connected = world.queryFirst(Connection);
+  if (connected === followed) return;
   // What the mouse was on is in the world it leaves.
-  Pointer.enter(world, panel, PointsNowhere);
-  if (followed !== undefined) world.remove(followed, Connection);
-  if (appWorld !== undefined) connect(world, appWorld);
+  Pointer.enter(world, getPanel(world), PointsNowhere);
+  if (connected !== undefined) world.remove(connected, Connection);
+  if (followed !== undefined) connect(world, followed);
 }

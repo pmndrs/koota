@@ -193,3 +193,9 @@
 .quiet {
   color: var(--text-secondary);
 }
+
+.divider {
+  height: 1px;
+  margin: 4px var(--edge);
+  background: var(--border);
+}

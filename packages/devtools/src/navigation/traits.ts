@@ -1,6 +1,7 @@
 import { type Entity, machine, ordered, relation, required, type Trait, trait } from '@koota/core';
 import type { Archetype } from '../archetypes/archetypes';
 import type { Query } from '../queries/queries';
+import type { System } from '../systems/recording';
 
 // A list and the page of a world are about the world that the panel inspects. Any other page keeps
 // what it is about.
@@ -13,6 +14,8 @@ export const PicksEntity = trait();
 export const ShowsEntity = trait({ entity: required<Entity>() });
 export const ShowsTraits = trait();
 export const ShowsTrait = trait({ trait: required<Trait>() });
+export const ShowsSystems = trait();
+export const ShowsSystem = trait({ system: required<System>() });
 export const ShowsArchetypes = trait();
 export const ShowsArchetype = trait({ archetype: required<Archetype>() });
 export const ShowsQueries = trait();
@@ -24,6 +27,7 @@ export const tabs = {
   worlds: [ShowsWorlds, ShowsWorld],
   entities: [ShowsEntities, PicksEntity, ShowsEntity],
   traits: [ShowsTraits, ShowsTrait],
+  systems: [ShowsSystems, ShowsSystem],
   archetypes: [ShowsArchetypes, ShowsArchetype],
   queries: [ShowsQueries, ShowsQuery],
   relations: [ShowsRelations],
@@ -39,13 +43,14 @@ const anywhere = [
   PicksEntity,
   ShowsEntity,
   ShowsTraits,
+  ShowsSystems,
   ShowsArchetypes,
   ShowsQueries,
   ShowsRelations,
 ];
 
 /** A page can lead to any other, by what it lists or on the way back. */
-const fromPage = [...anywhere, ShowsTrait, ShowsArchetype, ShowsQuery];
+const fromPage = [...anywhere, ShowsTrait, ShowsSystem, ShowsArchetype, ShowsQuery];
 
 /** The screen of the panel, and the screens each one can lead to. */
 export const Screen = machine({
@@ -57,6 +62,8 @@ export const Screen = machine({
     entity: ShowsEntity,
     traits: ShowsTraits,
     trait: ShowsTrait,
+    systems: ShowsSystems,
+    system: ShowsSystem,
     archetypes: ShowsArchetypes,
     archetype: ShowsArchetype,
     queries: ShowsQueries,
@@ -72,6 +79,8 @@ export const Screen = machine({
     entity: fromPage,
     traits: [...anywhere, ShowsTrait],
     trait: fromPage,
+    systems: [...anywhere, ShowsSystem],
+    system: fromPage,
     archetypes: [...anywhere, ShowsArchetype],
     archetype: fromPage,
     queries: [...anywhere, ShowsQuery],

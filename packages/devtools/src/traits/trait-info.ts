@@ -11,7 +11,7 @@ import {
 } from '@koota/core';
 import { getStride } from '@koota/core/src/storage/schema';
 import { devtoolsTraits } from '../tags/traits';
-import type { Source } from './trait-source';
+import type { Source } from '../source/source';
 
 /** What a trait is to the reader. Plain traits go by the layout of their data. */
 export type TraitType = StoreType | 'rel' | 'id' | 'fsm';

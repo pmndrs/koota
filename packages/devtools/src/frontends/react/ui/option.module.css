@@ -10,9 +10,3 @@
   width: 21px;
   color: var(--text-secondary);
 }
-
-.line {
-  height: 1px;
-  margin: 4px var(--edge);
-  background: var(--border);
-}

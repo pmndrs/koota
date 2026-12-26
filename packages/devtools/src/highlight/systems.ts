@@ -1,19 +1,13 @@
-import { system, whenSettled, type World } from '@koota/core';
+import { system, type World } from '@koota/core';
 import { navigationActions } from '../navigation/actions';
 import { PicksEntity, Screen } from '../navigation/traits';
 import { getPanel } from '../panel/panel';
 import { IsDevtoolsHovered, IsDevtoolsSelected } from '../tags/traits';
-import { AppWorld, Inspects } from '../worlds/traits';
-import { disconnect, followInspected, tagApp } from './connection';
+import { subscribeFollowed } from '../worlds/systems';
+import { AppWorld } from '../worlds/traits';
+import { connectFollowed, disconnect, tagApp } from './connection';
 import { getHovered, getSelected } from './highlighted';
-import {
-  Connection,
-  IsFollowing,
-  Pointer,
-  PointsFromApp,
-  PointsFromPanel,
-  PointsNowhere,
-} from './traits';
+import { Connection, Pointer, PointsFromApp, PointsFromPanel, PointsNowhere } from './traits';
 
 /**
  * Notices the tags that the app has taken away. A hook on their removal would make the world
@@ -34,7 +28,7 @@ export const followApp = system((world) => {
 
   if (!world.get(followed, Connection)!.hasReset()) return;
   world.remove(followed, Connection);
-  followInspected(world);
+  connectFollowed(world);
 });
 
 /** Keeps the app in step with the screen and the pointer of the panel. */
@@ -53,10 +47,7 @@ export function subscribeHighlight(world: World) {
     }
   });
 
-  const follow = whenSettled(() => followInspected(world));
-  world.onChange(Inspects, follow);
-  world.onAdd(IsFollowing, follow);
-  world.onRemove(IsFollowing, follow);
+  subscribeFollowed(world, () => connectFollowed(world));
   // Also when the app no longer lists the world.
   world.onRemove(Connection, (appWorld) => disconnect(world, appWorld));
 }

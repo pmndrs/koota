@@ -10,7 +10,6 @@ import {
 } from '@koota/react';
 import { type ReactElement, useLayoutEffect, useMemo, useState } from 'react';
 import { nameRevision } from '../../changes/revision';
-import { highlightActions } from '../../highlight/actions';
 import { navigationActions } from '../../navigation/actions';
 import { getTab, readTrail } from '../../navigation/screen';
 import {
@@ -23,6 +22,8 @@ import {
   ShowsEntities,
   ShowsQueries,
   ShowsQuery,
+  ShowsSystem,
+  ShowsSystems,
   ShowsTrait,
   ShowsTraits,
   ShowsWorld,
@@ -31,8 +32,8 @@ import {
 import { panelActions } from '../../panel/actions';
 import { IsOpen } from '../../panel/traits';
 import { runSchedule } from '../../schedule';
+import type { Editor } from '../../source/editors';
 import { getTraitType } from '../../traits/trait-info';
-import type { Editor } from '../../traits/trait-source';
 import { createWorld } from '../../world';
 import { worldActions } from '../../worlds/actions';
 import { AppWorld, AppWorlds, Inspects } from '../../worlds/traits';
@@ -44,7 +45,12 @@ import { WorldEntityList } from './entities/entity-list';
 import { Header } from './header';
 import { QueryDetail } from './queries/query-detail';
 import { WorldQueryList } from './queries/query-list';
+import { Options } from './options';
 import { RelationGraph } from './relations/relation-graph';
+import { readKeptEditor } from './source/kept-editor';
+import { SystemDetail } from './systems/system-detail';
+import { SystemList } from './systems/system-list';
+import { useRecording } from './systems/use-recording';
 import { TraitDetail } from './traits/trait-detail';
 import { TraitList } from './traits/trait-list';
 import { PageStack } from './ui/page-stack';
@@ -62,13 +68,16 @@ export interface DevtoolsProps {
   world: World | readonly World[];
   defaultPosition?: { x: number; y: number };
   defaultOpen?: boolean;
+  /** The editor that source opens in until another is picked in the options. */
   editor?: Editor;
 }
 
 /** Shows the world of the devtools, and runs its schedule for as long as it is on the page. */
-export function Devtools({ world: input, defaultOpen = true, ...options }: DevtoolsProps) {
+export function Devtools({ world: input, defaultOpen = true, editor, ...options }: DevtoolsProps) {
   const apps = Array.isArray(input) ? (input as readonly World[]) : [input as World];
-  const [world] = useState(() => createWorld(apps, { isOpen: defaultOpen }));
+  const [world] = useState(() =>
+    createWorld(apps, { isOpen: defaultOpen, editor: readKeptEditor() ?? editor })
+  );
 
   // An app may pass a new array on every render. Only a change of the worlds in it does anything.
   useLayoutEffect(() => worldActions(world).list(apps));
@@ -76,7 +85,7 @@ export function Devtools({ world: input, defaultOpen = true, ...options }: Devto
   // A layout effect runs before the effects of the views, so on each tick a view reads the app
   // after the schedule has caught up with it.
   useLayoutEffect(() => {
-    const { follow, unfollow } = highlightActions(world);
+    const { follow, unfollow } = worldActions(world);
     follow();
     const stop = onTick(() => runSchedule(world));
     return () => {
@@ -92,22 +101,23 @@ export function Devtools({ world: input, defaultOpen = true, ...options }: Devto
   );
 }
 
-type InspectorProps = Pick<DevtoolsProps, 'defaultPosition' | 'editor'>;
+type InspectorProps = Pick<DevtoolsProps, 'defaultPosition'>;
 
 /** The panel, once there is a world to inspect. */
-function Inspector({ defaultPosition = { x: 16, y: 16 }, editor = 'cursor' }: InspectorProps) {
+function Inspector({ defaultPosition = { x: 16, y: 16 } }: InspectorProps) {
   const inspected = useTarget(usePanel(), Inspects);
   const app = useTrait(inspected, AppWorld);
   if (!app) return null;
   return (
     <AppWorldProvider value={app}>
-      <Inspected app={app} defaultPosition={defaultPosition} editor={editor} />
+      <Inspected app={app} defaultPosition={defaultPosition} />
     </AppWorldProvider>
   );
 }
 
-function Inspected({ app, defaultPosition, editor }: Required<InspectorProps> & { app: World }) {
+function Inspected({ app, defaultPosition }: Required<InspectorProps> & { app: World }) {
   const panel = usePanel();
+  const [isPickingOptions, setIsPickingOptions] = useState(false);
   const isOpen = useHas(panel, IsOpen);
   const isInspecting = useHas(panel, PicksEntity);
   const { toggleInspect } = useActions(navigationActions);
@@ -123,10 +133,12 @@ function Inspected({ app, defaultPosition, editor }: Required<InspectorProps> & 
     () => traits.filter((trait) => getTraitType(trait) === 'rel'),
     [traits]
   );
+  const recording = useRecording();
   const counts = {
     ...useWorldCounts(app),
     worlds: useTrait(panel, AppWorlds)!.length,
     traits: traits.length,
+    systems: recording?.systems.size ?? 0,
     relations: relationTraits.length,
   };
   // Any screen can show the name of an entity.
@@ -152,7 +164,13 @@ function Inspected({ app, defaultPosition, editor }: Required<InspectorProps> & 
         return <TraitList key="traits" traits={traits} />;
       case ShowsTrait: {
         const { trait } = world.get(panel, ShowsTrait)!;
-        return <TraitDetail key={`trait:${trait.id}`} trait={trait} editor={editor} />;
+        return <TraitDetail key={`trait:${trait.id}`} trait={trait} />;
+      }
+      case ShowsSystems:
+        return <SystemList key="systems" />;
+      case ShowsSystem: {
+        const { system } = world.get(panel, ShowsSystem)!;
+        return <SystemDetail key={`system:${recording?.systems.get(system)?.id}`} system={system} />;
       }
       case ShowsArchetypes:
         return <WorldArchetypes key="archetypes" />;
@@ -176,13 +194,16 @@ function Inspected({ app, defaultPosition, editor }: Required<InspectorProps> & 
     <Panel
       defaultPosition={defaultPosition}
       isOpen={isOpen}
-      header={<Header counts={counts} isOpen={isOpen} />}
+      header={
+        <Header counts={counts} isOpen={isOpen} onOpenOptions={() => setIsPickingOptions(true)} />
+      }
     >
       <KeptState.Provider value={world.get(panel, ScreenMemory)!}>
         <PageStack page={view.key!} tab={getTab(world)} depth={readTrail(world).length}>
           {view}
         </PageStack>
       </KeptState.Provider>
+      {isPickingOptions && <Options onClose={() => setIsPickingOptions(false)} />}
     </Panel>
   );
 }

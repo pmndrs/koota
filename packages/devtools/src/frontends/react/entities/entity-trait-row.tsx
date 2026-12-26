@@ -1,6 +1,6 @@
 import { type Entity, IsExcluded, type Trait } from '@koota/core';
 import { useActions } from '@koota/react';
-import { formatSourceTitle } from '../../../traits/trait-source';
+import { formatSourceTitle } from '../../../source/source';
 import { removeTrait } from '../../../entities/edits';
 import { readLinkedEntities, readTerm } from '../../../entities/entity-data';
 import { getWorldEntity } from '../../../worlds/world-info';

@@ -6,13 +6,16 @@ import {
   getEntityId,
   identifier,
   machine,
+  Read,
   relation,
+  system,
   type Trait,
   trait,
 } from '@koota/core';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { replaceableSystem } from '@koota/core/src/system/replace';
 import { IsDevtoolsHovered, IsDevtoolsInspecting, IsDevtoolsSelected } from '../src';
 import { Devtools } from '../src/frontends/react/devtools';
 import { getTraitName } from '../src/traits/trait-info';
@@ -55,6 +58,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -585,5 +589,160 @@ describe('Devtools', () => {
     fireEvent.click(screen.getByLabelText('Back to Relations'));
     expect(screen.getByLabelText('Graph')).toBeTruthy();
     expect(screen.queryByLabelText('Open archetype')).toBeNull();
+  });
+
+  it('shows the systems of an app in the order they run, and what each does', () => {
+    const Position = trait({ x: 0 });
+    const Velocity = trait({ x: 1 });
+    const Damage = trait({ amount: 1 });
+    const world = createWorld();
+    const target = world.spawn(Health);
+
+    const hit = system((world) => {
+      world.query(Read(Damage)).each(({ amount }) => {
+        target.set(Health, (health) => ({ ...health, amount: health.amount - amount }));
+      });
+    });
+    const move = system((world) => {
+      world.query(Position, Read(Velocity)).each((position, velocity) => {
+        position.x += velocity.x;
+      });
+    });
+    const shoot = system((world) => void world.spawn(Position, Velocity, Damage));
+    const accelerate = system((world) => {
+      world.query(Velocity).each((velocity) => {
+        velocity.x += 1;
+      });
+    });
+    const frame = system((world) => {
+      hit(world);
+      move(world);
+      accelerate(world);
+      shoot(world);
+    });
+    const names = { frame, hit, move, accelerate, shoot };
+    for (const [name, system] of Object.entries(names)) {
+      Object.assign(system, { meta: { name, source: { file: '/app.ts', line: 1, column: 1 } } });
+    }
+
+    render(<Devtools world={world} />);
+    expect(screen.queryByLabelText('Systems')).toBeNull();
+    for (let i = 0; i < 20; i++) {
+      frame(world);
+      refresh();
+    }
+    expect(getCount('Systems')).toBe(5);
+
+    openTab('Systems');
+    const rows = screen.getAllByText(/^(frame|hit|move|accelerate|shoot)$/);
+    expect(rows.map((row) => row.textContent)).toEqual(Object.keys(names));
+
+    fireEvent.click(screen.getByText('move'));
+    const getSection = (label: string) =>
+      within(screen.getByText(label).closest('div')!.parentElement!);
+    expect(getSection('Writes').getByText(getTraitName(Position))).toBeTruthy();
+    // The system that writes it runs later.
+    const read = getSection('Reads').getByText(getTraitName(Velocity));
+    expect(read.parentElement!.textContent).toContain('last frame');
+
+    // A write to a single entity counts as well.
+    fireEvent.click(screen.getByLabelText('Back to Systems'));
+    fireEvent.click(screen.getByText('hit'));
+    expect(getSection('Writes').getByText(getTraitName(Health))).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Back to Systems'));
+    fireEvent.click(screen.getByText('shoot'));
+    expect(getSection('Changes').getByText('10 a second')).toBeTruthy();
+  });
+
+  it('follows the systems of an app that is edited while it runs', () => {
+    const [Position, Velocity] = [trait({ x: 0 }), trait({ x: 1 })];
+    const world = createWorld();
+    world.spawn(Position, Velocity);
+
+    const make = (name: string, run: Parameters<typeof system>[0]) => {
+      const declared = replaceableSystem(run);
+      const meta = { name, source: { file: '/app.ts', line: 1, column: 0 } };
+      Object.assign(declared.value, { meta });
+      return declared;
+    };
+    const move = make('move', (world) => {
+      world.query(Position).each((position) => void (position.x += 1));
+    });
+    const steer = make('steer', (world) => {
+      world.query(Read(Velocity)).each(() => {});
+    });
+    const frame = make('frame', (world) => {
+      move.value(world);
+      steer.value(world);
+    });
+    const save = (edited: typeof move, run: Parameters<typeof system>[0]) => {
+      edited.prepare(run, 'app.ts')();
+      const detail = { definitions: [edited.value] };
+      globalThis.dispatchEvent(new CustomEvent('koota:afterUpdate', { detail }));
+    };
+    const play = () => {
+      for (let i = 0; i < 20; i++) {
+        frame.value(world);
+        refresh();
+      }
+    };
+    const getNames = () => screen.getAllByText(/^(frame|move|steer)$/).map((row) => row.textContent);
+
+    render(<Devtools world={world} />);
+    play();
+    openTab('Systems');
+    expect(getNames()).toEqual(['frame', 'move', 'steer']);
+
+    // The page of an edited system stays, with what the new code does.
+    fireEvent.click(screen.getByText('move'));
+    expect(screen.getByText('Writes')).toBeTruthy();
+    save(move, (world) => {
+      world.query(Read(Position)).each(() => {});
+    });
+    play();
+    expect(screen.queryByText('Writes')).toBeNull();
+    expect(screen.getByText('Reads')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Back to Systems'));
+
+    save(frame, (world) => {
+      steer.value(world);
+      move.value(world);
+    });
+    play();
+    expect(getNames()).toEqual(['frame', 'steer', 'move']);
+
+    save(frame, (world) => void steer.value(world));
+    play();
+    expect(getNames()).toEqual(['frame', 'steer']);
+    expect(getCount('Systems')).toBe(2);
+  });
+
+  it('opens source in the editor that was picked', () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const world = createWorld();
+    const Tracked = Object.assign(trait(), {
+      meta: { name: 'Tracked', source: { file: '/src/traits.ts', line: 4, column: 23 } },
+    });
+    world.spawn(Tracked);
+
+    const { unmount } = render(<Devtools world={world} />);
+    refresh();
+    openTab('Traits');
+    fireEvent.click(screen.getByText('Tracked'));
+
+    // Only the first time has to ask.
+    fireEvent.click(screen.getByLabelText('Open source'));
+    fireEvent.click(screen.getByText('VS Code'));
+    expect(open).toHaveBeenLastCalledWith('vscode://file/src/traits.ts:4:24', '_self');
+    unmount();
+
+    render(<Devtools world={world} />);
+    refresh();
+    openTab('Options');
+    fireEvent.click(screen.getByText('Zed'));
+    openTab('Traits');
+    fireEvent.click(screen.getByText('Tracked'));
+    fireEvent.click(screen.getByLabelText('Open source'));
+    expect(open).toHaveBeenLastCalledWith('zed://file/src/traits.ts:4:24', '_self');
   });
 });
