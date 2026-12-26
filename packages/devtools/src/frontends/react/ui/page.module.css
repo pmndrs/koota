@@ -12,6 +12,13 @@
   max-height: calc(var(--content-height) - var(--title-height));
 }
 
+.view {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: calc(var(--content-height) - var(--title-height));
+}
+
 .content {
   padding-top: 5px;
 }

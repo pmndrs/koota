@@ -161,6 +161,10 @@ export function FitIcon(props: IconProps) {
   );
 }
 
+export function ListIcon(props: IconProps) {
+  return <Lines {...props} d="M3 4h10M3 8h10M3 12h10" />;
+}
+
 export function TreeIcon(props: IconProps) {
   return <Lines {...props} d="M2.5 3h7M4.5 3v9.5H7M4.5 7.8H7M9.5 7.8h4M9.5 12.5h4" />;
 }

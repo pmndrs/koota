@@ -1,0 +1,26 @@
+.table {
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+
+.link {
+  fill: none;
+  stroke: color-mix(in srgb, var(--text) 32%, transparent);
+  stroke-width: 1.1;
+  transition:
+    opacity 0.15s,
+    stroke 0.15s;
+}
+
+.lit {
+  stroke: var(--text);
+}
+
+.dimmed {
+  opacity: 0.18;
+}
+
+/* Lies over the card that the mouse is still on */
+.front {
+  pointer-events: none;
+}

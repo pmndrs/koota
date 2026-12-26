@@ -23,6 +23,7 @@ import { Chevron, UnfoldIcon } from '../ui/icons';
 import { Row, RowCount, RowIcon, RowKey, RowName, RowStack } from '../ui/row';
 import { useKeptState } from '../ui/use-kept-state';
 import { VirtualList } from '../ui/virtual-list';
+import { useSeenArchetypes } from './use-seen-archetypes';
 
 type Item =
   | { type: 'archetype'; node: ArchetypeNode; place: Place | null }
@@ -82,9 +83,7 @@ export function ArchetypeList({ archetypes, sparse }: ArchetypeListProps) {
   const [open, setOpen] = useKeptState<ReadonlySet<string>>('archetypes', new Set());
   const largest = Math.max(...archetypes.map(({ capacity }) => capacity));
 
-  // Some entities change archetype all the time, so one that was in use keeps its row.
-  const [seen] = useKeptState('seen', () => new WeakSet<Archetype>());
-  for (const archetype of archetypes) if (archetype.entities.length > 0) seen.add(archetype);
+  const seen = useSeenArchetypes(archetypes);
 
   const toggle = (id: string) => {
     const next = new Set(open);

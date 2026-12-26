@@ -1,6 +1,0 @@
-.container {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  height: calc(var(--content-height) - var(--title-height));
-}

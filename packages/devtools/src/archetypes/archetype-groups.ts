@@ -5,8 +5,9 @@ import { getTraitName, getTraitType, isMachineState } from '../traits/trait-info
 type TraitInstance = Archetype['instances'][number];
 
 /**
- * Archetypes that hold one kind of entity. A trait that only some entities of a kind have splits
- * them over several archetypes, and each has a table of its own.
+ * Archetypes that hold one kind of entity. Two are of a kind when they share more traits than they
+ * differ in. A trait that only some entities of a kind have splits them over several archetypes,
+ * and each has a table of its own.
  */
 export interface ArchetypeGroup {
   /** The lowest id among the archetypes, which stays when others join. */
@@ -33,18 +34,18 @@ function countBits(word: number): number {
   return count;
 }
 
-/** Two archetypes are of a kind when they share more traits than they differ in. */
-function isAlike(a: Archetype, b: Archetype): boolean {
+/** How many more traits two archetypes share than they differ in, which is below zero if fewer. */
+export function compareArchetypes(a: Archetype, b: Archetype): number {
   let balance = 0;
   for (let i = 0; i < Math.max(a.words.length, b.words.length); i++) {
     const [x, y] = [a.words[i] ?? 0, b.words[i] ?? 0];
     balance += countBits(x & y) - countBits(x ^ y);
   }
-  return balance > 0;
+  return balance;
 }
 
 /** Whether the archetype holds every trait of the other and more. */
-function extendsArchetype(archetype: Archetype, other: Archetype): boolean {
+export function extendsArchetype(archetype: Archetype, other: Archetype): boolean {
   return (
     archetype.instances.length > other.instances.length &&
     other.words.every((word, i) => (word & ~(archetype.words[i] ?? 0)) === 0)
@@ -52,7 +53,7 @@ function extendsArchetype(archetype: Archetype, other: Archetype): boolean {
 }
 
 /** Whether queries skip its entities, as they do the one that holds the traits of the world. */
-function isExcluded({ instances }: Archetype): boolean {
+export function isExcluded({ instances }: Archetype): boolean {
   return instances.some(({ trait }) => trait === IsExcluded);
 }
 
@@ -67,13 +68,13 @@ function hasTableWithout({ instances, edges }: Archetype, trait: Trait): boolean
 }
 
 /** Tags read like type names ("Player", "Bullet"). A state comes and goes, so it says the least. */
-function rank(trait: Trait): number {
+export function rank(trait: Trait): number {
   if (isMachineState(trait)) return 2;
   return getTraitType(trait) === 'tag' ? 0 : 1;
 }
 
 /** In the order of definition, which tends to put what matters most first. */
-const getTraits = ({ instances }: Archetype) => instances.map(({ trait }) => trait);
+export const getTraits = ({ instances }: Archetype) => instances.map(({ trait }) => trait);
 
 const joinNames = (traits: Trait[]) => traits.map(getTraitName).join(', ');
 
@@ -91,7 +92,7 @@ function splitByKind(archetypes: Archetype[]): Archetype[][] {
     kinds.push(kind);
     for (const archetype of kind) {
       for (const other of rest) {
-        if (!isAlike(archetype, other)) continue;
+        if (compareArchetypes(archetype, other) <= 0) continue;
         rest.delete(other);
         kind.push(other);
       }

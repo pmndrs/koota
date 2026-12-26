@@ -37,7 +37,7 @@ import { createWorld } from '../../world';
 import { worldActions } from '../../worlds/actions';
 import { AppWorld, AppWorlds, Inspects } from '../../worlds/traits';
 import { ArchetypeDetail } from './archetypes/archetype-detail';
-import { WorldArchetypeList } from './archetypes/world-archetype-list';
+import { WorldArchetypes } from './archetypes/world-archetypes';
 import { onTick } from './clock';
 import { EntityDetail } from './entities/entity-detail';
 import { WorldEntityList } from './entities/entity-list';
@@ -155,7 +155,7 @@ function Inspected({ app, defaultPosition, editor }: Required<InspectorProps> & 
         return <TraitDetail key={`trait:${trait.id}`} trait={trait} editor={editor} />;
       }
       case ShowsArchetypes:
-        return <WorldArchetypeList key="archetypes" />;
+        return <WorldArchetypes key="archetypes" />;
       case ShowsArchetype: {
         const { archetype } = world.get(panel, ShowsArchetype)!;
         return <ArchetypeDetail key={`archetype:${archetype.id}`} archetype={archetype} />;
