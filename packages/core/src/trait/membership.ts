@@ -66,10 +66,26 @@ export function holdEntityMembership(eid: number, instance: TraitInstance) {
   const generation = instance.masks;
   let page = generation[eid >>> 10];
   if (page === EMPTY_MASK_PAGE) page = createMaskPage(generation, eid >>> 10);
-  page[(eid & 1023) << 2] |= instance.bitflag;
-  instance.membership++;
+  setMembershipBit(page, eid & 1023, instance);
   if (instance.marks !== null) markRow(instance.marks, eid);
   instance.version++;
+}
+
+/**
+ * Sets the bit of a trait in the mask of an entity. The caller brings the entity's page of masks,
+ * and marks the row and advances the revision where the trait needs it.
+ */
+/** @inline */
+export function setMembershipBit(page: Uint32Array, offset: number, instance: TraitInstance) {
+  page[offset << 2] |= instance.bitflag;
+  instance.membership++;
+}
+
+/** Clears the bit of a trait in the mask of an entity, under the same terms. */
+/** @inline */
+export function clearMembershipBit(page: Uint32Array, offset: number, instance: TraitInstance) {
+  page[offset << 2] &= ~instance.bitflag;
+  instance.membership++;
 }
 
 /**
@@ -89,10 +105,7 @@ export function dropTableMembership(instance: TraitInstance) {
 
 /** @inline */
 export function dropEntityMembership(eid: number, instance: TraitInstance) {
-  const page = instance.masks[eid >>> 10];
-  const slot = (eid & 1023) << 2;
-  page[slot] &= ~instance.bitflag;
-  instance.membership++;
+  clearMembershipBit(instance.masks[eid >>> 10], eid & 1023, instance);
   if (instance.marks !== null) unmarkRow(instance.marks, eid);
   instance.version++;
 }

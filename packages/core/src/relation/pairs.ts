@@ -71,16 +71,24 @@ export /* @inline */ function addRelationPair(
   pair: RelationPair,
   batch: WriteBatch | undefined
 ) {
-  const relation = pair.relation;
-  const target = pair.target;
+  addPair(ctx, entity, pair.relation, pair.target, pair.params, batch);
+}
 
+/** The same add, named by the parts of the pair. */
+export /* @inline */ function addPair(
+  ctx: WorldContext,
+  entity: Entity,
+  relation: Relation<Trait>,
+  target: RelationPair['target'],
+  params: RelationPair['params'],
+  batch: WriteBatch | undefined
+) {
   // A deferred add can reach a target that has since died.
   if (!isLiveRelationTarget(ctx, target)) {
     if (assertsEnabled) throw createRelationTargetError(ctx, target);
     return;
   }
 
-  const params = pair.params;
   const relationCtx = relation[$internal];
   const relationTrait = relationCtx.trait;
 
@@ -222,18 +230,26 @@ export function emitPairRemovals(instance: TraitInstance, entity: Entity) {
 
 /** Remove one pair, or every pair of the relation for a wildcard. Its three phases run in a row. */
 export function removeRelationPair(ctx: WorldContext, entity: Entity, pair: RelationPair) {
-  const relation = pair.relation;
+  removePair(ctx, entity, pair.relation, pair.target);
+}
+
+/** The same removal, named by the parts of the pair. */
+export function removePair(
+  ctx: WorldContext,
+  entity: Entity,
+  relation: Relation<Trait>,
+  target: RelationPair['target']
+) {
   const relationCtx = relation[$internal];
   const instance = getTraitInstance(ctx.traitInstances, relationCtx.trait);
   if (instance === undefined) return;
   const eid = getEntityId(entity);
   if (!(instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag)) return;
-  const target = pair.target;
   if (hasSubscribers(instance.removeHook)) /* @cold */ {
     emitVerifiedPairRemoval(ctx, entity, relation, instance, target);
   }
   if (relationCtx.scopedIdentifiers !== undefined) /* @cold */ {
-    removeScopedRelationPair(ctx, entity, pair, undefined);
+    removeScopedRelationPair(ctx, entity, relation, target, undefined);
     return;
   }
   if (target === '*') detachPairs(ctx, entity, instance, relation, undefined);
@@ -293,7 +309,7 @@ export function releaseRelationPair(
   const eid = getEntityId(entity);
   if (!(instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag)) return;
   if (relationCtx.scopedIdentifiers !== undefined) {
-    removeScopedRelationPair(ctx, entity, pair, batch);
+    removeScopedRelationPair(ctx, entity, relation, pair.target, batch);
     return;
   }
   const target = pair.target;
@@ -305,11 +321,12 @@ export function releaseRelationPair(
 function removeScopedRelationPair(
   ctx: WorldContext,
   entity: Entity,
-  pair: RelationPair,
+  relation: Relation<Trait>,
+  target: RelationPair['target'],
   batch: WriteBatch | undefined
 ) {
-  if (pair.target === '*' || getExclusiveTarget(ctx, pair.relation, entity) === pair.target) {
-    setScopedRelationPair(ctx, entity, pair.relation, undefined, undefined, batch);
+  if (target === '*' || getExclusiveTarget(ctx, relation, entity) === target) {
+    setScopedRelationPair(ctx, entity, relation, undefined, undefined, batch);
   }
 }
 
@@ -710,12 +727,11 @@ export function isRelationQuiet(instance: TraitInstance): boolean {
  * Whether pairs can come and go without telling anyone. The relation has no hook, query or tracker,
  * nobody reads its pairs and it scopes no key. A query for a key and a pair is one of its queries.
  */
-export function canPairsChangeQuietly(instance: TraitInstance): boolean {
-  return (
-    instance.quiet &&
-    !hasPairReaders(instance) &&
-    instance.context.relation![$internal].scopedIdentifiers === undefined
-  );
+export function canPairsChangeQuietly(
+  instance: TraitInstance,
+  relationCtx: Relation[typeof $internal]
+): boolean {
+  return instance.quiet && !hasPairReaders(instance) && relationCtx.scopedIdentifiers === undefined;
 }
 
 /** The writes of removeDyingPairs, which are all an entity needs that nobody follows. */
