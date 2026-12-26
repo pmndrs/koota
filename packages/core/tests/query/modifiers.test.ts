@@ -83,7 +83,7 @@ describe('Query modifiers', () => {
     let entities: any = world.query(ChildOf('*'));
     expect(entities.length).toBe(0);
 
-    entities = world.query(Not(ChildOf));
+    entities = world.query(Not(ChildOf('*')));
     expect(entities.length).toBe(2);
 
     child.add(ChildOf(parent));
@@ -92,7 +92,7 @@ describe('Query modifiers', () => {
     expect(entities.first!).toEqual(child);
     expect(entities.length).toBe(1);
 
-    entities = world.query(Not(ChildOf));
+    entities = world.query(Not(ChildOf('*')));
     expect(entities.first!).toEqual(parent);
     expect(entities.length).toBe(1);
 
@@ -104,7 +104,7 @@ describe('Query modifiers', () => {
     entities = world.query(ChildOf('*'));
     expect(entities.length).toBe(0);
 
-    entities = world.query(Not(ChildOf));
+    entities = world.query(Not(ChildOf('*')));
     expect(entities.length).toBe(2);
   });
 
@@ -689,21 +689,21 @@ describe('Query modifiers', () => {
     const childA = world.spawn(ChildOf(parentA));
     const childB = world.spawn(ChildOf(parentB));
 
-    expect(members(world.query(Changed(ChildOf)))).toEqual(members([childA, childB]));
+    expect(members(world.query(Changed(ChildOf('*'))))).toEqual(members([childA, childB]));
 
     const childC = world.spawn(ChildOf(parentB));
-    expect(world.query(Changed(ChildOf)).toArray()).toEqual([childC]);
+    expect(world.query(Changed(ChildOf('*'))).toArray()).toEqual([childC]);
 
     // Change only childA
     childA.set(ChildOf(parentA), { order: 1 });
-    let changed = world.query(Changed(ChildOf));
+    let changed = world.query(Changed(ChildOf('*')));
     expect(changed).toHaveLength(1);
     expect(changed).toContain(childA);
 
     // Change both, query filtered by parentA pair
     childA.set(ChildOf(parentA), { order: 2 });
     childB.set(ChildOf(parentB), { order: 3 });
-    const filteredA = world.query(Changed(ChildOf), ChildOf(parentA));
+    const filteredA = world.query(Changed(ChildOf('*')), ChildOf(parentA));
     expect(filteredA).toHaveLength(1);
     expect(filteredA).toContain(childA);
   });
@@ -720,7 +720,7 @@ describe('Query modifiers', () => {
     const childC = world.spawn(ChildOf(parentA));
 
     // Filtered by parentA: only childA and childC target parentA
-    const filteredA = world.query(Added(ChildOf), ChildOf(parentA));
+    const filteredA = world.query(Added(ChildOf('*')), ChildOf(parentA));
     expect(filteredA).toHaveLength(2);
     expect(filteredA).toContain(childA);
     expect(filteredA).toContain(childC);

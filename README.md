@@ -469,7 +469,7 @@ Ordering work happens when children are added, removed, or reordered. For order 
 
 #### Querying relations
 
-Relations can be queried with specific targets and wildcard targets using `*`.
+Relations can be queried with specific targets and wildcard targets using `*`. A query always names one of them, also inside a modifier such as `Not`.
 
 ```js
 const gold = world.spawn()
@@ -557,13 +557,13 @@ const Changed = createChanged()
 const ChildOf = relation({ store: { priority: 0 } })
 
 // Track when any entity adds the ChildOf relation
-const newChildren = world.query(Added(ChildOf))
+const newChildren = world.query(Added(ChildOf('*')))
 
 // Track relation additions and data writes
-const updated = world.query(Changed(ChildOf))
+const updated = world.query(Changed(ChildOf('*')))
 ```
 
-Pass a pair to track one target. `Added(ChildOf(parent))` reports the entities that gained that pair. `Changed(ChildOf(parent))` reports the entities whose pair was added or had its store data written.
+Pass a target in place of the wildcard to track one pair. `Added(ChildOf(parent))` reports the entities that gained that pair. `Changed(ChildOf(parent))` reports the entities whose pair was added or had its store data written.
 
 ```js
 const parent = world.spawn()
@@ -577,7 +577,7 @@ const newPlayerChildren = world.query(Added(ChildOf(IsPlayer)))
 ```
 
 > 👉 **Note**<br>
-> `Changed(ChildOf), ChildOf(parent)` is a different query. It tracks a change to any `ChildOf` pair of an entity and then filters by the entities that have `parent` as a target.
+> `Changed(ChildOf('*')), ChildOf(parent)` is a different query. It tracks a change to any `ChildOf` pair of an entity and then filters by the entities that have `parent` as a target.
 
 #### Relation events
 
@@ -695,11 +695,11 @@ import { Not } from 'koota'
 const staticEntities = world.query(Position, Not(Velocity))
 ```
 
-`Not` also accepts relations and relation pairs. A bare relation excludes entities with any target, while a pair excludes only the entities that hold that pair.
+`Not` also accepts relation pairs. The wildcard `'*'` excludes entities with any target, while a target excludes only the entities that hold that pair.
 
 ```js
 // Entities with no parent at all
-const roots = world.query(Not(ChildOf))
+const roots = world.query(Not(ChildOf('*')))
 
 // Everything that is not a child of the player, including entities with another parent
 const others = world.query(Position, Not(ChildOf(player)))
@@ -852,7 +852,7 @@ const Added = createAdded()
 const newPositions = world.query(Added(Position))
 
 // Track entities that added a ChildOf relation
-const newChildren = world.query(Added(ChildOf))
+const newChildren = world.query(Added(ChildOf('*')))
 
 // Track entities where BOTH Position AND Velocity were added
 const fullyAdded = world.query(Added(Position, Velocity))
@@ -883,7 +883,7 @@ entity.set(Position, { x: 10 })
 const movedEntities = world.query(Changed(Position))
 
 // Track ChildOf additions and data writes
-const updatedChildren = world.query(Changed(ChildOf))
+const updatedChildren = world.query(Changed(ChildOf('*')))
 
 // Track entities where BOTH Position AND Velocity have changed
 const fullyUpdated = world.query(Changed(Position, Velocity))

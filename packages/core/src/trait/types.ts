@@ -388,17 +388,13 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   orderedTraits: TraitInstance<OrderedRelation>[] | undefined;
 }
 
-/** A type whose presence can be queried or observed through a trait. */
-export type TraitInput = Trait | Relation<Trait> | Identifier;
+/** What a modifier takes uncalled. A relation is not among them, since a query names its target. */
+export type TraitInput = Trait | Identifier;
 
 /** Resolve a type to its backing trait. Identifiers carry no trait data. */
-type ExtractTrait<T> = T extends Identifier
-  ? TagTrait
-  : T extends Relation<infer TTrait>
-    ? TTrait
-    : T;
+type ExtractTrait<T> = T extends Identifier ? TagTrait : T;
 
-/** Maps modifier inputs to the traits they read. A relation gives its trait and a pair gives none. */
+/** Maps modifier inputs to the traits they read. A pair gives none. */
 export type ExtractModifierTraits<T extends unknown[]> = T extends [infer First, ...infer Rest]
   ? First extends RelationPair | GlobalModifier
     ? ExtractModifierTraits<Rest>

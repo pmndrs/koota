@@ -16,11 +16,11 @@ import { Not } from 'koota'
 const staticEntities = world.query(Position, Not(Velocity))
 ```
 
-`Not` also accepts relations and relation pairs. A bare relation excludes entities with any target, while a pair excludes only the entities that hold that pair.
+`Not` also accepts relation pairs. The wildcard `'*'` excludes entities with any target, while a target excludes only the entities that hold that pair.
 
 ```js
 // Entities with no parent at all
-const roots = world.query(Not(ChildOf))
+const roots = world.query(Not(ChildOf('*')))
 
 // Everything that is not a child of the player, including entities with another parent
 const others = world.query(Position, Not(ChildOf(player)))
@@ -46,7 +46,7 @@ An active player who is standing still misses the second group. To accept any of
 
 A nested `Or(A, Or(B, C))` matches any of the three traits, just like `Or(A, B, C)`. An `Added` or `Changed` branch still requires all its inputs. For example, `Or(Changed(Position, Velocity), IsVisible)` matches an entity if it is visible or if both its position and velocity changed.
 
-Traits, relations and relation pairs can be mixed in one `Or`.
+Traits and relation pairs can be mixed in one `Or`.
 
 ```js
 // Children of either team, or any boss
@@ -298,7 +298,7 @@ const Added = createAdded()
 const newPositions = world.query(Added(Position))
 
 // Track entities that added a ChildOf relation
-const newChildren = world.query(Added(ChildOf))
+const newChildren = world.query(Added(ChildOf('*')))
 
 // Track entities where BOTH Position AND Velocity were added
 const fullyAdded = world.query(Added(Position, Velocity))
@@ -329,7 +329,7 @@ entity.set(Position, { x: 10 })
 const movedEntities = world.query(Changed(Position))
 
 // Track ChildOf additions and data writes
-const updatedChildren = world.query(Changed(ChildOf))
+const updatedChildren = world.query(Changed(ChildOf('*')))
 
 // Track entities where BOTH Position AND Velocity have changed
 const fullyUpdated = world.query(Changed(Position, Velocity))
@@ -358,7 +358,7 @@ const newPlayerChildren = world.query(Added(ChildOf(IsPlayer, IsActive)))
 ```
 
 > [!IMPORTANT]
-> `Changed(ChildOf), ChildOf(parent)` is a different query. It tracks a change to any `ChildOf` pair of an entity and then filters by the entities that have `parent` as a target.
+> `Changed(ChildOf('*')), ChildOf(parent)` is a different query. It tracks a change to any `ChildOf` pair of an entity and then filters by the entities that have `parent` as a target.
 
 > [!NOTE]
 >

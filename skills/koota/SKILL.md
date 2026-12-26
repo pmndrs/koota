@@ -125,7 +125,7 @@ actions(world).spawnPlayer()
 - Define a `Where` predicate once at module scope. An inline predicate registers a new query on every call.
 - Create tracking modifiers once per reader at module scope, `const Changed = createChanged()`. A read consumes the changes, and the first read of `Added` or `Changed` returns every current match.
 - A single mutation triggers `onEnter` at most once per entity and query. With `[Changed(Position), Active]`, spawning with both traits triggers one entry. Separate writes to `Position` each trigger another entry while the entity stays active.
-- Match any target with `ChildOf('*')`, or use `ChildOf(Position)` to match children whose parent has Position. A bare `world.query(ChildOf)` throws.
+- Always call a relation in a query and in its modifiers. Match any target with `ChildOf('*')`, as in `Not(ChildOf('*'))`, or use `ChildOf(Position)` to match children whose parent has Position. A bare `ChildOf` is a type error, and `world.query(ChildOf)` throws.
 
 **Storage**
 

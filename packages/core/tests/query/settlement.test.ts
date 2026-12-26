@@ -383,7 +383,7 @@ describe('query settlement', () => {
     const target = world.spawn();
     const entity = world.spawn(Link(target));
     const changed = createChanged();
-    const query = createQuery(changed(Link), changed(Link(target)));
+    const query = createQuery(changed(Link('*')), changed(Link(target)));
     world.query(query);
     const entered = vi.fn();
     world.onEnter(query, entered);

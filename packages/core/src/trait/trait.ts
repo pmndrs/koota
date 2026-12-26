@@ -1,4 +1,5 @@
 import { $internal } from '../internal';
+import type { Relation } from '../relation/types';
 import { createSchemaAccessors, storesDirectly } from '../storage/accessors';
 import {
   fromStandardSchema,
@@ -148,7 +149,7 @@ export function createTraitDefinition<S extends TraitSchema>(
 }
 
 /** Relations and identifiers use a backing trait for presence, queries and subscriptions. */
-export function resolveTrait(input: TraitInput): Trait {
+export function resolveTrait(input: TraitInput | Relation<Trait>): Trait {
   const context = input[$internal];
   return ('trait' in context ? context.trait : input) as Trait;
 }
