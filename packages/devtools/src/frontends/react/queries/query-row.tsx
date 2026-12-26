@@ -1,7 +1,7 @@
-import { useActions } from '@koota/react';
 import type { ReactNode } from 'react';
+import { ShowsQuery } from '../../../navigation/traits';
 import { getQueryName, type Query, readQueryCount } from '../../../queries/queries';
-import { navigationActions } from '../../../navigation/actions';
+import { useNavigation, usePicked } from '../use-navigation';
 import { useAppWorld } from '../use-app-world';
 import { QueryIcon } from '../ui/icons';
 import { Row, RowCount, RowIcon, RowName } from '../ui/row';
@@ -16,11 +16,11 @@ interface QueryRowProps {
 
 export function QueryRow({ query, children, amongTraits }: QueryRowProps) {
   const world = useAppWorld();
-  const { openQuery } = useActions(navigationActions);
+  const { openQuery } = useNavigation();
   const name = getQueryName(world, query);
 
   return (
-    <Row onClick={() => openQuery(query)}>
+    <Row active={usePicked(ShowsQuery)?.query === query} onClick={() => openQuery(query)}>
       <RowIcon wide={amongTraits}>
         <QueryIcon />
       </RowIcon>

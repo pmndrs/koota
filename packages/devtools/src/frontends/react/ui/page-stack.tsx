@@ -5,7 +5,6 @@ import styles from './page-stack.module.css';
 /** A page that is no longer on screen. */
 interface LeftPage {
   page: HTMLElement;
-  height: number;
   /** An element is at its top again once it was taken off the page. */
   scrolled: (readonly [Element, number])[];
 }
@@ -24,7 +23,7 @@ function Page({ onLeave, children }: PageProps) {
       const scrolled = [...page.querySelectorAll('*')]
         .filter((element) => element.scrollTop > 0)
         .map((element) => [element, element.scrollTop] as const);
-      onLeave({ page, height: page.offsetHeight, scrolled });
+      onLeave({ page, scrolled });
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -42,7 +41,7 @@ function Page({ onLeave, children }: PageProps) {
  */
 function slide(stack: HTMLElement, layer: HTMLElement, left: LeftPage, isForward: boolean) {
   const next = stack.lastElementChild!;
-  const { page, height, scrolled } = left;
+  const { page, scrolled } = left;
   layer.className = cx(styles.left, isForward && styles.under);
   layer.inert = true;
   layer.replaceChildren(page);
@@ -66,7 +65,6 @@ function slide(stack: HTMLElement, layer: HTMLElement, left: LeftPage, isForward
   };
 
   const animations = [
-    stack.animate({ height: [`${height}px`, `${stack.offsetHeight}px`] }, timing),
     play(upper.lastElementChild!, [{ transform: 'translateX(100%)' }, { transform: 'none' }]),
     play(lower.lastElementChild!, [
       { transform: 'none', opacity: 1 },
@@ -104,8 +102,8 @@ function slide(stack: HTMLElement, layer: HTMLElement, left: LeftPage, isForward
 interface PageStackProps {
   /** Tells the pages apart. */
   page: string;
-  /** Pages of one tab slide, and another tab shows at once. */
-  tab: string;
+  /** Pages of one path slide, and the start of another shows at once. */
+  path: string;
   /** How many pages lead to this one. */
   depth: number;
   /** The line of the page in the header and what is below it. */
@@ -113,24 +111,24 @@ interface PageStackProps {
 }
 
 /** Shows one page at a time. A page that leads deeper slides in from the right, and out on the way back. */
-export function PageStack({ page, tab, depth, children }: PageStackProps) {
+export function PageStack({ page, path, depth, children }: PageStackProps) {
   const stackRef = useRef<HTMLDivElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
-  const last = useRef({ tab, depth });
+  const last = useRef({ path, depth });
   const left = useRef<LeftPage | null>(null);
 
   useLayoutEffect(() => {
     const from = left.current;
-    const { tab: lastTab, depth: lastDepth } = last.current;
+    const { path: lastPath, depth: lastDepth } = last.current;
     left.current = null;
-    if (!from || tab !== lastTab || depth === lastDepth) return;
+    if (!from || path !== lastPath || depth === lastDepth) return;
     if (!('animate' in from.page) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     return slide(stackRef.current!, layerRef.current!, from, depth > lastDepth);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page]);
 
   useLayoutEffect(() => {
-    last.current = { tab, depth };
+    last.current = { path, depth };
   });
 
   return (

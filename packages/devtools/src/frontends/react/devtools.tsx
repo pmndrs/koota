@@ -1,4 +1,4 @@
-import type { World } from '@koota/core';
+import type { Entity, World } from '@koota/core';
 import {
   useActions,
   useHas,
@@ -8,10 +8,24 @@ import {
   useWorld,
   WorldProvider,
 } from '@koota/react';
-import { type ReactElement, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import {
+  type ReactElement,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+} from 'react';
 import { nameRevision } from '../../changes/revision';
 import { navigationActions } from '../../navigation/actions';
-import { getTab, readTrail } from '../../navigation/screen';
+import {
+  getScreen,
+  getStart,
+  getTab,
+  isGraph,
+  readTrail,
+  staysBeside,
+} from '../../navigation/screen';
 import {
   PicksEntity,
   Screen,
@@ -22,6 +36,7 @@ import {
   ShowsEntities,
   ShowsQueries,
   ShowsQuery,
+  ShowsRelations,
   ShowsSettings,
   ShowsSystem,
   ShowsSystems,
@@ -29,10 +44,12 @@ import {
   ShowsTraits,
   ShowsWorld,
   ShowsWorlds,
+  SplitsGraphs,
+  type Tab,
   tabs,
 } from '../../navigation/traits';
 import { panelActions } from '../../panel/actions';
-import { IsOpen, Scale } from '../../panel/traits';
+import { IsOpen, IsWide, Scale, Size } from '../../panel/traits';
 import { runSchedule } from '../../schedule';
 import { type Editor, isEditor } from '../../source/editors';
 import { countSystems, readQueriesInUse } from '../../systems/system-info';
@@ -56,14 +73,17 @@ import { SystemList } from './systems/system-list';
 import { useRecording } from './systems/use-recording';
 import { TraitDetail } from './traits/trait-detail';
 import { TraitList } from './traits/trait-list';
+import { PagePrompt } from './ui/page';
 import { PageStack } from './ui/page-stack';
+import { Split } from './ui/pane';
 import { Panel } from './ui/panel';
 import { useHotkeys } from './ui/use-hotkeys';
 import { KeptState } from './ui/use-kept-state';
 import { useWorldCounts, useWorldTraits, useWorldVersion } from './use-app-data';
 import { AppWorldProvider } from './use-app-world';
+import { InList } from './use-navigation';
 import { usePanel } from './use-panel';
-import { WorldDetail } from './worlds/world-detail';
+import { WorldDetail, WorldTraits } from './worlds/world-detail';
 import { WorldList } from './worlds/world-list';
 
 export interface DevtoolsProps {
@@ -127,6 +147,42 @@ function Inspector({ defaultPosition = { x: 16, y: 16 } }: InspectorProps) {
   );
 }
 
+/** What stands beside a list until something is picked. A graph has all of the room until then. */
+const PROMPTS: Partial<Record<Tab, string>> = {
+  worlds: 'Pick a world',
+  entities: 'Pick an entity',
+  traits: 'Pick a trait',
+  systems: 'Pick a system',
+  archetypes: 'Pick an archetype',
+  queries: 'Pick a query',
+  relations: 'Pick an entity',
+};
+
+/** The window with what is in it, which is left alone while the window is resized. */
+function Frame({
+  children,
+  ...props
+}: { header: ReactNode; children: ReactNode } & Required<InspectorProps>) {
+  const panel = usePanel();
+  const { resize } = useActions(panelActions);
+
+  return (
+    <Panel
+      {...props}
+      onMoved={(position) => keptPanel.keep({ position })}
+      isOpen={useHas(panel, IsOpen)}
+      scale={useTrait(panel, Scale)!.value}
+      size={useTrait(panel, Size)!}
+      onResize={(size, isDone) => {
+        resize(size);
+        if (isDone) keptSettings.keep({ size });
+      }}
+    >
+      {children}
+    </Panel>
+  );
+}
+
 function Inspected({ app, defaultPosition }: Required<InspectorProps> & { app: World }) {
   const panel = usePanel();
   const isOpen = useHas(panel, IsOpen);
@@ -159,69 +215,105 @@ function Inspected({ app, defaultPosition }: Required<InspectorProps> & { app: W
   useWorldVersion(app, nameRevision);
 
   const world = useWorld();
-  const screen = useMachine(panel, Screen);
+  useMachine(panel, Screen);
+  const isWide = useHas(panel, IsWide);
+  useHas(panel, SplitsGraphs);
+  const start = getStart(world);
+  useTrait(start, ShowsArchetypes);
+  useTrait(start, ShowsRelations);
   const tab = getTab(world);
   useEffect(() => keptPanel.keep({ isOpen, tab }), [isOpen, tab]);
 
+  // A graph that has all of the room makes way for its rows once a page is open.
+  const isDrawing = isGraph(world, start) && (start === panel || staysBeside(world, start));
+  const isSplit = isWide && (!isDrawing || staysBeside(world, start));
+
   /** The key tells the pages of one kind apart, so each starts at its top. */
-  const renderScreen = (): ReactElement => {
-    switch (screen) {
+  const renderScreen = (on: Entity): ReactElement => {
+    switch (getScreen(world, on)) {
       case ShowsWorlds:
         return <WorldList key="worlds" />;
       case ShowsWorld:
-        return <WorldDetail key={`world:${app.id}`} />;
+        return <WorldDetail key={`world:${app.id}`} hasTraitsBeside={isWide && start === panel} />;
       case ShowsEntities:
       case PicksEntity:
         return <WorldEntityList key="entities" isInspecting={isInspecting} />;
       case ShowsEntity: {
-        const { entity } = world.get(panel, ShowsEntity)!;
+        const { entity } = world.get(on, ShowsEntity)!;
         return <EntityDetail key={`entity:${entity}`} entity={entity} />;
       }
       case ShowsTraits:
         return <TraitList key="traits" traits={traits} />;
       case ShowsTrait: {
-        const { trait } = world.get(panel, ShowsTrait)!;
+        const { trait } = world.get(on, ShowsTrait)!;
         return <TraitDetail key={`trait:${trait.id}`} trait={trait} />;
       }
       case ShowsSystems:
         return <SystemList key="systems" />;
       case ShowsSystem: {
-        const { system } = world.get(panel, ShowsSystem)!;
+        const { system } = world.get(on, ShowsSystem)!;
         return <SystemDetail key={`system:${recording?.systems.get(system)?.id}`} system={system} />;
       }
       case ShowsArchetypes:
-        return <WorldArchetypes key="archetypes" />;
+        return <WorldArchetypes key="archetypes" isGraph={isDrawing} />;
       case ShowsArchetype: {
-        const { archetype } = world.get(panel, ShowsArchetype)!;
+        const { archetype } = world.get(on, ShowsArchetype)!;
         return <ArchetypeDetail key={`archetype:${archetype.id}`} archetype={archetype} />;
       }
       case ShowsQueries:
         return <WorldQueryList key="queries" />;
       case ShowsQuery: {
-        const { query } = world.get(panel, ShowsQuery)!;
+        const { query } = world.get(on, ShowsQuery)!;
         return <QueryDetail key={`query:${query.hash}`} query={query} />;
       }
       case ShowsSettings:
         return <Settings key="settings" />;
       default:
-        return <RelationGraph key={`relations:${app.id}`} relationTraits={relationTraits} />;
+        return (
+          <RelationGraph
+            key={`relations:${app.id}`}
+            relationTraits={relationTraits}
+            isGraph={isDrawing}
+          />
+        );
     }
   };
-  const view = renderScreen();
+
+  const show = (on: Entity, view = renderScreen(on)) => (
+    <KeptState.Provider value={world.get(on, ScreenMemory)!}>{view}</KeptState.Provider>
+  );
+  const trail = readTrail(world);
+
+  /** Shows the page and slides from one to the next that it leads to. */
+  const renderPages = (path: string) => {
+    const page = renderScreen(panel);
+    return (
+      <PageStack page={page.key!} path={path} depth={trail.length}>
+        {show(panel, page)}
+      </PageStack>
+    );
+  };
+
+  /** The page beside the list, or what stands in for it until something is picked. */
+  const renderAside = () => {
+    if (start !== panel) {
+      // Another pick from the list does not follow from the last one.
+      const first = trail[trail.indexOf(start) + 1] ?? panel;
+      return renderPages(renderScreen(first).key!);
+    }
+    if (getScreen(world) === ShowsWorld) return show(panel, <WorldTraits />);
+    return !isDrawing && PROMPTS[tab] && <PagePrompt>{PROMPTS[tab]}</PagePrompt>;
+  };
 
   return (
-    <Panel
-      defaultPosition={defaultPosition}
-      onMoved={(position) => keptPanel.keep({ position })}
-      isOpen={isOpen}
-      scale={useTrait(panel, Scale)!.value}
-      header={<Header counts={counts} isOpen={isOpen} />}
-    >
-      <KeptState.Provider value={world.get(panel, ScreenMemory)!}>
-        <PageStack page={view.key!} tab={tab} depth={readTrail(world).length}>
-          {view}
-        </PageStack>
-      </KeptState.Provider>
-    </Panel>
+    <Frame defaultPosition={defaultPosition} header={<Header counts={counts} isOpen={isOpen} />}>
+      {isSplit ? (
+        <Split aside={renderAside()} isDrawing={isDrawing}>
+          <InList.Provider value>{show(start)}</InList.Provider>
+        </Split>
+      ) : (
+        <InList.Provider value={start === panel}>{renderPages(tab)}</InList.Provider>
+      )}
+    </Frame>
   );
 }

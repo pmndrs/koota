@@ -842,6 +842,43 @@ describe('Devtools', () => {
     expect(screen.getByText(/^[\d.]+ (ms|µs)$/)).toBeTruthy();
   });
 
+  it('shows a page beside its list once it is dragged wide enough', () => {
+    // Lists only render the rows in view, and jsdom has no layout.
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(500);
+    Object.assign(Element.prototype, { hasPointerCapture: () => true });
+    const world = createWorld();
+    const [first, second] = [world.spawn(Health), world.spawn(IsPlayer)];
+    const { unmount } = render(<Devtools world={world} />);
+    const isListShown = () => screen.queryByPlaceholderText(/^Search or/) !== null;
+    const open = (entity: Entity) =>
+      fireEvent.click(screen.getAllByText(`Entity ${getEntityId(entity)}`)[0]);
+    openTab('Entities');
+    refresh();
+    open(first);
+    expect(isListShown()).toBe(false);
+
+    const corner = screen.getByLabelText('Resize');
+    fireEvent.pointerDown(corner, { button: 0, clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(window, { clientX: 500, clientY: 400 });
+    fireEvent.pointerUp(window);
+    expect(isListShown()).toBe(true);
+    expect(within(getFact('id')).getByText(getEntityId(first))).toBeTruthy();
+    refresh();
+    open(second);
+    expect(within(getFact('id')).getByText(getEntityId(second))).toBeTruthy();
+    expect(screen.queryByLabelText(/^Back/)).toBeNull();
+
+    // Another visit starts on the first tab, with the panel as large as it was.
+    unmount();
+    sessionStorage.clear();
+    render(<Devtools world={world} />);
+    openTab('Entities');
+    expect(screen.getByText('Pick an entity')).toBeTruthy();
+    fireEvent.doubleClick(screen.getByLabelText('Resize'));
+    expect(screen.queryByText('Pick an entity')).toBeNull();
+    expect(isListShown()).toBe(true);
+  });
+
   it('comes back as it was when the page is reloaded', () => {
     const world = createWorld();
     const reload = () => {

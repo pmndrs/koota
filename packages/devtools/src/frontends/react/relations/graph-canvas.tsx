@@ -51,6 +51,8 @@ interface GraphCanvasProps {
   fitSignal?: number;
   /** The node to show as hovered while the mouse is on none. */
   pointedId?: string;
+  /** The node with its page or list beside the drawing. */
+  pickedId?: string;
   onNodeClick?: (node: CanvasNode) => void;
   onNodeHover?: (node: CanvasNode | null) => void;
   /** Shown when there are no nodes. */
@@ -328,6 +330,7 @@ export function GraphCanvas({
   edges: liveEdges,
   fitSignal,
   pointedId,
+  pickedId,
   onNodeClick,
   onNodeHover,
   children,
@@ -480,6 +483,7 @@ export function GraphCanvas({
               className={cx(
                 styles.node,
                 m.node.variant === 'group' ? styles.nodeGroup : styles.nodeSingle,
+                m.node.id === pickedId && styles.picked,
                 dimmed && styles.dimmed,
                 m.node.ghost && styles.ghost
               )}

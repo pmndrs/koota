@@ -1,5 +1,4 @@
 import type { Trait } from '@koota/core';
-import { useActions } from '@koota/react';
 import {
   type ArchetypeGroup,
   type ArchetypeNode,
@@ -12,7 +11,8 @@ import { createSparseTest } from '../../../entities/membership';
 import { readTableSize } from '../../../storage/memory';
 import { findHolders } from '../../../storage/storage';
 import { getTraitName } from '../../../traits/trait-info';
-import { navigationActions } from '../../../navigation/actions';
+import { ShowsArchetype } from '../../../navigation/traits';
+import { useNavigation, usePicked } from '../use-navigation';
 import { useAppWorld } from '../use-app-world';
 import { Bar, Marks } from '../ui/bar';
 import { Branch } from '../ui/branch';
@@ -77,7 +77,8 @@ interface ArchetypeListProps {
  * Tables that nothing is in are folded away below the others of their kind.
  */
 export function ArchetypeList({ archetypes, sparse }: ArchetypeListProps) {
-  const { openArchetype } = useActions(navigationActions);
+  const { openArchetype } = useNavigation();
+  const picked = usePicked(ShowsArchetype)?.archetype;
   const world = useAppWorld();
   const { stored, unused } = readArchetypeGroups(world);
   const [open, setOpen] = useKeptState<ReadonlySet<string>>('archetypes', new Set());
@@ -142,6 +143,7 @@ export function ArchetypeList({ archetypes, sparse }: ArchetypeListProps) {
     return (
       <Row
         tall
+        active={archetype === picked}
         title={getArchetypeTraits(archetype).map(getTraitName).join(', ')}
         onClick={() => openArchetype(archetype)}
       >

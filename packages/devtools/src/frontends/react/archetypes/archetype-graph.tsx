@@ -1,8 +1,8 @@
-import { useActions } from '@koota/react';
 import { useMemo, useState } from 'react';
 import { type LinkedArchetype, linkArchetypes } from '../../../archetypes/archetype-links';
 import type { Archetype } from '../../../archetypes/archetypes';
-import { navigationActions } from '../../../navigation/actions';
+import { ShowsArchetype } from '../../../navigation/traits';
+import { useNavigation, usePicked } from '../use-navigation';
 import { useAppWorld } from '../use-app-world';
 import { Canvas } from '../ui/canvas';
 import { cx } from '../ui/cx';
@@ -42,9 +42,10 @@ interface ArchetypeGraphProps {
  * entities went that way, which koota keeps no count of.
  */
 export function ArchetypeGraph({ archetypes, matches, fitSignal }: ArchetypeGraphProps) {
-  const { openArchetype } = useActions(navigationActions);
+  const { openArchetype } = useNavigation();
   const world = useAppWorld();
   const seen = useSeenArchetypes(archetypes);
+  const picked = usePicked(ShowsArchetype)?.archetype;
   const [hoveredId, setHoveredId] = useState<number | null>(null);
 
   const tables = useMemo(
@@ -134,13 +135,18 @@ export function ArchetypeGraph({ archetypes, matches, fitSignal }: ArchetypeGrap
             onMouseEnter={() => setHoveredId(archetype.id)}
             onMouseLeave={() => setHoveredId(null)}
           >
-            <TableCard archetype={archetype} rows={rows} />
+            <TableCard isPicked={archetype === picked} archetype={archetype} rows={rows} />
           </g>
         );
       })}
       {hovered?.front && (
         <g className={styles.front} transform={`translate(${hovered.front.x} ${hovered.front.y})`}>
-          <TableCard isOpen archetype={hovered.archetype} rows={hovered.front.rows} />
+          <TableCard
+            isOpen
+            isPicked={hovered.archetype === picked}
+            archetype={hovered.archetype}
+            rows={hovered.front.rows}
+          />
         </g>
       )}
     </Canvas>

@@ -30,5 +30,7 @@ export const keptPanel = createKept<{
 export const keptSettings = createKept<{
   editor: Editor;
   scale: number;
+  size: { width: number; height: number };
   recordsSystems: boolean;
+  splitsGraphs: boolean;
 }>('settings', () => localStorage);

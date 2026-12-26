@@ -1,9 +1,9 @@
 import type { Trait } from '@koota/core';
-import { useActions } from '@koota/react';
 import type { ReactNode } from 'react';
+import { ShowsTrait } from '../../../navigation/traits';
 import { formatSourceTitle } from '../../../source/source';
 import { getTraitName, getTraitSource, getTraitType } from '../../../traits/trait-info';
-import { navigationActions } from '../../../navigation/actions';
+import { useNavigation, usePicked } from '../use-navigation';
 import { Row, RowName, RowStack } from '../ui/row';
 import { TraitTypeBadge } from './trait-type-badge';
 
@@ -19,7 +19,7 @@ interface TraitRowProps {
 }
 
 export function TraitRow({ trait, onSelect, disabled, children, bar }: TraitRowProps) {
-  const { openTrait } = useActions(navigationActions);
+  const { openTrait } = useNavigation();
   const source = getTraitSource(trait);
 
   const content = (
@@ -32,6 +32,7 @@ export function TraitRow({ trait, onSelect, disabled, children, bar }: TraitRowP
 
   return (
     <Row
+      active={usePicked(ShowsTrait)?.trait === trait}
       tall={bar !== undefined}
       onClick={onSelect ?? (() => openTrait(trait))}
       disabled={disabled}

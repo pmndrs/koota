@@ -34,13 +34,15 @@ interface TableCardProps {
   rows: CardRow[];
   /** The card that the mouse is on. */
   isOpen?: boolean;
+  /** The card with its page beside the drawing. */
+  isPicked?: boolean;
 }
 
 /**
  * A table as SVG. The head has the number of its entities and is filled as far as its room is used.
  * Below it is a row for each trait.
  */
-export function TableCard({ archetype, rows, isOpen }: TableCardProps) {
+export function TableCard({ archetype, rows, isOpen, isPicked }: TableCardProps) {
   const clipId = useId();
   const { width, height } = measureCard(rows);
   const { entities, capacity } = archetype;
@@ -82,6 +84,7 @@ export function TableCard({ archetype, rows, isOpen }: TableCardProps) {
           );
         })}
       </g>
+      {isPicked && <rect width={width} height={height} rx={3} className={styles.picked} />}
       <text x={6} y={7} className={cx(styles.count, entities.length === 0 && styles.quiet)}>
         {formatCount(entities.length)}
       </text>

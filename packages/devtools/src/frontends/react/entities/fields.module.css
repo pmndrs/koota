@@ -14,9 +14,9 @@
   color: var(--text-secondary);
 }
 
-/* One column at the right edge, however deep a field is */
+/* One column with a share of the page, however deep a field is */
 .preview {
-  flex: 0 0 146px;
+  flex: 0 0 calc(57cqw - 2px);
   margin-left: auto;
   user-select: text;
 }
@@ -27,7 +27,7 @@
  */
 .values {
   display: flex;
-  flex: 0 0 148px;
+  flex: 0 0 57cqw;
   gap: 3px;
   min-width: 0;
   margin-left: auto;

@@ -2,25 +2,37 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
   height: var(--title-height);
   padding: 0 var(--edge) 2px;
+}
+
+.prompt {
+  font-size: var(--text-md);
+  color: var(--text-muted);
 }
 
 .body {
   display: flex;
   flex-direction: column;
-  max-height: calc(var(--content-height) - var(--title-height));
+  flex: 1;
+  min-height: 0;
 }
 
 .view {
   position: relative;
   display: flex;
   flex-direction: column;
-  height: calc(var(--content-height) - var(--title-height));
+  flex: 1;
+  min-height: 0;
 }
 
 .content {
   padding-top: 5px;
+}
+
+.narrow {
+  max-width: 320px;
 }
 
 .actions {

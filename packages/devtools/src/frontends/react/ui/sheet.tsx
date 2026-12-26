@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { Button } from './button';
 import { cx } from './cx';
 import { BackIcon } from './icons';
-import { PanelContext } from './panel';
+import { PaneContext } from './pane';
 import { RowName } from './row';
 import styles from './sheet.module.css';
 import { Spacer, Toolbar } from './toolbar';
@@ -21,12 +21,12 @@ interface SheetProps {
 }
 
 /**
- * Slides over the panel to pick something, as tall as what is in it. It can be dragged, and a fling
+ * Slides over the page to pick something, as tall as what is in it. It can be dragged, and a fling
  * or a drag past its middle closes it. Escape goes back a step or closes it. It plays its exit
  * before reporting the close so the parent can unmount it.
  */
 export function Sheet({ title, actions, onBack, onClose, children }: SheetProps) {
-  const panel = useContext(PanelContext);
+  const pane = useContext(PaneContext);
   const ref = useRef<HTMLDivElement>(null);
   /** How far down it is dragged, as a part of its height. Null while it is not. */
   const [pull, setPull] = useState<number | null>(null);
@@ -65,7 +65,9 @@ export function Sheet({ title, actions, onBack, onClose, children }: SheetProps)
   // A search leaves fewer rows, and its field must not move away while it is typed in.
   useLayoutEffect(() => {
     const sheet = ref.current;
-    if (sheet) sheet.style.minHeight = `${sheet.offsetHeight}px`;
+    if (sheet) {
+      sheet.style.minHeight = `min(${sheet.offsetHeight}px, 100% - var(--header-height))`;
+    }
   }, []);
 
   useEffect(() => {
@@ -78,7 +80,7 @@ export function Sheet({ title, actions, onBack, onClose, children }: SheetProps)
     return () => document.removeEventListener('keydown', onKeyDown);
   });
 
-  if (!panel) return null;
+  if (!pane) return null;
 
   return createPortal(
     <div
@@ -109,6 +111,6 @@ export function Sheet({ title, actions, onBack, onClose, children }: SheetProps)
         {children}
       </div>
     </div>,
-    panel
+    pane
   );
 }

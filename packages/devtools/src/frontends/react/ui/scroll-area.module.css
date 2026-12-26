@@ -1,16 +1,17 @@
-/* As tall as its content up to a limit, or as tall as what holds it leaves over */
+/* As tall as what holds it leaves over, or as its content where that is less */
 .root {
   position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
+  /* For what takes a share of the width, however deep it is in there */
+  container-type: inline-size;
 }
 
 .viewport {
   position: relative;
   flex: 1;
   min-width: 0;
-  max-height: var(--content-height);
   overflow: hidden auto;
   scrollbar-width: none;
 }

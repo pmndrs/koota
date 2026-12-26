@@ -9,6 +9,7 @@ import { createWorld as createIsolatedWorld } from '@koota/core/src/isolated';
 import { describe, expect, it } from 'vitest';
 import {
   createWorld,
+  listActions,
   navigationActions,
   panelActions,
   runSchedule,
@@ -147,6 +148,51 @@ describe('navigation', () => {
     devtools.openTrait(Position);
     devtools.goBack();
     expect(devtools.screen()).toBe(states.traits);
+  });
+
+  it('stays on the list beside the pages it opens, which only lead back to each other', () => {
+    const app = createAppWorld();
+    const [first, second] = [app.spawn(Position), app.spawn(Position)];
+    const world = createWorld([app]);
+    const pages = navigationActions(world);
+    const list = listActions(world);
+    panelActions(world).resize({ width: 500, height: 400 });
+
+    pages.showTab('entities');
+    list.openEntity(first);
+    expect(getBackName(world)).toBeNull();
+    pages.openTrait(Position);
+    expect(getBackName(world)).toBe(`Entity ${getEntityId(first)}`);
+    list.openEntity(second);
+    expect(getBackName(world)).toBeNull();
+    pages.goBack();
+    expect(getScreen(world)).toBe(states.entities);
+  });
+
+  it('gives a graph all of the room when it is not split, with a way back to it', () => {
+    const app = createAppWorld();
+    app.spawn(Position);
+    const [first, second] = app[$internal].archetypes.nodes;
+    const world = createWorld([app]);
+    const { showTab, splitGraphs, showGraph } = navigationActions(world);
+    const { openArchetype } = listActions(world);
+    panelActions(world).resize({ width: 500, height: 400 });
+
+    showTab('archetypes');
+    openArchetype(first);
+    expect(getBackName(world)).toBeNull();
+    splitGraphs(false);
+    expect(getScreen(world)).toBe(states.archetypes);
+
+    openArchetype(first);
+    openArchetype(second);
+    expect(getBackName(world)).toBe('Archetypes');
+    showGraph(true);
+    expect(getScreen(world)).toBe(states.archetypes);
+    // A list stays beside its pages either way.
+    showGraph(false);
+    openArchetype(first);
+    expect(getBackName(world)).toBeNull();
   });
 
   it('goes back past what the app no longer has', () => {

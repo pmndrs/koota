@@ -11,7 +11,7 @@ interface TooltipProps {
   anchor: HTMLElement;
   /** Shows without waiting for the mouse to rest. */
   now?: boolean;
-  /** Holds a text of several lines, as wide as what is on the page. */
+  /** Holds a text of several lines. */
   text?: boolean;
   children: ReactNode;
 }
@@ -31,7 +31,8 @@ export function Tooltip({ anchor, now, text, children }: TooltipProps) {
     const scale = getScale(panel);
     const room = panel.clientWidth - label.offsetWidth;
     const center = (to.left + to.width / 2 - from.left) / scale - label.offsetWidth / 2;
-    const left = text ? room / 2 : Math.max(4, Math.min(center, room - 4));
+    const edge = text ? 8 : 4;
+    const left = Math.max(edge, Math.min(center, room - edge));
     const height = (label.offsetHeight + 4) * scale;
     const isAbove = to.bottom + height > window.innerHeight && to.top > height;
     const top = isAbove ? to.top - height : to.bottom + 4 * scale;

@@ -1,7 +1,6 @@
-import { useActions } from '@koota/react';
 import { getEntityInfo } from '../../../entities/entity-info';
 import type { Hook } from '../../../hooks/hooks';
-import { navigationActions } from '../../../navigation/actions';
+import { useNavigation } from '../use-navigation';
 import { EntityGlyph } from '../entities/entity-glyph';
 import { EntityList } from '../entities/entity-list';
 import { Fold } from '../ui/fold';
@@ -30,7 +29,7 @@ export function countHooks(hooks: Hook[]): number {
 /** A hook and who it follows. The count is only there when several follow the same. */
 function HookRow({ name, count, entities }: Hook) {
   const world = useAppWorld();
-  const { openEntity } = useActions(navigationActions);
+  const { openEntity } = useNavigation();
   const hook = (
     <>
       <RowName>{name}</RowName>

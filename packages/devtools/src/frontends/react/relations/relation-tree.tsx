@@ -3,8 +3,9 @@ import { useActions } from '@koota/react';
 import { getEntityInfo } from '../../../entities/entity-info';
 import { membershipRevision } from '../../../changes/revision';
 import { highlightActions } from '../../../highlight/actions';
+import { ShowsEntity } from '../../../navigation/traits';
 import { usePointed } from '../use-panel';
-import { navigationActions } from '../../../navigation/actions';
+import { useNavigation, usePicked } from '../use-navigation';
 import { useAppWorld } from '../use-app-world';
 import { useWorldVersion } from '../use-app-data';
 import { Fold } from '../ui/fold';
@@ -32,7 +33,8 @@ export function RelationTree({ relation }: RelationTreeProps) {
   const world = useAppWorld();
   const { hover, unhover } = useActions(highlightActions);
   const pointed = usePointed();
-  const { openEntity } = useActions(navigationActions);
+  const picked = usePicked(ShowsEntity)?.entity;
+  const { openEntity } = useNavigation();
   const [collapsed, setCollapsed] = useKeptState<ReadonlySet<Entity>>('collapsed', new Set());
   useWorldVersion(world, membershipRevision);
 
@@ -52,7 +54,7 @@ export function RelationTree({ relation }: RelationTreeProps) {
     return (
       <Row
         depth={depth}
-        active={entity === pointed}
+        active={entity === pointed || entity === picked}
         onClick={() => openEntity(entity)}
         onMouseEnter={() => hover(entity)}
         onMouseLeave={() => unhover(entity)}

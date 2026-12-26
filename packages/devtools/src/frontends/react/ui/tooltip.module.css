@@ -16,7 +16,7 @@
 }
 
 .text {
-  width: calc(100% - 2 * var(--edge));
+  width: min(242px, 100% - 2 * var(--edge));
   padding: 8px 10px;
   line-height: 15px;
 }

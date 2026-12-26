@@ -2,6 +2,7 @@ import type { Entity, MachineStateInput, Trait, World } from '@koota/core';
 import { getArchetypeName, hasArchetype } from '../archetypes/archetypes';
 import { getEntityInfo } from '../entities/entity-info';
 import { getPanel } from '../panel/panel';
+import { IsWide } from '../panel/traits';
 import { getQueryName, hasQuery } from '../queries/queries';
 import { getRecording } from '../systems/recorded';
 import { getSystemName } from '../systems/system-info';
@@ -14,12 +15,15 @@ import {
   Screen,
   type ScreenState,
   ShowsArchetype,
+  ShowsArchetypes,
   ShowsEntity,
   ShowsQuery,
+  ShowsRelations,
   ShowsSystem,
   ShowsTrait,
   ShowsWorld,
   ShowsWorlds,
+  SplitsGraphs,
   type Tab,
   tabs,
   Trail,
@@ -51,18 +55,40 @@ export function readTrail(world: World): Entity[] {
 }
 
 /**
+ * Where the pages that lead to the screen start from, which is a list or the world. It is the
+ * panel itself while the screen is one of these.
+ */
+export function getStart(world: World): Entity {
+  const pages: Trait[] = [ShowsEntity, ShowsTrait, ShowsSystem, ShowsArchetype, ShowsQuery];
+  const panel = getPanel(world);
+  const start = [...readTrail(world), panel].findLast((on) => !pages.includes(getScreen(world, on)));
+  return start ?? panel;
+}
+
+/**
  * The tab that the screen was reached from, which stays while one page leads to another. Only the
  * page of a world is always in the tab of the world.
  */
 export function getTab(world: World): Tab {
-  const isPage = (on: Entity) => {
-    const screen: Trait = getScreen(world, on);
-    const pages = [ShowsEntity, ShowsTrait, ShowsSystem, ShowsArchetype, ShowsQuery];
-    return pages.some((page) => page === screen);
-  };
+  return getOwnTab(world, getStart(world));
+}
+
+export function isGraph(world: World, on: Entity): boolean {
+  return [ShowsArchetypes, ShowsRelations].some((screen) => world.get(on, screen)?.isGraph);
+}
+
+/** Whether what pages start from stays beside them. A graph can have all of the room instead. */
+export function staysBeside(world: World, start: Entity): boolean {
   const panel = getPanel(world);
-  const start = [...readTrail(world), panel].findLast((on) => !isPage(on));
-  return getOwnTab(world, start ?? panel);
+  return world.has(panel, IsWide) && (world.has(panel, SplitsGraphs) || !isGraph(world, start));
+}
+
+/** What the last page of a kind is about, for the list or drawing that pages start from to mark. */
+export function getPicked<T extends Trait>(world: World, page: T) {
+  const screens = [...readTrail(world), getPanel(world)];
+  const pages = screens.slice(screens.indexOf(getStart(world)) + 1);
+  const last = pages.findLast((on) => page === (getScreen(world, on) as Trait));
+  return last && world.get(last, page);
 }
 
 function hasOneWorld(world: World): boolean {
@@ -104,9 +130,11 @@ export function isGone(world: World, on = getPanel(world)): boolean {
   }
 }
 
-/** The last screen on the trail that is still about something. */
-export function getLastScreen(world: World): Entity | undefined {
-  return readTrail(world).findLast((left) => !isGone(world, left));
+/** The last screen before another that is still about something. */
+export function getLastScreen(world: World, on = getPanel(world)): Entity | undefined {
+  const trail = readTrail(world);
+  const before = trail.includes(on) ? trail.slice(0, trail.indexOf(on)) : trail;
+  return before.findLast((left) => !isGone(world, left));
 }
 
 /** The name of what a screen is about, or of the list that it is. */
@@ -132,8 +160,9 @@ function getScreenName(world: World, on: Entity): string {
   }
 }
 
-/** What going back leads to, for a screen that was opened from another. */
-export function getBackName(world: World): string | null {
-  const last = getLastScreen(world);
-  return last === undefined ? null : getScreenName(world, last);
+/** What going back leads to, for a screen that was opened from another. A list beside it is no way back. */
+export function getBackName(world: World, on = getPanel(world)): string | null {
+  const last = getLastScreen(world, on);
+  if (last === undefined || (last === getStart(world) && staysBeside(world, last))) return null;
+  return getScreenName(world, last);
 }

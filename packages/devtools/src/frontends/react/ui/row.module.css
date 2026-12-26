@@ -162,10 +162,11 @@
   color: var(--text-secondary);
 }
 
-/* A long value or detail is cut before the name in front of it */
+/* A long value or detail is cut before the name in front of it, which dots appear on as soon as it
+   gives up any part of a pixel */
 .end,
 .meta.yields {
-  flex-shrink: 1000;
+  flex-shrink: 1000000;
   min-width: 0;
 }
 

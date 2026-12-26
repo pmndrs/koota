@@ -4,8 +4,9 @@ import { useEffect } from 'react';
 import { getEntityInfo } from '../../../entities/entity-info';
 import { readEntityTraits } from '../../../entities/membership';
 import { highlightActions } from '../../../highlight/actions';
+import { ShowsEntity } from '../../../navigation/traits';
 import { usePointed } from '../use-panel';
-import { navigationActions } from '../../../navigation/actions';
+import { useNavigation, usePicked } from '../use-navigation';
 import { useAppWorld } from '../use-app-world';
 import { Row, RowCount, RowMeta, RowName } from '../ui/row';
 import { EntityGlyph } from './entity-glyph';
@@ -20,14 +21,15 @@ export function EntityRow({ entity, onSelect }: EntityRowProps) {
   const world = useAppWorld();
   const { hover, unhover } = useActions(highlightActions);
   const isPointed = usePointed() === entity;
-  const { openEntity } = useActions(navigationActions);
+  const isPicked = usePicked(ShowsEntity)?.entity === entity;
+  const { openEntity } = useNavigation();
   const info = getEntityInfo(world, entity);
 
   useEffect(() => () => unhover(entity), [hover, entity]);
 
   return (
     <Row
-      active={isPointed}
+      active={isPointed || isPicked}
       onClick={() => (onSelect ? onSelect(entity) : openEntity(entity))}
       onMouseEnter={() => hover(entity)}
       onMouseLeave={() => unhover(entity)}

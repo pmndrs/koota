@@ -1,7 +1,7 @@
 import type { Entity } from '@koota/core';
-import { useActions, useWorld } from '@koota/react';
+import { useWorld } from '@koota/react';
 import { readEntityCount } from '../../../entities/membership';
-import { navigationActions } from '../../../navigation/actions';
+import { useNavigation } from '../use-navigation';
 import { getWorldName } from '../../../worlds/world-info';
 import { AppWorld, Inspects } from '../../../worlds/traits';
 import { EntityGlyph } from '../entities/entity-glyph';
@@ -11,7 +11,7 @@ import { usePanel } from '../use-panel';
 /** A world of the app, by the entity the devtools have for it. */
 export function WorldRow({ appWorld }: { appWorld: Entity }) {
   const world = useWorld();
-  const { openWorld } = useActions(navigationActions);
+  const { openWorld } = useNavigation();
   const app = world.get(appWorld, AppWorld)!;
 
   return (

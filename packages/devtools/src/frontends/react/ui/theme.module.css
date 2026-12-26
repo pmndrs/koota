@@ -60,8 +60,8 @@
   /* The line below the tabs, which is part of the header to look at */
   --title-height: 26px;
 
-  --panel-width: 260px;
+  --panel-width: min(var(--own-width), 100vw / var(--scale));
   /* A short window gets a shorter panel, with the same margin below it as above */
-  --content-height: min(280px, 100vh / var(--scale) - 66px);
+  --content-height: min(var(--own-height) - 34px, 100vh / var(--scale) - 66px);
   --shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
 }

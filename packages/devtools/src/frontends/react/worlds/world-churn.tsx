@@ -1,6 +1,5 @@
-import { useActions } from '@koota/react';
 import { getTraitName, getTraitType } from '../../../traits/trait-info';
-import { navigationActions } from '../../../navigation/actions';
+import { useNavigation } from '../use-navigation';
 import { useWorldChurn } from '../use-app-data';
 import { useAppWorld } from '../use-app-world';
 import { Level } from '../ui/bar';
@@ -17,7 +16,7 @@ import { TraitTypeBadge } from '../traits/trait-type-badge';
  * the sections below would move whenever a trait starts or stops.
  */
 export function WorldChurn() {
-  const { openTrait } = useActions(navigationActions);
+  const { openTrait } = useNavigation();
   const churning = useWorldChurn(useAppWorld()).filter(({ level }) => level > 0);
 
   return (

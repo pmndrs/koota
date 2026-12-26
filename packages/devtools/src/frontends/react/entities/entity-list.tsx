@@ -1,10 +1,10 @@
 import type { Entity } from '@koota/core';
-import { useActions } from '@koota/react';
 import { useEffect } from 'react';
 import { searchEntities } from '../../../entities/entity-info';
+import { ShowsEntity } from '../../../navigation/traits';
 import { getWorldEntity } from '../../../worlds/world-info';
 import { usePointed } from '../use-panel';
-import { navigationActions } from '../../../navigation/actions';
+import { useNavigation, usePicked } from '../use-navigation';
 import { useWorldEntities } from '../use-app-data';
 import { useAppWorld } from '../use-app-world';
 import { Button } from '../ui/button';
@@ -35,12 +35,13 @@ export function EntityList({ entities, onSelect, active }: EntityListProps) {
   );
 }
 
-/** Every entity in the world. It keeps the one the app points at in view. */
+/** Every entity in the world. It keeps the one the app points at or that is picked in view. */
 export function WorldEntityList({ isInspecting }: { isInspecting: boolean }) {
   const world = useAppWorld();
-  const { openEntity } = useActions(navigationActions);
+  const { openEntity } = useNavigation();
   const entities = useWorldEntities(world);
   const pointed = usePointed();
+  const picked = usePicked(ShowsEntity)?.entity;
   const [text, setText] = useKeptState('search', '');
 
   // Whatever the mouse can point at has to be in the list.
@@ -66,7 +67,7 @@ export function WorldEntityList({ isInspecting }: { isInspecting: boolean }) {
         )}
       </PageHeader>
       <PageBody>
-        <EntityList entities={searchEntities(world, entities, text)} active={pointed} />
+        <EntityList entities={searchEntities(world, entities, text)} active={pointed ?? picked} />
       </PageBody>
     </>
   );

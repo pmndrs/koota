@@ -6,7 +6,9 @@ import { getEntityInfo } from '../../../entities/entity-info';
 import { membershipRevision } from '../../../changes/revision';
 import { highlightActions } from '../../../highlight/actions';
 import { usePointed } from '../use-panel';
-import { navigationActions } from '../../../navigation/actions';
+import { ShowsEntity } from '../../../navigation/traits';
+import { SplitToggle } from '../split-toggle';
+import { useNavigation, usePicked } from '../use-navigation';
 import { useAppWorld } from '../use-app-world';
 import { useWorldVersion } from '../use-app-data';
 import { Button } from '../ui/button';
@@ -14,6 +16,7 @@ import { Filter } from '../ui/filter';
 import { Option } from '../ui/option';
 import { FitIcon, GraphIcon, GroupIcon, OpenIcon, TreeIcon } from '../ui/icons';
 import { PageHeader, PageView } from '../ui/page';
+import { useIsSplit } from '../ui/pane';
 import { Empty } from '../ui/row';
 import { ScrollArea } from '../ui/scroll-area';
 import { Select } from '../ui/select';
@@ -27,6 +30,7 @@ import { RelationTree } from './relation-tree';
 
 interface RelationGraphProps {
   relationTraits: Trait[];
+  isGraph: boolean;
 }
 
 /**
@@ -34,15 +38,16 @@ interface RelationGraphProps {
  * group node whose size grows with its count, and picking one out of a group pins it as its own
  * node. Tree lays one relation out as an outliner, which suits parent-child relations.
  */
-export function RelationGraph({ relationTraits }: RelationGraphProps) {
+export function RelationGraph({ relationTraits, isGraph }: RelationGraphProps) {
   const world = useAppWorld();
   const { hover, unhover } = useActions(highlightActions);
   const pointed = usePointed();
-  const { openArchetype, openEntity } = useActions(navigationActions);
+  const { openArchetype, openEntity, closePages, showGraph } = useNavigation();
+  const isSplit = useIsSplit();
+  const shownEntity = usePicked(ShowsEntity)?.entity;
   const hovered = useRef<Entity | undefined>(undefined);
   useWorldVersion(world, membershipRevision);
 
-  const [mode, setMode] = useKeptState<'graph' | 'tree'>('mode', 'graph');
   const [names, setNames] = useKeptState<ReadonlySet<string>>('names', new Set());
   const [picked, setPicked] = useKeptState<readonly Entity[]>('picked', []);
   const [openNodeId, setOpenNodeId] = useState<string | null>(null);
@@ -59,7 +64,7 @@ export function RelationGraph({ relationTraits }: RelationGraphProps) {
 
   const pinned = new Set(picked.filter((entity) => world.has(entity)));
   const shown = relations.filter(({ name }) => names.size === 0 || names.has(name));
-  const graph = buildEntityGraph(world, mode === 'graph' ? shown : [], pinned);
+  const graph = buildEntityGraph(world, isGraph ? shown : [], pinned);
   const openNode = graph.nodes.find((node) => node.id === openNodeId);
 
   const nodes = graph.nodes.map((node): CanvasNode => {
@@ -92,6 +97,22 @@ export function RelationGraph({ relationTraits }: RelationGraphProps) {
     setNames(next);
   };
 
+  /** The graph stays when the page is beside it, and has nothing open itself then. */
+  const leaveFor = (openPage: () => void) => {
+    setOpenNodeId(null);
+    openPage();
+  };
+
+  const openNodeOf = ({ id, entity }: CanvasNode) => {
+    // There is room to show an entity itself, where a sheet over the graph asks first.
+    if (isSplit && entity !== undefined) return leaveFor(() => openEntity(entity));
+    closePages();
+    setOpenNodeId(id);
+  };
+
+  const findNodeId = (entity: Entity | undefined) =>
+    entity !== undefined ? graph.nodes.find((n) => n.entities.includes(entity))?.id : undefined;
+
   const hoverNode = (node: CanvasNode | null) => {
     if (hovered.current !== undefined) unhover(hovered.current);
     hovered.current = node?.entity;
@@ -101,14 +122,14 @@ export function RelationGraph({ relationTraits }: RelationGraphProps) {
   return (
     <>
       <PageHeader>
-        <Button icon active={mode === 'graph'} tooltip="Graph" onClick={() => setMode('graph')}>
+        <Button icon active={isGraph} tooltip="Graph" onClick={() => showGraph(true)}>
           <GraphIcon />
         </Button>
-        <Button icon active={mode === 'tree'} tooltip="Tree" onClick={() => setMode('tree')}>
+        <Button icon active={!isGraph} tooltip="Tree" onClick={() => showGraph(false)}>
           <TreeIcon />
         </Button>
         <Spacer />
-        {mode === 'graph' && (
+        {isGraph && (
           <>
             {pinned.size > 0 && (
               <Button icon tooltip="Regroup entities" onClick={() => setPicked([])}>
@@ -137,9 +158,10 @@ export function RelationGraph({ relationTraits }: RelationGraphProps) {
                 ))}
               </Filter>
             )}
+            <SplitToggle />
           </>
         )}
-        {mode === 'tree' && treeRelation && (
+        {!isGraph && treeRelation && (
           <Select
             title="Relation"
             value={treeRelation.trait.id}
@@ -154,24 +176,21 @@ export function RelationGraph({ relationTraits }: RelationGraphProps) {
         )}
       </PageHeader>
       <PageView>
-        {mode === 'graph' && (
+        {isGraph && (
           <GraphCanvas
             nodes={nodes}
             edges={edges}
             fitSignal={fitSignal}
-            pointedId={
-              pointed !== undefined
-                ? graph.nodes.find((n) => n.entities.includes(pointed))?.id
-                : undefined
-            }
-            onNodeClick={(node) => setOpenNodeId(node.id)}
+            pointedId={findNodeId(pointed)}
+            pickedId={openNode?.id ?? findNodeId(shownEntity)}
+            onNodeClick={openNodeOf}
             onNodeHover={hoverNode}
           >
             <Empty>{relations.length === 0 ? 'No relations' : 'No relations in use'}</Empty>
           </GraphCanvas>
         )}
 
-        {mode === 'tree' && (
+        {!isGraph && (
           <ScrollArea keptAs="scroll">
             {treeRelation ? (
               <RelationTree key={treeRelation.trait.id} relation={treeRelation} />
@@ -183,18 +202,25 @@ export function RelationGraph({ relationTraits }: RelationGraphProps) {
 
         {openNode && (
           <EntityPicker
+            isAside
+            key={openNode.id}
             title={getArchetypeName(openNode.archetype)}
             actions={
-              <Button icon tooltip="Open archetype" onClick={() => openArchetype(openNode.archetype)}>
+              <Button
+                icon
+                tooltip="Open archetype"
+                onClick={() => leaveFor(() => openArchetype(openNode.archetype))}
+              >
                 <OpenIcon />
               </Button>
             }
             entities={openNode.entities}
             onClose={() => setOpenNodeId(null)}
             onSelect={(entity) => {
-              // A lone entity has no group to be pinned out of, so picking it opens its page.
-              if (openNode.entity !== null) return openEntity(entity);
-              setPicked([...picked, entity]);
+              // One out of a group becomes a node of its own, and shows its page if that fits beside.
+              const isLone = openNode.entity !== null;
+              if (!isLone) setPicked([...picked, entity]);
+              if (isLone || isSplit) return leaveFor(() => openEntity(entity));
               setOpenNodeId(null);
             }}
           />

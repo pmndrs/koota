@@ -16,12 +16,17 @@ export const ShowsTraits = trait();
 export const ShowsTrait = trait({ trait: required<Trait>() });
 export const ShowsSystems = trait();
 export const ShowsSystem = trait({ system: required<System>() });
-export const ShowsArchetypes = trait();
+/** All of them as a graph, or as a list. */
+export const ShowsArchetypes = trait({ isGraph: true });
 export const ShowsArchetype = trait({ archetype: required<Archetype>() });
 export const ShowsQueries = trait();
 export const ShowsQuery = trait({ query: required<Query>() });
-export const ShowsRelations = trait();
+/** All of them as a graph, or one as a tree. */
+export const ShowsRelations = trait({ isGraph: true });
 export const ShowsSettings = trait();
+
+/** A graph shares the panel with what was picked in it, when there is room for both. */
+export const SplitsGraphs = trait();
 
 /** The screens of each tab: its list, and the pages of what is in it. */
 export const tabs = {

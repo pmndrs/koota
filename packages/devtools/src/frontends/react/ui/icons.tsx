@@ -147,6 +147,11 @@ export function BackIcon(props: IconProps) {
   return <Lines {...props} d="M10 3L5 8l5 5" />;
 }
 
+/** The corner that the panel is resized by. */
+export function CornerIcon(props: IconProps) {
+  return <Lines {...props} d="M14 4L4 14M14 9.5L9.5 14" />;
+}
+
 /** Steps that follow each other, each a little later than the one above it. */
 export function SystemIcon(props: IconProps) {
   return <Lines {...props} d="M2.5 4h6M5 8h7M8.5 12h5" />;
@@ -185,6 +190,11 @@ export function FitIcon(props: IconProps) {
   return (
     <Lines {...props} d="M2.5 5.8V2.5h3.3M10.2 2.5h3.3v3.3M13.5 10.2v3.3h-3.3M5.8 13.5H2.5v-3.3" />
   );
+}
+
+/** A window with another pane at its side. */
+export function SplitIcon(props: IconProps) {
+  return <Lines {...props} d="M2.5 3h11v10h-11zM9.500 3v10" />;
 }
 
 export function ListIcon(props: IconProps) {

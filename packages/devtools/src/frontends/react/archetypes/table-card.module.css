@@ -6,6 +6,11 @@
   fill: color-mix(in srgb, var(--text) 9%, var(--bg-panel));
 }
 
+.picked {
+  fill: none;
+  stroke: var(--text);
+}
+
 .room {
   fill: var(--surface-2);
 }

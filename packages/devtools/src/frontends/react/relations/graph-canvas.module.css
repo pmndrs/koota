@@ -62,7 +62,7 @@
   stroke: color-mix(in srgb, var(--text-secondary) 70%, transparent);
 }
 
-.nodeGroup:hover .shape {
+.nodeGroup:is(:hover, .picked) .shape {
   fill: color-mix(in srgb, var(--text-secondary) 35%, var(--bg-panel));
   stroke: var(--text);
 }
@@ -73,7 +73,7 @@
   stroke: var(--accent);
 }
 
-.nodeSingle:hover .shape {
+.nodeSingle:is(:hover, .picked) .shape {
   fill: color-mix(in srgb, var(--accent) 35%, var(--bg-panel));
   stroke: var(--text);
 }

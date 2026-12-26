@@ -3,7 +3,7 @@ import { CutText } from './cut-text';
 import { cx } from './cx';
 import { Chevron } from './icons';
 import styles from './page.module.css';
-import { PanelContext } from './panel';
+import { PaneContext } from './pane';
 import { Row, RowIcon, RowMeta } from './row';
 import { ScrollArea, useScrollRef } from './scroll-area';
 import { useKeptState } from './use-kept-state';
@@ -18,41 +18,54 @@ export function PageHeader({ children }: { children: ReactNode }) {
   return <div className={styles.header}>{children}</div>;
 }
 
+/** Says what to do where a page will be. */
+export function PagePrompt({ children }: { children: ReactNode }) {
+  return <div className={cx(styles.header, styles.prompt)}>{children}</div>;
+}
+
 /** Turns the header lighter over the first bit that the page moves under it. */
 function HeaderShade() {
-  const panel = useContext(PanelContext);
+  const pane = useContext(PaneContext);
   const viewportRef = useScrollRef();
 
   useEffect(() => {
-    if (!panel) return;
+    if (!pane) return;
     const viewport = viewportRef.current!;
     const update = () => {
-      panel.style.setProperty('--scrolled', String(Math.min(viewport.scrollTop / 14, 1)));
+      pane.style.setProperty('--scrolled', String(Math.min(viewport.scrollTop / 14, 1)));
     };
     update();
     viewport.addEventListener('scroll', update, { passive: true });
     return () => {
       viewport.removeEventListener('scroll', update);
-      panel.style.removeProperty('--scrolled');
+      pane.style.removeProperty('--scrolled');
     };
-  }, [panel, viewportRef]);
+  }, [pane, viewportRef]);
 
   return null;
 }
 
+interface PageBodyProps {
+  /** Tells it from the one beside it, when both are of one screen. */
+  keptAs?: string;
+  /** For a page that has all of the room, but rows that are read across. */
+  narrow?: boolean;
+  children: ReactNode;
+}
+
 /** The rest of a page, which scrolls. */
-export function PageBody({ children }: { children: ReactNode }) {
+export function PageBody({ keptAs = 'scroll', narrow, children }: PageBodyProps) {
   return (
     <div className={styles.body}>
-      <ScrollArea keptAs="scroll">
+      <ScrollArea keptAs={keptAs}>
         <HeaderShade />
-        <div className={styles.content}>{children}</div>
+        <div className={cx(styles.content, narrow && styles.narrow)}>{children}</div>
       </ScrollArea>
     </div>
   );
 }
 
-/** The rest of a page that does not scroll, such as a canvas, and is as tall as the panel can be. */
+/** The rest of a page that does not scroll, such as a canvas. */
 export function PageView({ children }: { children: ReactNode }) {
   return <div className={styles.view}>{children}</div>;
 }

@@ -1,5 +1,4 @@
-import { useActions } from '@koota/react';
-import { navigationActions } from '../../../navigation/actions';
+import { useNavigation } from '../use-navigation';
 import type { Step, System } from '../../../systems/recording';
 import {
   findHot,
@@ -22,7 +21,7 @@ import { useRecording } from './use-recording';
 
 /** The schedule of the app: every system below the one that calls it, in the order they run. */
 export function SystemList() {
-  const { openSystem } = useActions(navigationActions);
+  const { openSystem } = useNavigation();
   const recording = useRecording();
   const [text, setText] = useKeptState('search', '');
   const [closed, setClosed] = useKeptState<ReadonlySet<System>>('closed', new Set());

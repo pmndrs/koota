@@ -89,9 +89,12 @@ export function Canvas({ drawing, fitSignal = 0, empty, overlay, children }: Can
     if (fitSignal > 0) setAutoFit(true);
   }, [fitSignal]);
 
+  const fitSizeRef = useRef(size);
   useEffect(() => {
     if (!autoFit) return;
-    immediateRef.current = false;
+    // It keeps up with the panel while that is resized.
+    immediateRef.current = fitSizeRef.current !== size;
+    fitSizeRef.current = size;
     setTarget(fitView(drawing, size));
   }, [autoFit, drawing, size, fitSignal]);
 

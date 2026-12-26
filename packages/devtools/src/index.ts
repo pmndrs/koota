@@ -1,5 +1,5 @@
 export { highlightActions } from './highlight/actions';
-export { navigationActions } from './navigation/actions';
+export { listActions, navigationActions } from './navigation/actions';
 export { Screen } from './navigation/traits';
 export { panelActions } from './panel/actions';
 export { runSchedule } from './schedule';

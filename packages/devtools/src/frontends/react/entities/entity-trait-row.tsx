@@ -1,5 +1,4 @@
 import { type Entity, IsExcluded, type Trait } from '@koota/core';
-import { useActions } from '@koota/react';
 import { formatSourceTitle } from '../../../source/source';
 import { removeTrait } from '../../../entities/edits';
 import { readLinkedEntities, readTerm } from '../../../entities/entity-data';
@@ -10,7 +9,7 @@ import {
   getTraitType,
   hasInspectableData,
 } from '../../../traits/trait-info';
-import { navigationActions } from '../../../navigation/actions';
+import { useNavigation } from '../use-navigation';
 import { useAppWorld } from '../use-app-world';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -32,7 +31,7 @@ interface EntityTraitRowProps {
  */
 export function EntityTraitRow({ entity, trait }: EntityTraitRowProps) {
   const world = useAppWorld();
-  const { openTrait } = useActions(navigationActions);
+  const { openTrait } = useNavigation();
   const linked = readLinkedEntities(world, entity, trait);
   const term = readTerm(world, entity, trait);
   const source = getTraitSource(trait);

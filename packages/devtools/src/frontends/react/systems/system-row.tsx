@@ -1,6 +1,6 @@
-import { useActions } from '@koota/react';
 import type { ReactNode } from 'react';
-import { navigationActions } from '../../../navigation/actions';
+import { ShowsSystem } from '../../../navigation/traits';
+import { useNavigation, usePicked } from '../use-navigation';
 import type { SystemRecord } from '../../../systems/recording';
 import { getAverageTime, getSystemName, getSystemSource } from '../../../systems/system-info';
 import { formatSourceTitle } from '../../../source/source';
@@ -20,11 +20,12 @@ interface SystemRowProps {
 }
 
 export function SystemRow({ record, depth, quiet, toggle, children }: SystemRowProps) {
-  const { openSystem } = useActions(navigationActions);
+  const { openSystem } = useNavigation();
   const source = getSystemSource(record.system);
 
   return (
     <Row
+      active={usePicked(ShowsSystem)?.system === record.system}
       depth={depth}
       onClick={() => openSystem(record.system)}
       title={source && formatSourceTitle(source)}

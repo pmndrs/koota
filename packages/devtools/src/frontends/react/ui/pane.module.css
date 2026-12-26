@@ -1,0 +1,41 @@
+.split {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px);
+}
+
+.pane {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Its line of the header, which turns lighter by itself */
+.pane::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: var(--title-height);
+  background: var(--bg-header);
+  opacity: var(--scrolled, 0);
+  transition: opacity 0.15s;
+}
+
+.pane + .pane {
+  border-left: 1px solid var(--border);
+}
+
+/* The page is what there is to read, and its list only needs room for names */
+.half {
+  flex: 0 0 min(60%, 100% - 190px);
+}
+
+.part {
+  flex: 0 0 max(240px, 40%);
+}

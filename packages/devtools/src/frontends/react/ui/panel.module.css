@@ -25,6 +25,7 @@
   display: flex;
   flex-direction: column;
   width: var(--panel-width);
+  height: calc(var(--height) + 2px);
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -44,11 +45,6 @@
   transition: opacity 0.15s;
 }
 
-/* A sheet has the room of a full page, however short the page below it is or gets */
-.panel:has(> [data-sheet]) {
-  min-height: calc(var(--header-height) + var(--content-height) + 2px);
-}
-
 .closed {
   --width: 60px;
   --height: var(--header-height);
@@ -61,6 +57,7 @@
 .header {
   display: flex;
   align-items: center;
+  flex-shrink: 0;
   height: var(--header-height);
   padding: 0 var(--edge);
   cursor: grab;
@@ -69,4 +66,33 @@
 
 .header:active {
   cursor: grabbing;
+}
+
+/* Over everything in the panel, and seen while the mouse is on it */
+.corner {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  z-index: 1002;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  width: 16px;
+  height: 16px;
+  padding: 3px;
+  color: var(--text-secondary);
+  opacity: 0;
+  cursor: nwse-resize;
+  touch-action: none;
+  transition: opacity 0.15s;
+}
+
+.panel:hover .corner,
+.corner:active {
+  opacity: 1;
+}
+
+.corner:hover,
+.corner:active {
+  color: var(--text);
 }

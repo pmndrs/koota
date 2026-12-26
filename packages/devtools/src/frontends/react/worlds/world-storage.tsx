@@ -1,5 +1,4 @@
 import type { Entity, Trait, World } from '@koota/core';
-import { useActions } from '@koota/react';
 import { Fragment, type ReactNode, type SyntheticEvent, useMemo, useState } from 'react';
 import { readArchetypeGroups, sortArchetypeTraits } from '../../../archetypes/archetype-groups';
 import type { Archetype } from '../../../archetypes/archetypes';
@@ -12,7 +11,7 @@ import {
   type StorageBox,
 } from '../../../storage/storage';
 import { getTraitName, getTraitStorage, getTraitType } from '../../../traits/trait-info';
-import { navigationActions } from '../../../navigation/actions';
+import { useNavigation } from '../use-navigation';
 import { useWorldStorage } from '../use-app-data';
 import { useAppWorld } from '../use-app-world';
 import { Marks, TableBar } from '../ui/bar';
@@ -152,7 +151,7 @@ function markBox({ entities, capacity }: StorageBox, room: number, isHolder: (e:
  */
 function StorageStrip({ strip }: { strip: StorageBox[][] }) {
   const world = useAppWorld();
-  const { openArchetype, showTab } = useActions(navigationActions);
+  const { openArchetype, showTab } = useNavigation();
   const [pointed, setPointed] = useState<Pointed | null>(null);
   const isSparse = createSparseTest(world);
   const room = countRoom(strip.flat());

@@ -21,7 +21,7 @@ export function Settings() {
       <PageHeader>
         <PageTitle>Settings</PageTitle>
       </PageHeader>
-      <PageBody>
+      <PageBody narrow>
         <PickSetting unset="Ask" {...useEditorChoice()} />
         <PercentSetting
           label="Scale"
