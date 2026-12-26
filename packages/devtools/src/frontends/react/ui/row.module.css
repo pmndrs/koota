@@ -162,10 +162,21 @@
   color: var(--text-secondary);
 }
 
-/* A long value is cut before the name in front of it */
-.value {
+/* A long value or detail is cut before the name in front of it */
+.end,
+.meta.yields {
   flex-shrink: 1000;
+  min-width: 0;
+}
+
+.end {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin-left: auto;
+}
+
+.value {
   font-size: var(--text-sm);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;

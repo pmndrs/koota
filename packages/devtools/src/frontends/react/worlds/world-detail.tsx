@@ -5,8 +5,8 @@ import { PageTitle } from '../page-title';
 import { PageActions, PageBody, PageHeader } from '../ui/page';
 import { Empty } from '../ui/row';
 import { useAppWorld } from '../use-app-world';
+import { WorldHooks } from './world-hooks';
 import { WorldStorage } from './world-storage';
-import { WorldSubscriptions } from './world-subscriptions';
 
 /** The world: how it stores what is in it, and the traits it holds itself. */
 export function WorldDetail() {
@@ -29,7 +29,7 @@ export function WorldDetail() {
         ) : (
           <>
             <WorldStorage />
-            <WorldSubscriptions />
+            <WorldHooks />
             <EntityTraits entity={worldEntity} label="World traits" />
           </>
         )}

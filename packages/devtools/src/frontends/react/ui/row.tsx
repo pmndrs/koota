@@ -114,10 +114,15 @@ export function RowToggle({ open, accent, onClick }: RowToggleProps) {
   );
 }
 
+interface RowMetaProps extends PartProps {
+  /** Is cut before the name in front of it, for a detail that can be long. */
+  yields?: boolean;
+}
+
 /** A quiet detail after a name, such as a generation, a key or a state. */
-export function RowMeta({ children, ...props }: PartProps) {
+export function RowMeta({ yields, children, ...props }: RowMetaProps) {
   return (
-    <CutText {...props} className={styles.meta}>
+    <CutText {...props} className={cx(styles.meta, yields && styles.yields)}>
       {typeof children === 'number' ? formatCount(children) : children}
     </CutText>
   );
@@ -128,9 +133,19 @@ export function RowKey(props: PartProps) {
   return <CutText {...props} className={styles.key} />;
 }
 
+interface RowValueProps extends PartProps {
+  /** What the value is, such as the glyph of an entity. */
+  icon?: ReactNode;
+}
+
 /** A value at the right edge. */
-export function RowValue(props: PartProps) {
-  return <CutText {...props} className={styles.value} />;
+export function RowValue({ icon, ...props }: RowValueProps) {
+  return (
+    <span className={styles.end}>
+      {icon}
+      <CutText {...props} className={styles.value} />
+    </span>
+  );
 }
 
 interface RowStackProps extends PartProps {

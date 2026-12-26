@@ -19,16 +19,16 @@ import {
   trackRevision,
   traitRevision,
 } from '../../changes/revision';
+import {
+  type Hook,
+  hookRevision,
+  readHooked,
+  readQueryHooks,
+  readTraitHooks,
+} from '../../hooks/hooks';
 import { readQueries, type Query } from '../../queries/queries';
 import { readQueriesInUse } from '../../systems/system-info';
 import { readSparseHolders, readStorage } from '../../storage/storage';
-import {
-  readQuerySubscriptions,
-  readSubscribed,
-  readTraitSubscriptions,
-  type Subscription,
-  subscriptionRevision,
-} from '../../subscriptions/subscriptions';
 import { onTick } from './clock';
 import { useRecording } from './systems/use-recording';
 
@@ -119,17 +119,17 @@ export function useEntityTraits(world: World, entity: Entity): Trait[] {
   return useWorldValue(world, membershipRevision, read);
 }
 
-/** Whatever the app subscribes to in the world. */
-export function useWorldSubscribed(world: World) {
-  return useWorldValue(world, subscriptionRevision, readSubscribed);
+/** Whatever in the world has hooks. */
+export function useWorldHooks(world: World) {
+  return useWorldValue(world, hookRevision, readHooked);
 }
 
-export function useTraitSubscriptions(world: World, trait: Trait): Subscription[] {
-  const read = useCallback((w: World) => readTraitSubscriptions(w, trait), [trait]);
-  return useWorldValue(world, subscriptionRevision, read);
+export function useTraitHooks(world: World, trait: Trait): Hook[] {
+  const read = useCallback((w: World) => readTraitHooks(w, trait), [trait]);
+  return useWorldValue(world, hookRevision, read);
 }
 
-export function useQuerySubscriptions(world: World, query: Query): Subscription[] {
-  const read = useCallback(() => readQuerySubscriptions(query), [query]);
-  return useWorldValue(world, subscriptionRevision, read);
+export function useQueryHooks(world: World, query: Query): Hook[] {
+  const read = useCallback(() => readQueryHooks(query), [query]);
+  return useWorldValue(world, hookRevision, read);
 }

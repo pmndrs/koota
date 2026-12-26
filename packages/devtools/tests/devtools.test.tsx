@@ -534,36 +534,39 @@ describe('Devtools', () => {
     expect(screen.getByText('moved here')).toBeTruthy();
   });
 
-  it('shows what the app subscribes to', () => {
+  it('shows the hooks of the app and who they follow', () => {
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(500);
     const world = createWorld();
     const Position = trait({ x: 0 });
-    const entity = world.spawn(Health);
+    const [first, second] = [world.spawn(Health), world.spawn(Health)];
     const onEvent = () => {};
     world.onEntitySpawn(onEvent);
     world.onRemove(Health, onEvent);
-    world.onChange(entity, Health, onEvent);
+    world.onChange(first, Health, onEvent);
     world.onEnter([Health, Position], onEvent);
     const stop = world.onExit([Health, Position], onEvent);
     render(<Devtools world={world} />);
 
-    const getRow = (text: string) => screen.getByText(text).closest('div')!.textContent;
-    const getHeading = () => screen.getByText('Subscriptions').closest('[role=button]')!.textContent;
-    expect(getHeading()).toBe('Subscriptions5');
-    fireEvent.click(screen.getByText('Subscriptions'));
-    expect(getRow('spawn')).toBe('Worldspawn1');
-    expect(getRow('remove change')).toContain('remove change2');
-    expect(getRow('enter exit')).toContain('enter exit2');
+    const getRow = (text: string) => screen.getByText(text).closest('[class*=row]')!.textContent;
+    expect(getRow('Hooks')).toBe('Hooks5');
+    fireEvent.click(screen.getByText('Hooks'));
+    expect(getRow('onEntitySpawn')).toBe('WorldonEntitySpawn');
+    expect(getRow('onRemove onChange')).toContain(getTraitName(Health));
 
     stop();
     refresh();
-    fireEvent.click(screen.getByText('enter'));
-    expect(getRow('enter')).toBe('enter1');
-    expect(screen.queryByText('exit')).toBeNull();
+    fireEvent.click(screen.getByText('onEnter'));
+    expect(getRow('onEnter')).toBe('onEnterevery entity');
+    expect(screen.queryByText('onExit')).toBeNull();
 
     fireEvent.click(screen.getByLabelText(/^Back to/));
-    fireEvent.click(screen.getByText('remove change'));
-    expect(getRow('remove')).toBe('remove1');
-    expect(getRow('per entity')).toBe('changeper entity1');
+    fireEvent.click(screen.getByText('onRemove onChange'));
+    expect(getRow('onRemove')).toBe('onRemoveevery entity');
+    expect(getRow('onChange')).toBe(`onChangeEntity ${getEntityId(first)}`);
+
+    world.onChange(second, Health, onEvent);
+    refresh();
+    expect(getRow('onChange')).toBe('onChange2 entities');
   });
 
   it('leads from a sparse trait to the archetypes of its entities and back', () => {
