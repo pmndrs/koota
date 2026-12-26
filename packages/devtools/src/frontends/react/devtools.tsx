@@ -22,6 +22,7 @@ import {
   ShowsEntities,
   ShowsQueries,
   ShowsQuery,
+  ShowsSettings,
   ShowsSystem,
   ShowsSystems,
   ShowsTrait,
@@ -45,8 +46,8 @@ import { WorldEntityList } from './entities/entity-list';
 import { Header } from './header';
 import { QueryDetail } from './queries/query-detail';
 import { WorldQueryList } from './queries/query-list';
-import { Options } from './options';
 import { RelationGraph } from './relations/relation-graph';
+import { Settings } from './settings/settings';
 import { readKeptEditor } from './source/kept-editor';
 import { SystemDetail } from './systems/system-detail';
 import { SystemList } from './systems/system-list';
@@ -68,7 +69,7 @@ export interface DevtoolsProps {
   world: World | readonly World[];
   defaultPosition?: { x: number; y: number };
   defaultOpen?: boolean;
-  /** The editor that source opens in until another is picked in the options. */
+  /** The editor that source opens in until another is picked in the settings. */
   editor?: Editor;
 }
 
@@ -117,7 +118,6 @@ function Inspector({ defaultPosition = { x: 16, y: 16 } }: InspectorProps) {
 
 function Inspected({ app, defaultPosition }: Required<InspectorProps> & { app: World }) {
   const panel = usePanel();
-  const [isPickingOptions, setIsPickingOptions] = useState(false);
   const isOpen = useHas(panel, IsOpen);
   const isInspecting = useHas(panel, PicksEntity);
   const { toggleInspect } = useActions(navigationActions);
@@ -184,6 +184,8 @@ function Inspected({ app, defaultPosition }: Required<InspectorProps> & { app: W
         const { query } = world.get(panel, ShowsQuery)!;
         return <QueryDetail key={`query:${query.hash}`} query={query} />;
       }
+      case ShowsSettings:
+        return <Settings key="settings" />;
       default:
         return <RelationGraph key={`relations:${app.id}`} relationTraits={relationTraits} />;
     }
@@ -194,16 +196,13 @@ function Inspected({ app, defaultPosition }: Required<InspectorProps> & { app: W
     <Panel
       defaultPosition={defaultPosition}
       isOpen={isOpen}
-      header={
-        <Header counts={counts} isOpen={isOpen} onOpenOptions={() => setIsPickingOptions(true)} />
-      }
+      header={<Header counts={counts} isOpen={isOpen} />}
     >
       <KeptState.Provider value={world.get(panel, ScreenMemory)!}>
         <PageStack page={view.key!} tab={getTab(world)} depth={readTrail(world).length}>
           {view}
         </PageStack>
       </KeptState.Provider>
-      {isPickingOptions && <Options onClose={() => setIsPickingOptions(false)} />}
     </Panel>
   );
 }

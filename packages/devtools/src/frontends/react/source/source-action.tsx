@@ -4,9 +4,11 @@ import type { Source } from '../../../source/source';
 import { OpensIn } from '../../../source/traits';
 import { Button } from '../ui/button';
 import { SourceIcon } from '../ui/icons';
-import { PageActions } from '../ui/page';
+import { PageActions, SectionLabel } from '../ui/page';
+import { ScrollArea } from '../ui/scroll-area';
 import { Sheet } from '../ui/sheet';
-import { EditorList } from './editor-list';
+import { Spacer, Toolbar } from '../ui/toolbar';
+import { EditorInfo, EditorList } from './editor-list';
 import { openSource } from './open-source';
 
 /** Opens where something was declared. The first time it asks for the editor. */
@@ -27,12 +29,19 @@ export function SourceAction({ source }: { source: Source }) {
       </PageActions>
       {isAsking && (
         <Sheet onClose={() => setIsAsking(false)}>
-          <EditorList
-            onPick={(editor) => {
-              setIsAsking(false);
-              openSource(editor, source);
-            }}
-          />
+          <Toolbar>
+            <SectionLabel>Open source in</SectionLabel>
+            <Spacer />
+            <EditorInfo />
+          </Toolbar>
+          <ScrollArea>
+            <EditorList
+              onPick={(editor) => {
+                setIsAsking(false);
+                openSource(editor, source);
+              }}
+            />
+          </ScrollArea>
         </Sheet>
       )}
     </>

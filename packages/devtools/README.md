@@ -21,7 +21,7 @@ Koota keeps no list of its worlds, so `world` takes one world or an array to pic
 
 Traits, relations, systems and worlds are named after their declarations by the `koota()` plugin from `koota/vite`, which also links each trait and system to its source. Without the plugin they are listed by id.
 
-Source opens in the editor picked under Options, behind the more button. The first time it is opened without one, the panel asks. The browser keeps the pick for the page, and the `editor` prop sets one for everybody who has not picked. "Running editor" leaves it to Vite, which looks for an editor that is open and calls its command, so `code` or `cursor` has to be installed as one. `LAUNCH_EDITOR` names any other editor for it. The rest open by a link of their own.
+Source opens in the editor picked in the settings, which are behind the more button. The first time it is opened without one, the panel asks. The browser keeps the pick for the page, and the `editor` prop sets one for everybody who has not picked. "Running editor" leaves it to Vite, which looks for an editor that is open and calls its command, so `code` or `cursor` has to be installed as one. `LAUNCH_EDITOR` names any other editor for it. The rest open by a link of their own.
 
 An entity is named by its identifier, so one with `Name('kris')` shows as kris. A number is an id and not a name. With several identifiers the one defined first names it, and with none it shows as `Entity 5`.
 
@@ -95,7 +95,7 @@ The pages follow how koota stores a world, and every row opens what it stands fo
 - An edit that the `koota()` plugin applies while the app runs is followed. The page of an edited system stays open and starts over with what the new code does. A system that is no longer called leaves the list, and one that moved is listed where it runs now.
 - The page of a system lists the traits its queries hand over to be written, and those that changed while it ran, such as with `entity.set`. An object that is changed in place shows no change. A trait it reads is marked "last frame" when only systems that run later write it, so it reads what they left in the frame before, or in the pass before when they run several times a frame. It also says how many entities the system spawns and destroys, and which traits it removes, which adds to their churn.
 
-Hovering a tab names it. A tab shortens a large count, as in 9.2k. Archetypes, queries and relations are used less, so they are behind the more button at the end of the row, and so are the systems of an app that has run none. One of them joins the row while it is on screen. Picking the tab that is already on screen shrinks the panel to that tab, and picking it again brings the panel back.
+Hovering a tab names it. A tab shortens a large count, as in 9.2k. Archetypes, queries and relations are used less, so they are behind the more button at the end of the row, and so are the systems of an app that has run none and the settings of the devtools. One of them joins the row while it is on screen. Picking the tab that is already on screen shrinks the panel to that tab, and picking it again brings the panel back.
 
 ## Navigation
 

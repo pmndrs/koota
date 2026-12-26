@@ -21,6 +21,7 @@ export const ShowsArchetype = trait({ archetype: required<Archetype>() });
 export const ShowsQueries = trait();
 export const ShowsQuery = trait({ query: required<Query>() });
 export const ShowsRelations = trait();
+export const ShowsSettings = trait();
 
 /** The screens of each tab: its list, and the pages of what is in it. */
 export const tabs = {
@@ -31,6 +32,7 @@ export const tabs = {
   archetypes: [ShowsArchetypes, ShowsArchetype],
   queries: [ShowsQueries, ShowsQuery],
   relations: [ShowsRelations],
+  settings: [ShowsSettings],
 } as const;
 
 export type Tab = keyof typeof tabs;
@@ -47,6 +49,7 @@ const anywhere = [
   ShowsArchetypes,
   ShowsQueries,
   ShowsRelations,
+  ShowsSettings,
 ];
 
 /** A page can lead to any other, by what it lists or on the way back. */
@@ -69,6 +72,7 @@ export const Screen = machine({
     queries: ShowsQueries,
     query: ShowsQuery,
     relations: ShowsRelations,
+    settings: ShowsSettings,
   },
   initial: ShowsWorlds,
   transitions: {
@@ -86,6 +90,7 @@ export const Screen = machine({
     queries: [...anywhere, ShowsQuery],
     query: fromPage,
     relations: [...anywhere, ShowsArchetype],
+    settings: anywhere,
   },
 });
 
