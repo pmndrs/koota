@@ -49,11 +49,13 @@ interface PanelProps {
   header: ReactNode;
   children: ReactNode;
   defaultPosition: { x: number; y: number };
+  /** Hears where a drag has left the panel. */
+  onMoved: (position: { x: number; y: number }) => void;
   isOpen: boolean;
 }
 
 /** The floating window. It owns its position and its zoom. */
-export function Panel({ header, children, defaultPosition, isOpen }: PanelProps) {
+export function Panel({ header, children, defaultPosition, onMoved, isOpen }: PanelProps) {
   const [element, setElement] = useState<HTMLDivElement | null>(null);
   const [position, setPosition] = useState(defaultPosition);
   const zoom = useZoomShortcuts();
@@ -62,7 +64,11 @@ export function Panel({ header, children, defaultPosition, isOpen }: PanelProps)
   const startDrag = (e: PointerEvent<HTMLDivElement>) => {
     // Where the panel shows, which the edge of the window may have moved.
     const { left, top } = element!.getBoundingClientRect();
-    trackDrag(e, { onMove: (x, y) => setPosition({ x: left + x, y: top + y }) });
+    let next = position;
+    trackDrag(e, {
+      onMove: (x, y) => setPosition((next = { x: left + x, y: top + y })),
+      onEnd: () => onMoved(next),
+    });
   };
 
   return (

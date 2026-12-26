@@ -8,7 +8,7 @@ import {
   useWorld,
   WorldProvider,
 } from '@koota/react';
-import { type ReactElement, useLayoutEffect, useMemo, useState } from 'react';
+import { type ReactElement, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { nameRevision } from '../../changes/revision';
 import { navigationActions } from '../../navigation/actions';
 import { getTab, readTrail } from '../../navigation/screen';
@@ -45,6 +45,7 @@ import { onTick } from './clock';
 import { EntityDetail } from './entities/entity-detail';
 import { WorldEntityList } from './entities/entity-list';
 import { Header } from './header';
+import { keepPanel, readKeptPanel } from './kept-panel';
 import { QueryDetail } from './queries/query-detail';
 import { WorldQueryList } from './queries/query-list';
 import { RelationGraph } from './relations/relation-graph';
@@ -77,9 +78,14 @@ export interface DevtoolsProps {
 /** Shows the world of the devtools, and runs its schedule for as long as it is on the page. */
 export function Devtools({ world: input, defaultOpen = true, editor, ...options }: DevtoolsProps) {
   const apps = Array.isArray(input) ? (input as readonly World[]) : [input as World];
-  const [world] = useState(() =>
-    createWorld(apps, { isOpen: defaultOpen, editor: readKeptEditor() ?? editor })
-  );
+  const [world] = useState(() => {
+    const kept = readKeptPanel();
+    return createWorld(apps, {
+      isOpen: kept.isOpen ?? defaultOpen,
+      tab: kept.tab,
+      editor: readKeptEditor() ?? editor,
+    });
+  });
 
   // An app may pass a new array on every render. Only a change of the worlds in it does anything.
   useLayoutEffect(() => worldActions(world).list(apps));
@@ -107,12 +113,13 @@ type InspectorProps = Pick<DevtoolsProps, 'defaultPosition'>;
 
 /** The panel, once there is a world to inspect. */
 function Inspector({ defaultPosition = { x: 16, y: 16 } }: InspectorProps) {
+  const [position] = useState(() => readKeptPanel().position ?? defaultPosition);
   const inspected = useTarget(usePanel(), Inspects);
   const app = useTrait(inspected, AppWorld);
   if (!app) return null;
   return (
     <AppWorldProvider value={app}>
-      <Inspected app={app} defaultPosition={defaultPosition} />
+      <Inspected app={app} defaultPosition={position} />
     </AppWorldProvider>
   );
 }
@@ -150,6 +157,9 @@ function Inspected({ app, defaultPosition }: Required<InspectorProps> & { app: W
 
   const world = useWorld();
   const screen = useMachine(panel, Screen);
+  const tab = getTab(world);
+  useEffect(() => keepPanel({ isOpen, tab }), [isOpen, tab]);
+
   /** The key tells the pages of one kind apart, so each starts at its top. */
   const renderScreen = (): ReactElement => {
     switch (screen) {
@@ -199,11 +209,12 @@ function Inspected({ app, defaultPosition }: Required<InspectorProps> & { app: W
   return (
     <Panel
       defaultPosition={defaultPosition}
+      onMoved={(position) => keepPanel({ position })}
       isOpen={isOpen}
       header={<Header counts={counts} isOpen={isOpen} />}
     >
       <KeptState.Provider value={world.get(panel, ScreenMemory)!}>
-        <PageStack page={view.key!} tab={getTab(world)} depth={readTrail(world).length}>
+        <PageStack page={view.key!} tab={tab} depth={readTrail(world).length}>
           {view}
         </PageStack>
       </KeptState.Provider>

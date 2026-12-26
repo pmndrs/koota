@@ -61,6 +61,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  sessionStorage.clear();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -741,6 +742,25 @@ describe('Devtools', () => {
     openTab('Traits');
     fireEvent.click(screen.getByText(getTraitName(Position)));
     expect(screen.getByText('z')).toBeTruthy();
+  });
+
+  it('comes back as it was when the page is reloaded', () => {
+    const world = createWorld();
+    const reload = () => {
+      cleanup();
+      render(<Devtools world={world} />);
+      refresh();
+    };
+    render(<Devtools world={world} />);
+    openTab('Queries');
+    reload();
+    expect(screen.getByPlaceholderText('Search by trait')).toBeTruthy();
+
+    pressAlt('KeyM');
+    reload();
+    expect(screen.queryByPlaceholderText('Search by trait')).toBeNull();
+    pressAlt('KeyM');
+    expect(screen.getByPlaceholderText('Search by trait')).toBeTruthy();
   });
 
   it('stays as it is when an edit mounts its component again', async () => {

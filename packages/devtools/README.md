@@ -105,7 +105,7 @@ The panel follows edits that the `koota()` plugin applies while the app runs, an
 - New and removed fields of a trait show on every entity, and in the sizes.
 - When the edit mounts the component of the devtools again, the panel is handed over and not made anew. In a module that accepts its own edits, pass `devtools.unmount` of `createDevtools` to `import.meta.hot.dispose`, or a second panel appears.
 
-An edit that koota cannot apply reloads the page, and the panel starts at the world page.
+An edit that koota cannot apply reloads the page. The panel comes back where it was, on the same tab and minimized if it was. The browser keeps this for its own tab, so a new visit starts with the defaults of the app.
 
 ## Navigation
 

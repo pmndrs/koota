@@ -2,8 +2,9 @@ import type { World } from '@koota/core';
 import { createWorld as createIsolatedWorld } from '@koota/core/src/isolated';
 import { subscribeHighlight } from './highlight/systems';
 import { Pointer } from './highlight/traits';
+import { navigationActions } from './navigation/actions';
 import { subscribeScreenClose } from './navigation/systems';
-import { Screen, ScreenMemory, Trail } from './navigation/traits';
+import { Screen, ScreenMemory, type Tab, Trail } from './navigation/traits';
 import { IsMinimized, IsOpen, Panel } from './panel/traits';
 import { sourceActions } from './source/actions';
 import type { Editor } from './source/editors';
@@ -13,6 +14,7 @@ import { AppWorlds } from './worlds/traits';
 
 interface WorldOptions {
   isOpen?: boolean;
+  tab?: Tab;
   editor?: Editor;
 }
 
@@ -22,7 +24,7 @@ interface WorldOptions {
  */
 export function createWorld(
   apps: readonly World[],
-  { isOpen = true, editor }: WorldOptions = {}
+  { isOpen = true, tab, editor }: WorldOptions = {}
 ): World {
   const world = createIsolatedWorld();
   const visibility = isOpen ? IsOpen : IsMinimized;
@@ -32,5 +34,6 @@ export function createWorld(
   subscribeHighlight(world);
   subscribeRecording(world);
   worldActions(world).list(apps);
+  if (tab) navigationActions(world).showTab(tab);
   return world;
 }
