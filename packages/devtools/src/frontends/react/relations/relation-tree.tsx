@@ -7,10 +7,8 @@ import { usePointed } from '../use-panel';
 import { navigationActions } from '../../../navigation/actions';
 import { useAppWorld } from '../use-app-world';
 import { useWorldVersion } from '../use-app-data';
-import { Button } from '../ui/button';
 import { Fold } from '../ui/fold';
-import { Chevron } from '../ui/icons';
-import { Row, RowCount, RowIcon, RowKey, RowMeta, RowName } from '../ui/row';
+import { Row, RowCount, RowKey, RowMeta, RowName, RowToggle } from '../ui/row';
 import { useKeptState } from '../ui/use-kept-state';
 import { VirtualList } from '../ui/virtual-list';
 import { EntityGlyph } from '../entities/entity-glyph';
@@ -60,18 +58,7 @@ export function RelationTree({ relation }: RelationTreeProps) {
         onMouseLeave={() => unhover(entity)}
       >
         {canOpen ? (
-          <RowIcon>
-            <Button
-              icon
-              aria-label={isOpen ? 'Collapse' : 'Expand'}
-              onClick={(e) => {
-                e.stopPropagation();
-                toggle(entity);
-              }}
-            >
-              <Chevron accent open={isOpen} />
-            </Button>
-          </RowIcon>
+          <RowToggle accent open={isOpen} onClick={() => toggle(entity)} />
         ) : (
           <EntityGlyph isWorld={info.isWorld} />
         )}

@@ -1,7 +1,7 @@
 import { createActions, type Entity, type World } from '@koota/core';
 import { getPanel } from '../panel/panel';
 import { isWorldDestroyed } from './world-info';
-import { AppWorld, AppWorldId, AppWorlds, Inspects, ListedIn } from './traits';
+import { AppWorld, AppWorldId, AppWorlds, Inspects, IsFollowing, ListedIn } from './traits';
 
 export const worldActions = createActions((world) => {
   const inspect = (appWorld: Entity) => {
@@ -28,6 +28,10 @@ export const worldActions = createActions((world) => {
   return {
     inspect,
     dropDestroyed,
+
+    follow: () => world.add(getPanel(world), IsFollowing),
+    /** Leaves the app as if the devtools had never been there. */
+    unfollow: () => world.remove(getPanel(world), IsFollowing),
 
     /** Takes the worlds of the app. The one that is inspected stays so while it is among them. */
     list: (apps: readonly World[]) => {

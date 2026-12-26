@@ -10,9 +10,6 @@ export const Pointer = machine({
   initial: PointsNowhere,
 });
 
-/** The panel shares what it points at with the app. Without it the app has no tags of the devtools. */
-export const IsFollowing = trait();
-
 /** On the world of the app that is followed. */
 export const Connection = trait(() => ({
   stop: () => {},

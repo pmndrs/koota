@@ -8,10 +8,11 @@ import {
 } from '../../../traits/trait-info';
 import { useTraitCounts } from '../use-app-data';
 import { useAppWorld } from '../use-app-world';
-import { Filter, FilterOption } from '../ui/filter';
+import { Filter } from '../ui/filter';
+import { Option } from '../ui/option';
 import { HideIcon } from '../ui/icons';
 import { PageBody, PageHeader } from '../ui/page';
-import { Empty, RowCount } from '../ui/row';
+import { Empty, RowCount, RowDivider } from '../ui/row';
 import { TextInput } from '../ui/text-input';
 import { useKeptState } from '../ui/use-kept-state';
 import { TraitRow } from './trait-row';
@@ -74,7 +75,7 @@ export function TraitList({ traits }: { traits: Trait[] }) {
             const isLeftOut = types.size > 0 && !types.has(type);
             if (count === 0 && !types.has(type)) return null;
             return (
-              <FilterOption
+              <Option
                 key={type}
                 icon={<TraitTypeBadge type={type} quiet={isLeftOut} />}
                 count={count}
@@ -83,18 +84,18 @@ export function TraitList({ traits }: { traits: Trait[] }) {
                 onClick={() => toggleType(type)}
               >
                 {name}
-              </FilterOption>
+              </Option>
             );
           })}
-          <FilterOption
-            apart
+          <RowDivider />
+          <Option
             icon={<HideIcon />}
             count={traits.filter(isUnused).length}
             picked={hidesUnused}
             onClick={() => setHidesUnused(!hidesUnused)}
           >
             hide unused
-          </FilterOption>
+          </Option>
         </Filter>
       </PageHeader>
       <PageBody>

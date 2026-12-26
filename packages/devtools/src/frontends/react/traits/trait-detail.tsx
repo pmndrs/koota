@@ -1,7 +1,6 @@
 import type { Entity, Trait } from '@koota/core';
 import { useMemo } from 'react';
-import type { Editor } from '../../../traits/trait-source';
-import { formatSourceTitle, getEditorUrl } from '../../../traits/trait-source';
+import { formatSourceTitle } from '../../../source/source';
 import { getEntityArchetype } from '../../../archetypes/archetypes';
 import { readLinkedEntities } from '../../../entities/entity-data';
 import {
@@ -17,21 +16,19 @@ import { getQueryTerms } from '../../../queries/queries';
 import { previewValue } from '../entities/value-preview';
 import { useTraitEntities, useWorldChurn, useWorldQueries } from '../use-app-data';
 import { useAppWorld } from '../use-app-world';
-import { Button } from '../ui/button';
 import { formatPercent } from '../ui/format-count';
-import { SourceIcon } from '../ui/icons';
-import { Fact, PageActions, PageBody, PageFacts, PageHeader, Section } from '../ui/page';
+import { Fact, PageBody, PageFacts, PageHeader, Section } from '../ui/page';
 import { Row, RowIcon } from '../ui/row';
 import { PageTitle } from '../page-title';
 import { ArchetypeList } from '../archetypes/archetype-list';
 import { EntityList } from '../entities/entity-list';
 import { FieldList, FieldText } from '../entities/fields';
 import { QueryList } from '../queries/query-list';
+import { SourceAction } from '../source/source-action';
 import { ChurnInfo, ChurnSigns } from './trait-churn';
 
 interface TraitDetailProps {
   trait: Trait;
-  editor: Editor;
 }
 
 /** The types in full, which a badge has no room for. */
@@ -51,7 +48,7 @@ function formatDefault(value: unknown): string {
   return previewValue(value);
 }
 
-export function TraitDetail({ trait, editor }: TraitDetailProps) {
+export function TraitDetail({ trait }: TraitDetailProps) {
   const world = useAppWorld();
   const entities = useTraitEntities(world, trait);
   const relation = getTraitRelation(trait);
@@ -80,13 +77,7 @@ export function TraitDetail({ trait, editor }: TraitDetailProps) {
     <>
       <PageHeader>
         <PageTitle title={source && formatSourceTitle(source)}>{getTraitName(trait)}</PageTitle>
-        {source && (
-          <PageActions>
-            <Button icon href={getEditorUrl(editor, source)} tooltip="Open source">
-              <SourceIcon />
-            </Button>
-          </PageActions>
-        )}
+        {source && <SourceAction source={source} />}
       </PageHeader>
       <PageBody>
         <PageFacts>

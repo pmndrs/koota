@@ -1,4 +1,4 @@
-export type { Editor } from '../../traits/trait-source';
+export type { Editor } from '../../source/editors';
 export {
   IsDevtoolsHovered,
   IsDevtoolsSelected,

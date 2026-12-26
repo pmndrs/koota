@@ -1,7 +1,7 @@
 import type { Trait } from '@koota/core';
 import { useActions } from '@koota/react';
 import type { ReactNode } from 'react';
-import { formatSourceTitle } from '../../../traits/trait-source';
+import { formatSourceTitle } from '../../../source/source';
 import { getTraitName, getTraitSource, getTraitType } from '../../../traits/trait-info';
 import { navigationActions } from '../../../navigation/actions';
 import { Row, RowName, RowStack } from '../ui/row';

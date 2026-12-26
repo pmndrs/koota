@@ -19,7 +19,9 @@ devtools.unmount()
 
 Koota keeps no list of its worlds, so `world` takes one world or an array to pick from. The React component follows the prop, and `devtools.update(worlds)` does the same outside of React.
 
-Traits, relations and worlds are named after their declarations by the `koota()` plugin from `koota/vite`, which also links each trait to its source. Without the plugin they are listed by id.
+Traits, relations, systems and worlds are named after their declarations by the `koota()` plugin from `koota/vite`, which also links each trait and system to its source. Without the plugin they are listed by id.
+
+Source opens in the editor picked under Options, behind the more button. The first time it is opened without one, the panel asks. The browser keeps the pick for the page, and the `editor` prop sets one for everybody who has not picked. "Running editor" leaves it to Vite, which looks for an editor that is open and calls its command, so `code` or `cursor` has to be installed as one. `LAUNCH_EDITOR` names any other editor for it. The rest open by a link of their own.
 
 An entity is named by its identifier, so one with `Name('kris')` shows as kris. A number is an id and not a name. With several identifiers the one defined first names it, and with none it shows as `Entity 5`.
 
@@ -31,12 +33,14 @@ The devtools are a Koota app that keeps its state in an isolated world of its ow
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `tags`            | The tags that the devtools and an app share.                                                                                |
 | `panel`           | The one entity of the panel, and whether it is open.                                                                        |
-| `traits`          | What a trait of the app is: its name, type, source, storage and churn.                                                      |
+| `source`          | Where something was declared, and the editor that it opens in.                                                              |
+| `traits`          | What a trait of the app is: its name, type, storage and churn.                                                              |
 | `changes`         | Whether something in a world of the app has changed.                                                                        |
 | `worlds`          | The worlds of the app, and the one the panel inspects.                                                                      |
 | `archetypes`      | The archetypes of a world, the kinds they form, and how those that are alike differ.                                        |
 | `entities`        | What an entity of the app holds, who holds a trait, and every edit to them.                                                 |
 | `queries`         | What the queries of the app find.                                                                                           |
+| `systems`         | What the systems of the app do: their order, how long they take, and what they read and write.                              |
 | `relations`       | The graph and the trees that relations form.                                                                                |
 | `storage`         | How a world lays out its entities, and the memory that takes.                                                               |
 | `navigation`      | The screen the panel is on, everywhere it can go, and the way back.                                                         |
@@ -59,11 +63,13 @@ The panel is small, dark and quiet. Every screen is composed from the primitives
 - The values of fields are one column, however deep a field is, so they can be read down. The schema of a trait is laid out like its values. What can be edited has the color of its type, and everything else is grey. A click anywhere on the row turns its values into inputs, with the text where it was. Enter hands over what was typed and Escape does not. A boolean flips instead. A number is rounded to what fits, and the input holds all of it. A field that is always the same few numbers, such as a position, has them on its line, each in a place of its own so that they hold still while they change. A list that can grow is a `Fold`, so rows do not come and go while the app runs.
 - A `Branch` joins the rows of a tree where each row comes from the one it hangs under, such as archetypes. A path goes straight down and steps to the side only where it parts. The dot of a row is filled when there is something in it.
 - A `Canvas` holds a drawing, for a graph. A drag or two fingers move it, and a pinch or the wheel with the control or command key zooms it. It is fit into view until the user moves it, and a button fits it again. It fills a `PageView`, which is the rest of a page that does not scroll. A graph is laid out again only when its structure changes, and its nodes slide to their new places.
+- A `Strip` is a row of parts in order, for time. Their widths or heights are what they compare, the longest are the brightest, and each says what it is as soon as the mouse is on it.
 - A `RowStack` is the text of a row with a bar below it. The text can take several lines and has the whole width, with its count at the right edge of the first line. The bar starts where the text does.
-- Color carries meaning. The accent is an entity, a badge is the type of a trait, and everything secondary is grey, as every count is. What one thing has and another has not is in muted green and red with a plus and a minus, as in a diff. A count has three digits at most, as in `9.2k`.
+- Color carries meaning. The accent is an entity, a badge is the type of a trait, gold is time, and everything secondary is grey, as every count is. What one thing has and another has not is in muted green and red with a plus and a minus, as in a diff. A count has three digits at most, as in `9.2k`.
 - Everything is flat. Space and a few hairlines separate things, with no bullets. A hairline is as wide as the content, between the sections of a page and below a `Toolbar`. The facts of a page are the only thing in blocks.
 - There is one `Button` for tabs, toggles and actions. It has no background until it is hovered or active. Whatever does something is a single icon, and the same icon wherever it does the same, such as the trash for an entity and for a trait of one. These icons are lines of one weight, and the glyph is in line with the edge of what is around it. An icon has a `tooltip`, which names it once the mouse rests on it. From then on the others show theirs at once, until the mouse has been off them for a moment. Text that is cut off shows all of itself in the same way, wherever it is, since every part of a row or page that can run out of room is a `CutText`. A label that is there to be read off, as in the storage diagram, does not wait and is on no timer.
-- Filters narrow a list. When none is active everything shows. A `Filter` is an icon in the header, which stays in reach however far the page has scrolled. It opens a `Sheet` with a row for each value there is, in the marks the page uses. A picked one has a check, and what the page leaves out is grey. A trait is unused when the world knows it but no entity has it now.
+- An `Option` is a row of a sheet with a check while it is picked.
+- Filters narrow a list. When none is active everything shows. A `Filter` is an icon in the header, which stays in reach however far the page has scrolled. It opens a `Sheet` with an `Option` for each value there is, in the marks the page uses. A picked one has a check, and what the page leaves out is grey. A trait is unused when the world knows it but no entity has it now.
 
 `frontends/react/ui/theme.module.css` is the only place colors, sizes and radii are defined.
 
@@ -85,8 +91,11 @@ The pages follow how koota stores a world, and every row opens what it stands fo
 - The page of an archetype draws its table as the storage diagram does. Pointing at the rows in use, the spare ones or the sparse traits says how many there are, and what the rows take in memory.
 - A sparse trait is not part of the archetype, so the archetype of an entity does not list it among the others. The page of a trait names its storage, and says "moved to sparse" when the world took it out of the tables on its own.
 - A query is listed once the app has run it, by the terms it was written with.
+- A system is listed once it has run while the panel was on the page, below the system that calls it and in the order they run. A place it is rarely called from is left out, such as an event that also runs the schedule. The strip above the list has a part for each system, as wide as the time it takes without the systems it calls. A time is the average of the last hundred calls. Browsers round their clock, some to a tenth of a millisecond, so a single short call can say little.
+- An edit that the `koota()` plugin applies while the app runs is followed. The page of an edited system stays open and starts over with what the new code does. A system that is no longer called leaves the list, and one that moved is listed where it runs now.
+- The page of a system lists the traits its queries hand over to be written, and those that changed while it ran, such as with `entity.set`. An object that is changed in place shows no change. A trait it reads is marked "last frame" when only systems that run later write it, so it reads what they left in the frame before, or in the pass before when they run several times a frame. It also says how many entities the system spawns and destroys, and which traits it removes, which adds to their churn.
 
-Hovering a tab names it. A tab shortens a large count, as in 9.2k. Archetypes, queries and relations are used less, so they are behind the more button at the end of the row. One of them joins the row while it is on screen. Picking the tab that is already on screen shrinks the panel to that tab, and picking it again brings the panel back.
+Hovering a tab names it. A tab shortens a large count, as in 9.2k. Archetypes, queries and relations are used less, so they are behind the more button at the end of the row, and so are the systems of an app that has run none. One of them joins the row while it is on screen. Picking the tab that is already on screen shrinks the panel to that tab, and picking it again brings the panel back.
 
 ## Navigation
 
@@ -137,3 +146,5 @@ The panel sits next to a real-time loop, so it follows four rules.
 - Never read membership through `world.query`. It skips the world entity, and a query the devtools create is registered in the world for good. `entities/membership.ts` reads the archetypes and the bits of sparse traits instead.
 - Never run a query of the app. A run takes the changes a `Changed` or `Added` query holds. `queries/queries.ts` works out what a query finds from its archetypes.
 - Never move the app's rows. The highlight tags use sparse storage, so pointing at an entity leaves it in its archetype.
+
+Koota tells the devtools when a system starts and ends, through a slot of the world that is empty without them, and measures nothing itself. `systems/recording.ts` reads the clock and the same counters between two of these, and puts what has moved down to the system that ran. That takes about half a microsecond for each call of a system, and none of it counts as the time of the system.

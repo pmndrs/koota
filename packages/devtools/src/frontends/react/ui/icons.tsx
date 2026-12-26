@@ -138,12 +138,27 @@ export function BackIcon(props: IconProps) {
   return <Lines {...props} d="M10 3L5 8l5 5" />;
 }
 
+/** Steps that follow each other, each a little later than the one above it. */
+export function SystemIcon(props: IconProps) {
+  return <Lines {...props} d="M2.5 4h6M5 8h7M8.5 12h5" />;
+}
+
 export function SourceIcon(props: IconProps) {
   return <Lines {...props} d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5" />;
 }
 
 export function FilterIcon(props: IconProps) {
   return <Lines {...props} d="M2.5 3.5h11L9.5 8.4v4.4l-3-1.4v-3z" />;
+}
+
+/** Two sliders. */
+export function OptionsIcon(props: IconProps) {
+  return (
+    <Lines
+      {...props}
+      d="M2 5h5.6M11 5h3M2 11h3M8.4 11H14M11 5a1.7 1.7 0 1 1-3.4 0A1.7 1.7 0 0 1 11 5zM8.4 11A1.7 1.7 0 1 1 5 11a1.7 1.7 0 0 1 3.4 0z"
+    />
+  );
 }
 
 export function CheckIcon(props: IconProps) {

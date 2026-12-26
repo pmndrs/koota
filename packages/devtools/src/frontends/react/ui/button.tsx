@@ -13,12 +13,10 @@ interface ButtonProps extends HTMLAttributes<HTMLElement> {
   hotkey?: string;
   /** Makes the button square, for a single glyph. */
   icon?: boolean;
-  /** Makes the button a link. */
-  href?: string;
 }
 
 /** The one quiet control. Tabs, toggles and actions all use it. */
-export function Button({ active, danger, tooltip, hotkey, icon, href, ...props }: ButtonProps) {
+export function Button({ active, danger, tooltip, hotkey, icon, ...props }: ButtonProps) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [isFocused, setIsFocused] = useState(false);
   const className = cx(
@@ -49,11 +47,7 @@ export function Button({ active, danger, tooltip, hotkey, icon, href, ...props }
 
   return (
     <>
-      {href ? (
-        <a {...props} href={href} className={className} />
-      ) : (
-        <button {...props} className={className} />
-      )}
+      <button {...props} className={className} />
       {/* What a button has opened says enough. */}
       {tooltip && anchor && !props['aria-expanded'] && (
         <Tooltip anchor={anchor} now={isFocused}>

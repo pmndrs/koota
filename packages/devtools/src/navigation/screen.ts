@@ -3,6 +3,8 @@ import { getArchetypeName, hasArchetype } from '../archetypes/archetypes';
 import { getEntityInfo } from '../entities/entity-info';
 import { getPanel } from '../panel/panel';
 import { getQueryName, hasQuery } from '../queries/queries';
+import { getRecording } from '../systems/recorded';
+import { getSystemName } from '../systems/system-info';
 import { getTraitName } from '../traits/trait-info';
 import { getInspectedWorld } from '../worlds/inspected-world';
 import { AppWorlds } from '../worlds/traits';
@@ -14,6 +16,7 @@ import {
   ShowsArchetype,
   ShowsEntity,
   ShowsQuery,
+  ShowsSystem,
   ShowsTrait,
   ShowsWorld,
   ShowsWorlds,
@@ -54,7 +57,8 @@ export function readTrail(world: World): Entity[] {
 export function getTab(world: World): Tab {
   const isPage = (on: Entity) => {
     const screen: Trait = getScreen(world, on);
-    return [ShowsEntity, ShowsTrait, ShowsArchetype, ShowsQuery].some((page) => page === screen);
+    const pages = [ShowsEntity, ShowsTrait, ShowsSystem, ShowsArchetype, ShowsQuery];
+    return pages.some((page) => page === screen);
   };
   const panel = getPanel(world);
   const start = [...readTrail(world), panel].findLast((on) => !isPage(on));
@@ -89,6 +93,8 @@ export function isGone(world: World, on = getPanel(world)): boolean {
       return !app.has(world.get(on, ShowsEntity)!.entity);
     case ShowsTrait:
       return !app.traits.has(world.get(on, ShowsTrait)!.trait);
+    case ShowsSystem:
+      return !getRecording(world)?.systems.has(world.get(on, ShowsSystem)!.system);
     case ShowsArchetype:
       return !hasArchetype(app, world.get(on, ShowsArchetype)!.archetype);
     case ShowsQuery:
@@ -113,6 +119,8 @@ function getScreenName(world: World, on: Entity): string {
       return getEntityInfo(app, world.get(on, ShowsEntity)!.entity).label;
     case ShowsTrait:
       return getTraitName(world.get(on, ShowsTrait)!.trait);
+    case ShowsSystem:
+      return getSystemName(getRecording(world)!.systems.get(world.get(on, ShowsSystem)!.system)!);
     case ShowsArchetype:
       return getArchetypeName(world.get(on, ShowsArchetype)!.archetype);
     case ShowsQuery:

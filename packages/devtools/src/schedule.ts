@@ -1,6 +1,7 @@
 import { system } from '@koota/core';
 import { followApp } from './highlight/systems';
 import { closeGoneScreens } from './navigation/systems';
+import { tickRecording } from './systems/systems';
 import { dropDestroyedWorlds } from './worlds/systems';
 
 /**
@@ -11,4 +12,5 @@ export const runSchedule = system((world) => {
   dropDestroyedWorlds(world);
   closeGoneScreens(world);
   followApp(world);
+  tickRecording(world);
 });

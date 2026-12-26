@@ -11,3 +11,5 @@ export const AppWorlds = ordered(ListedIn);
 
 /** From the panel to the world it looks into. */
 export const Inspects = relation({ exclusive: true });
+/** The panel is in use, so it follows the world it looks into. Without it the app is left alone. */
+export const IsFollowing = trait();

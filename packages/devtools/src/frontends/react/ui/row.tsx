@@ -1,8 +1,10 @@
 import type { CSSProperties, HTMLAttributes, KeyboardEvent, ReactNode } from 'react';
 import { createContext, useContext } from 'react';
+import { Button } from './button';
 import { CutText } from './cut-text';
 import { cx } from './cx';
 import { formatCount } from './format-count';
+import { Chevron } from './icons';
 import styles from './row.module.css';
 
 /** How far the rows below are set in. Null outside of any row. */
@@ -82,6 +84,31 @@ export function RowIcon(props: PartProps) {
   return <span {...props} className={styles.icon} />;
 }
 
+interface RowToggleProps {
+  open: boolean;
+  /** For a row that stands for an entity. */
+  accent?: boolean;
+  onClick: () => void;
+}
+
+/** The arrow of a row that leads to a page itself, for the rows below it in a tree. */
+export function RowToggle({ open, accent, onClick }: RowToggleProps) {
+  return (
+    <RowIcon>
+      <Button
+        icon
+        aria-label={open ? 'Collapse' : 'Expand'}
+        onClick={(e) => {
+          e.stopPropagation();
+          onClick();
+        }}
+      >
+        <Chevron accent={accent} open={open} />
+      </Button>
+    </RowIcon>
+  );
+}
+
 /** A quiet detail after a name, such as a generation, a key or a state. */
 export function RowMeta({ children, ...props }: PartProps) {
   return (
@@ -149,6 +176,11 @@ export function RowChildren({ children }: { children: ReactNode }) {
       <Depth.Provider value={0}>{children}</Depth.Provider>
     </div>
   );
+}
+
+/** Sets the rows below it apart, for ones that do something else. */
+export function RowDivider() {
+  return <div className={styles.divider} />;
 }
 
 /** Says that there is nothing to list, where the first row would be. */
