@@ -75,6 +75,19 @@ export function readTimeShares(steps: readonly Step[]): { step: Step; share: num
   return all.flatMap((step) => (read(step) > 0 ? [{ step, share: read(step) / total }] : []));
 }
 
+/**
+ * The systems that take at least three times an even part of the time by themselves, with how much
+ * they take. Of a few systems that is one with half of the time, and of many one with a tenth.
+ */
+export function findHot(steps: readonly Step[]): Map<SystemRecord, number> {
+  const shares = new Map<SystemRecord, number>();
+  for (const { step, share } of readTimeShares(steps)) {
+    shares.set(step.record, (shares.get(step.record) ?? 0) + share);
+  }
+  const least = Math.min(0.5, Math.max(0.1, 3 / shares.size));
+  return new Map([...shares].filter(([, share]) => shares.size > 1 && share >= least));
+}
+
 /* Queries ------------------------------------------------------------------------------------- */
 
 /** What the system asks of a query, with what it is handed for reading or for writing. */

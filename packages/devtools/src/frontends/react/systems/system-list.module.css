@@ -2,3 +2,9 @@
 .share {
   color: var(--text-secondary);
 }
+
+.hot {
+  display: flex;
+  flex-shrink: 0;
+  color: var(--time);
+}

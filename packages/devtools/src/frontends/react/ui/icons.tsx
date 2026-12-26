@@ -152,6 +152,14 @@ export function SystemIcon(props: IconProps) {
   return <Lines {...props} d="M2.5 4h6M5 8h7M8.5 12h5" />;
 }
 
+export function HotIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M8.600 1C9 3.400 7.700 4.700 6.400 6.200 5.900 5.900 5.600 5.400 5.500 4.700 4.200 6.100 3.500 7.700 3.500 9.700a4.500 4.500 0 0 0 9 0C12.500 6.300 10.600 3.300 8.600 1z" />
+    </Svg>
+  );
+}
+
 export function SourceIcon(props: IconProps) {
   return <Lines {...props} d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5" />;
 }

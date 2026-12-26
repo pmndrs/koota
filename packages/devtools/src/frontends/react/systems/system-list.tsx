@@ -2,6 +2,7 @@ import { useActions } from '@koota/react';
 import { navigationActions } from '../../../navigation/actions';
 import type { Step, System } from '../../../systems/recording';
 import {
+  findHot,
   getAverageTime,
   getSystemName,
   listSteps,
@@ -11,6 +12,7 @@ import { formatPercent } from '../ui/format-count';
 import { formatTime } from '../ui/format-time';
 import { Fact, PageBody, PageFacts, PageHeader } from '../ui/page';
 import { Empty, RowMeta, RowToggle } from '../ui/row';
+import { HotIcon } from '../ui/icons';
 import { Strip } from '../ui/strip';
 import { TextInput } from '../ui/text-input';
 import { useKeptState } from '../ui/use-kept-state';
@@ -27,6 +29,7 @@ export function SystemList() {
 
   const steps = recording?.steps ?? [];
   const isRunning = listSteps(steps).some(({ step }) => step.calls.perSecond > 0);
+  const hot = findHot(steps);
   const filter = text.trim().toLowerCase();
   // What matches a search is listed flat, since the systems around it are left out.
   const rows = filter
@@ -81,6 +84,7 @@ export function SystemList() {
         {rows.map(({ step, record, depth }, index) => {
           const { system } = record;
           const repeats = step ? countRepeats(step) : 0;
+          const share = hot.get(record);
           return (
             <SystemRow
               key={index}
@@ -94,6 +98,16 @@ export function SystemList() {
                 )
               }
             >
+              {share && (
+                <span
+                  role="img"
+                  aria-label="Hot"
+                  className={styles.hot}
+                  title={`Hot, with ${formatPercent(share)} of the time by itself`}
+                >
+                  <HotIcon size={10} />
+                </span>
+              )}
               {repeats > 1 && <RowMeta title="Calls each time">{repeats}×</RowMeta>}
             </SystemRow>
           );

@@ -692,6 +692,28 @@ describe('Devtools', () => {
     expect(getSection('Changes').getByText('10 a second')).toBeTruthy();
   });
 
+  it('marks a system that takes far more time than the others', () => {
+    let clock = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    const world = createWorld();
+    const make = (name: string, time: number) =>
+      Object.assign(
+        system(() => void (clock += time)),
+        {
+          meta: { name, source: { file: '/app.ts', line: 1, column: 1 } },
+        }
+      );
+    const systems = [make('input', 1), make('collide', 20), make('move', 2), make('draw', 3)];
+    const frame = system((world) => systems.forEach((run) => run(world)));
+
+    render(<Devtools world={world} />);
+    frame(world);
+    refresh();
+    openTab('Systems');
+    const hot = screen.getAllByLabelText('Hot');
+    expect(hot.map((mark) => mark.closest('[role=button]')!.textContent)).toEqual(['collide20 ms']);
+  });
+
   it('follows the systems of an app that is edited while it runs', () => {
     const [Position, Velocity] = [trait({ x: 0 }), trait({ x: 1 })];
     const world = createWorld();
