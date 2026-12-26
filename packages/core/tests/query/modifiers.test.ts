@@ -670,6 +670,21 @@ describe('Query modifiers', () => {
     expect(members(world.query(Changed(Position)))).toEqual([replacement]);
   });
 
+  it('reports the few entities written behind many that never held the trait', () => {
+    const Changed = createChanged();
+    for (let i = 0; i < 5000; i++) world.spawn();
+    const entities = Array.from({ length: 2000 }, () => world.spawn(Position));
+    world.query(Changed(Position));
+
+    entities[1200].set(Position, { x: 1 });
+    expect(members(world.query(Changed(Position)))).toEqual([entities[1200]]);
+
+    const written = [entities[1999], entities[0], entities[600]];
+    for (const entity of written) entity.set(Position, { x: 2 });
+    expect(members(world.query(Changed(Position)))).toEqual(members(written));
+    expect(world.query(Changed(Position)).length).toBe(0);
+  });
+
   it('should track Changed on a relation', () => {
     const ChildOf = relation({ store: { order: 0 } });
     const Changed = createChanged();

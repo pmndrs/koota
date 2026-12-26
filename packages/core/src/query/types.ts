@@ -167,7 +167,7 @@ export type TrackingReader = {
   born: number;
   /** The count at the last scan. Zero until the first scan. */
   last: number;
-  seen: Float64Array[];
+  seen: Stamps;
   /**
    * The plain query of the terms every reported entity passes, whose entities a run tests. Null
    * when the tracking terms give none, and a run then tests every entity.
@@ -178,7 +178,7 @@ export type TrackingReader = {
    * reported, so a run after the first needs only the marked entities. Null for the general
    * matcher.
    */
-  first: Float64Array[] | null;
+  first: Stamps | null;
   /** The trait whose writes this reader discovers between runs, when there is one. */
   changed: TraitInstance | null;
   /** Its revision when the reader last checked for writes. */
@@ -192,7 +192,7 @@ export type TrackingReader = {
   /** How many entities are marked. */
   marked: number;
   /** The stamps of the other required additions. */
-  additional: Float64Array[][] | null;
+  additional: Stamps[] | null;
 };
 export type Modifier<TTrait extends Trait[] = Trait[], TType extends string = string> = {
   [$modifier]: true;

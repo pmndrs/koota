@@ -236,13 +236,33 @@ export /* @inline @pure */ function hasTraitMembership(
  * sixteen entities, and after those the newest of each group of eight blocks. A reader passes
  * over the groups and blocks nothing has happened in.
  */
-export /* @inline */ function writeStamp(pages: Float64Array[], eid: number, value: number) {
+export /* @inline */ function writeStamp(pages: Stamps, eid: number, value: number) {
   writePageStamp(readStampPage(pages, eid), eid, value);
 }
 
+/** A table of stamps that holds no page yet. */
+export function createStamps(): Stamps {
+  const pages = [] as unknown as Stamps;
+  pages.held = [];
+  return pages;
+}
+
+/**
+ * Makes a page of stamps and lists its id among the pages the table holds, lowest first. A
+ * reader walks that list, so finding what is new costs the same wherever the ids start.
+ */
+export function openStampPage(pages: Stamps, pageId: number): Float64Array {
+  const held = pages.held;
+  let at = held.length;
+  held.push(pageId);
+  for (; at > 0 && held[at - 1] > pageId; at--) held[at] = held[at - 1];
+  held[at] = pageId;
+  return setPage(pages, pageId, new Float64Array(1096));
+}
+
 /** The page of an entity's stamp, made when it is not there. */
-export /* @inline */ function readStampPage(pages: Float64Array[], eid: number): Float64Array {
-  return pages[eid >>> 10] ?? setPage(pages, eid >>> 10, new Float64Array(1096));
+export /* @inline */ function readStampPage(pages: Stamps, eid: number): Float64Array {
+  return pages[eid >>> 10] ?? openStampPage(pages, eid >>> 10);
 }
 
 /** Writes one stamp into its page, for a caller that stamps many entities of one page. */
@@ -254,12 +274,12 @@ export /* @inline */ function writePageStamp(page: Float64Array, eid: number, va
 }
 
 /** Writes one stamp and leaves its block as it is, for a table nobody reads by block. */
-export /* @inline */ function setStamp(pages: Float64Array[], eid: number, value: number) {
-  (pages[eid >>> 10] ?? setPage(pages, eid >>> 10, new Float64Array(1096)))[eid & 1023] = value;
+export /* @inline */ function setStamp(pages: Stamps, eid: number, value: number) {
+  (pages[eid >>> 10] ?? openStampPage(pages, eid >>> 10))[eid & 1023] = value;
 }
 
 /** Zero for an entity nothing was recorded for. */
-export /* @inline @pure */ function readStamp(pages: Float64Array[], eid: number): number {
+export /* @inline @pure */ function readStamp(pages: Stamps, eid: number): number {
   const page = pages[eid >>> 10];
   return page === undefined ? 0 : page[eid & 1023];
 }
@@ -270,15 +290,16 @@ export /* @inline @pure */ function readStamp(pages: Float64Array[], eid: number
  * reaches a limit.
  */
 export function markNewStamps(
-  pages: Float64Array[],
+  pages: Stamps,
   since: number,
   marks: Uint32Array[],
   limit: number
 ): number {
+  const held = pages.held;
   let count = 0;
-  for (let p = 0; p < pages.length; p++) {
+  for (let h = 0; h < held.length; h++) {
+    const p = held[h];
     const page = pages[p];
-    if (page === undefined) continue;
     for (let group = 0; group < 8; group++) {
       if (page[1088 + group] <= since) continue;
       for (let block = group << 3, end = block + 8; block < end; block++) {
@@ -319,7 +340,7 @@ export function stampTrait(ctx: WorldContext, instance: TraitInstance, eid: numb
 export function startStamps(ctx: WorldContext, instance: TraitInstance, type: 'add' | 'change') {
   const key = type === 'add' ? 'addedStamps' : 'changedStamps';
   if (instance[key] !== null) return;
-  const stamps: Stamps = (instance[key] = []);
+  const stamps: Stamps = (instance[key] = createStamps());
   const { dense, aliveCount } = ctx.entityIndex;
   for (let i = 0; i < aliveCount; i++) {
     const eid = getEntityId(dense[i]);
