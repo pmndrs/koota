@@ -10,11 +10,6 @@
   border-bottom: 1px solid var(--border);
 }
 
-/* A word is in line with the edge, as the glyph of an icon is */
-.toolbar > button:first-child:not([aria-label]) {
-  margin-left: -6px;
-}
-
 .spacer {
   flex: 1;
 }

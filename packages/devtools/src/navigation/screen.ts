@@ -125,13 +125,8 @@ function getScreenName(world: World, on: Entity): string {
   }
 }
 
-/**
- * What going back leads to, for a page that was opened from somewhere else than its own list. The
- * list is behind the tab already.
- */
+/** What going back leads to, for a screen that was opened from another. */
 export function getBackName(world: World): string | null {
   const last = getLastScreen(world);
-  const [list] = tabs[getOwnTab(world, getPanel(world))];
-  if (last === undefined || getScreen(world, last) === list) return null;
-  return getScreenName(world, last);
+  return last === undefined ? null : getScreenName(world, last);
 }

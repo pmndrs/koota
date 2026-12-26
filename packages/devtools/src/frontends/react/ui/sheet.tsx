@@ -14,6 +14,8 @@ interface SheetProps {
   /** Returns to the step before this one. */
   onBack?: () => void;
   onClose: () => void;
+  /** Only as tall as what is in it, so the page stays in view while it changes. */
+  low?: boolean;
   children: ReactNode;
 }
 
@@ -21,7 +23,7 @@ interface SheetProps {
  * Slides over the panel to pick something. Escape goes back a step or closes it, and it plays its
  * exit before reporting the close so the parent can unmount it.
  */
-export function Sheet({ title, onBack, onClose, children }: SheetProps) {
+export function Sheet({ title, onBack, onClose, low, children }: SheetProps) {
   const panel = useContext(PanelContext);
   const [isClosing, setIsClosing] = useState(false);
 
@@ -44,10 +46,11 @@ export function Sheet({ title, onBack, onClose, children }: SheetProps) {
 
   return createPortal(
     <div
+      data-sheet
       className={cx(styles.backdrop, isClosing && styles.backdropExit)}
       onClick={(e) => e.target === e.currentTarget && !isClosing && close()}
     >
-      <div className={cx(styles.sheet, isClosing && styles.sheetExit)}>
+      <div className={cx(styles.sheet, low && styles.low, isClosing && styles.sheetExit)}>
         {title && (
           <Toolbar>
             {onBack && (

@@ -12,7 +12,7 @@ interface PageTitleProps {
   title?: string;
 }
 
-/** What a page is about, after an arrow back when it was opened from somewhere else than its list. */
+/** What a page is about, after an arrow back to the screen it was opened from. */
 export function PageTitle(props: PageTitleProps) {
   const { goBack } = useActions(navigationActions);
   const backName = getBackName(useWorld());
