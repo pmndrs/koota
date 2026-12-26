@@ -1,9 +1,9 @@
 import type { Entity, Trait, World } from '@koota/core';
 import { useActions } from '@koota/react';
 import { Fragment, type ReactNode, type SyntheticEvent, useMemo, useState } from 'react';
-import { getArchetypeName, readArchetypeGroups } from '../../../archetypes/archetype-groups';
+import { readArchetypeGroups, sortArchetypeTraits } from '../../../archetypes/archetype-groups';
 import type { Archetype } from '../../../archetypes/archetypes';
-import { createSparseTest, readSparseCounts } from '../../../entities/membership';
+import { createSparseTest } from '../../../entities/membership';
 import { readSparseSize, sumSizes } from '../../../storage/memory';
 import {
   findHolders,
@@ -15,8 +15,7 @@ import { getTraitName, getTraitStorage, getTraitType } from '../../../traits/tra
 import { navigationActions } from '../../../navigation/actions';
 import { useWorldStorage } from '../use-app-data';
 import { useAppWorld } from '../use-app-world';
-import { Bar, Marks } from '../ui/bar';
-import { cx } from '../ui/cx';
+import { Marks, TableBar } from '../ui/bar';
 import { formatAmount, formatCount } from '../ui/format-count';
 import { formatSize, withSize } from '../ui/format-size';
 import { Info, InfoNote, InfoText } from '../ui/info';
@@ -24,34 +23,29 @@ import { Fact, PageFacts, Section } from '../ui/page';
 import { Row, RowCount, RowKey, RowMeta } from '../ui/row';
 import { Tooltip } from '../ui/tooltip';
 import { ArchetypeList } from '../archetypes/archetype-list';
+import { describeSparse, SparseInfo } from '../traits/sparse';
 import { TraitRow } from '../traits/trait-row';
 import { WorldChurn } from './world-churn';
 import styles from './world-storage.module.css';
 
+const joinNames = (traits: Trait[]) => traits.map(getTraitName).join(', ') || 'No table traits';
+
 /** Names what a box of the strip stands for. */
 function nameTables(world: World, tables: Archetype[]) {
-  if (tables.length === 1) return getArchetypeName(world, tables[0]).label;
+  if (tables.length === 1) return joinNames(sortArchetypeTraits(world, tables[0]));
   if (tables.every(({ entities }) => entities.length === 0)) return `${tables.length} empty tables`;
 
   const { stored } = readArchetypeGroups(world);
   const group = stored.find(({ archetypes }) => archetypes.includes(tables[0]));
   const isOneKind = group && tables.every((table) => group.archetypes.includes(table));
-  return `${isOneKind ? `${group.name}, ` : ''}${tables.length} smaller tables`;
+  return `${isOneKind ? `${joinNames(group.shared)}, ` : ''}${tables.length} smaller tables`;
 }
 
-function describeTables(world: World, tables: Archetype[]) {
+function countRows(tables: Archetype[]) {
   const rows = tables.reduce((sum, { entities }) => sum + entities.length, 0);
   const spare = tables.reduce((sum, { capacity }) => sum + capacity, 0) - rows;
-  const text = `${nameTables(world, tables)}, ${formatAmount(rows, 'row')}`;
+  const text = formatAmount(rows, 'row');
   return spare > 0 ? `${text}, ${formatCount(spare)} spare` : text;
-}
-
-/** The sparse traits of the entities in some tables, by the one that most of them have. */
-function describeSparse(world: World, tables: Archetype[]) {
-  const entities = tables.flatMap(({ entities }) => entities);
-  const [[trait, count], ...others] = readSparseCounts(world, entities);
-  const text = `${getTraitName(trait)}, ${formatCount(count)} of ${formatAmount(entities.length, 'row')}`;
-  return others.length > 0 ? `${text}, ${formatAmount(others.length, 'more trait')}` : text;
 }
 
 /** The box that the mouse is on, and whether it is on the sparse traits of the entities in it. */
@@ -178,34 +172,45 @@ function StorageStrip({ strip }: { strip: StorageBox[][] }) {
     const { count, marks } = markBox(box, room, isSparse);
     const isLit = lit?.tables[0] === tables[0];
     const point = (e: SyntheticEvent<HTMLElement>) => {
-      const isSparse = (e.target as Element).closest(`.${styles.sparse}`) !== null;
+      const isSparse = (e.target as Element).closest('[data-part=marks]') !== null;
       setPointed({ box: e.currentTarget, layout, tables, isSparse });
     };
     return (
       <button
-        aria-label={describeTables(world, tables)}
+        aria-label={`${nameTables(world, tables)}, ${countRows(tables)}`}
         className={styles.box}
         onClick={() => open(tables)}
         onMouseMove={point}
         onFocus={point}
         onBlur={() => setPointed(null)}
       >
-        <span className={cx(styles.table, isLit && !lit.isSparse && styles.lit)}>
-          <Bar used={entities.length} capacity={capacity} slices={tables.length} />
-        </span>
-        {count > 0 && (
-          <span className={cx(styles.sparse, isLit && lit.isSparse && styles.lit)}>{marks}</span>
-        )}
+        <TableBar
+          used={entities.length}
+          capacity={capacity}
+          slices={tables.length}
+          marks={count > 0 && marks}
+          lit={isLit ? (lit.isSparse ? ['marks'] : ['used', 'spare']) : undefined}
+        />
       </button>
     );
   };
 
   return (
-    <div className={styles.strip} onMouseLeave={() => setPointed(null)}>
+    <div onMouseLeave={() => setPointed(null)}>
       <StorageBoxes strip={strip}>{renderBox}</StorageBoxes>
       {lit && (
         <Tooltip anchor={lit.box} now>
-          {(lit.isSparse ? describeSparse : describeTables)(world, lit.tables)}
+          {lit.isSparse ? (
+            describeSparse(
+              world,
+              lit.tables.flatMap(({ entities }) => entities)
+            )
+          ) : (
+            <>
+              <div>{nameTables(world, lit.tables)}</div>
+              <div className={styles.rows}>{countRows(lit.tables)}</div>
+            </>
+          )}
         </Tooltip>
       )}
     </div>
@@ -220,18 +225,6 @@ function TableInfo() {
         trait moves the entity.
       </InfoText>
       <InfoNote>Blue is in use, grey is spare room.</InfoNote>
-    </Info>
-  );
-}
-
-function SparseInfo() {
-  return (
-    <Info label="About sparse">
-      <InfoText>
-        A sparse trait is stored by entity, outside of the tables. It is cheap to add and remove, but
-        slower to query.
-      </InfoText>
-      <InfoNote>Purple marks entities that have it.</InfoNote>
     </Info>
   );
 }

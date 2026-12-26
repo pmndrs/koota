@@ -25,3 +25,28 @@
     transparent 0 var(--slice)
   );
 }
+
+.table {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 0 3px;
+}
+
+.rows {
+  height: 10px;
+}
+
+/* Taller than what it shows, so the thin line is easy to point at */
+.marks {
+  height: 9px;
+  padding: 2px 0 3px;
+}
+
+/* What a label is about. Free room is a translucent white, which no filter makes brighter */
+.litColor {
+  filter: brightness(1.2);
+}
+
+.litRoom {
+  --surface-2: rgba(255, 255, 255, 0.25);
+}

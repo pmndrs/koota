@@ -1,6 +1,7 @@
 import type { Entity, Trait } from '@koota/core';
 import { useActions } from '@koota/react';
 import { useRef, useState } from 'react';
+import { getArchetypeName } from '../../../archetypes/archetypes';
 import { getEntityInfo } from '../../../entities/entity-info';
 import { membershipRevision } from '../../../changes/revision';
 import { highlightActions } from '../../../highlight/actions';
@@ -10,7 +11,7 @@ import { useAppWorld } from '../use-app-world';
 import { useWorldVersion } from '../use-app-data';
 import { Button } from '../ui/button';
 import { Filter, FilterOption } from '../ui/filter';
-import { FitIcon, GraphIcon, GroupIcon, TreeIcon } from '../ui/icons';
+import { FitIcon, GraphIcon, GroupIcon, OpenIcon, TreeIcon } from '../ui/icons';
 import { PageHeader, PageView } from '../ui/page';
 import { Empty } from '../ui/row';
 import { ScrollArea } from '../ui/scroll-area';
@@ -20,6 +21,7 @@ import { useKeptState } from '../ui/use-kept-state';
 import { EntityPicker } from '../entities/entity-picker';
 import { GraphCanvas, type CanvasEdge, type CanvasNode } from './graph-canvas';
 import { buildEntityGraph, resolveRelations } from '../../../relations/relation-graph';
+import { getTraitName } from '../../../traits/trait-info';
 import { RelationTree } from './relation-tree';
 
 interface RelationGraphProps {
@@ -35,14 +37,14 @@ export function RelationGraph({ relationTraits }: RelationGraphProps) {
   const world = useAppWorld();
   const { hover, unhover } = useActions(highlightActions);
   const pointed = usePointed();
-  const { openEntity } = useActions(navigationActions);
+  const { openArchetype, openEntity } = useActions(navigationActions);
   const hovered = useRef<Entity | undefined>(undefined);
   useWorldVersion(world, membershipRevision);
 
   const [mode, setMode] = useKeptState<'graph' | 'tree'>('mode', 'graph');
   const [names, setNames] = useKeptState<ReadonlySet<string>>('names', new Set());
   const [picked, setPicked] = useKeptState<readonly Entity[]>('picked', []);
-  const [openNodeId, setOpenNodeId] = useKeptState<string | null>('node', null);
+  const [openNodeId, setOpenNodeId] = useState<string | null>(null);
   const [treeTraitId, setTreeTraitId] = useKeptState<number | null>('tree', null);
   const [fitSignal, setFitSignal] = useState(0);
 
@@ -59,11 +61,19 @@ export function RelationGraph({ relationTraits }: RelationGraphProps) {
   const graph = buildEntityGraph(world, mode === 'graph' ? shown : [], pinned);
   const openNode = graph.nodes.find((node) => node.id === openNodeId);
 
-  const nodes = graph.nodes.map(({ id, shape, entities, entity, pinned }): CanvasNode => {
-    const detail = shape.fullLabel;
+  const nodes = graph.nodes.map((node): CanvasNode => {
+    const { id, archetype, traits, entities, entity, pinned } = node;
+    const detail = traits.map(getTraitName).join(', ') || 'No other traits';
     if (entity === null) {
       const count = entities.length;
-      return { id, variant: 'group', label: String(count), count, title: shape.label, detail };
+      return {
+        id,
+        variant: 'group',
+        label: String(count),
+        count,
+        title: getArchetypeName(archetype),
+        detail,
+      };
     }
     const info = getEntityInfo(world, entity);
     const label = info.isWorld ? 'W' : String(info.id);
@@ -172,7 +182,12 @@ export function RelationGraph({ relationTraits }: RelationGraphProps) {
 
         {openNode && (
           <EntityPicker
-            title={openNode.shape.fullLabel}
+            title={getArchetypeName(openNode.archetype)}
+            actions={
+              <Button icon tooltip="Open archetype" onClick={() => openArchetype(openNode.archetype)}>
+                <OpenIcon />
+              </Button>
+            }
             entities={openNode.entities}
             onClose={() => setOpenNodeId(null)}
             onSelect={(entity) => {

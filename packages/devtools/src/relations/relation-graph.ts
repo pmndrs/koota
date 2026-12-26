@@ -1,15 +1,11 @@
 import type { Entity, Relation, Trait, World } from '@koota/core';
-import { $internal, IsExcluded } from '@koota/core';
+import { $internal } from '@koota/core';
+import { sortArchetypeTraits } from '../archetypes/archetype-groups';
+import { type Archetype, getEntityArchetype } from '../archetypes/archetypes';
 import { readLinkedEntities } from '../entities/entity-data';
 import { getWorldEntity } from '../worlds/world-info';
 import { readEntityTraits, readTraitEntities } from '../entities/membership';
-import {
-  compareTraitNames,
-  getTraitName,
-  getTraitRelation,
-  getTraitType,
-  isMachineState,
-} from '../traits/trait-info';
+import { getTraitName, getTraitRelation, isMachineState } from '../traits/trait-info';
 
 export interface RelationRecord {
   trait: Trait;
@@ -35,64 +31,36 @@ export function resolveRelations(relationTraits: Trait[]): RelationRecord[] {
 /* Shapes: what kind of thing an entity is ----------------------------------------------------- */
 
 /**
- * The traits that say what an entity is. It is finer than an archetype, which leaves out sparse
- * traits, and coarser too, since relations and machine states do not count.
+ * Relations are the edges of the graph, and a state comes and goes while the entity stays what it
+ * is. A state that was given a table splits archetypes like any other trait there.
  */
-export interface Shape {
-  /** Stable identity: sorted ids of the traits. */
-  key: string;
-  /** Title for a node: the leading trait name, e.g. "Bullet". */
-  label: string;
-  /** Every trait name, for tooltips and sheet titles. */
-  fullLabel: string;
-}
-
-const shapeCache = new WeakMap<World, Map<string, Shape>>();
-
-/** Relations are the edges of the graph, and a state comes and goes while the entity stays what it is. */
 function isShapeTrait(trait: Trait): boolean {
-  return trait !== IsExcluded && getTraitRelation(trait) === null && !isMachineState(trait);
+  if (trait.storage === 'table') return true;
+  return getTraitRelation(trait) === null && !isMachineState(trait);
 }
 
-/** Group entities by the traits they carry. */
-function getShape(world: World, entity: Entity): Shape {
-  const isWorld = entity === getWorldEntity(world);
+/** Entities of one shape have the same traits, so they are all in one archetype. */
+function getShape(world: World, entity: Entity): string {
+  if (entity === getWorldEntity(world)) return 'world';
   const traits = readEntityTraits(world, entity).filter(isShapeTrait);
-  const key = isWorld ? 'world' : traits.map((trait) => trait.id).join(',');
-
-  let cache = shapeCache.get(world);
-  if (!cache) {
-    cache = new Map();
-    shapeCache.set(world, cache);
-  }
-  const cached = cache.get(key);
-  if (cached) return cached;
-
-  const shape = buildShape(key, traits, isWorld);
-  cache.set(key, shape);
-  return shape;
+  return traits.map((trait) => trait.id).join();
 }
 
-function buildShape(key: string, traits: Trait[], isWorld: boolean): Shape {
-  if (isWorld) return { key, label: 'World', fullLabel: 'World entity' };
-  if (traits.length === 0) return { key, label: 'untyped', fullLabel: 'No data traits' };
-
-  // Tags read like type names ("Player", "Bullet"), so they lead the label.
-  const named = [...traits].sort((a, b) => {
-    const aTag = getTraitType(a) === 'tag' ? 0 : 1;
-    const bTag = getTraitType(b) === 'tag' ? 0 : 1;
-    return aTag - bTag || compareTraitNames(a, b);
-  });
-  const names = named.map(getTraitName);
-  // The first name stands for the entity. The card and the sheet spell out the rest.
-  return { key, label: names[0], fullLabel: names.join(', ') };
+/** The traits of an entity's shape, in the order its archetype goes by and then the sparse ones. */
+function readShapeTraits(world: World, entity: Entity): Trait[] {
+  const stored = sortArchetypeTraits(world, getEntityArchetype(world, entity));
+  const sparse = readEntityTraits(world, entity).filter((trait) => !stored.includes(trait));
+  return [...stored, ...sparse].filter(isShapeTrait);
 }
 
 /* Entity graph: entities that relate, merged when they are structurally identical ---------- */
 
 export interface EntityGroup {
   id: string;
-  shape: Shape;
+  /** The one all of its members are in. */
+  archetype: Archetype;
+  /** What all of its members have, apart from relations and machine states. */
+  traits: Trait[];
   /** Members, sorted. */
   entities: Entity[];
   /** The member, when the group is a single entity. */
@@ -159,7 +127,7 @@ export function buildEntityGraph(
   // Color refinement: start from the shape, then fold in the neighbors' colors.
   let color = new Map<Entity, string>();
   for (const entity of entities) {
-    color.set(entity, pinned.has(entity) ? `pin:${entity}` : `shape:${getShape(world, entity).key}`);
+    color.set(entity, pinned.has(entity) ? `pin:${entity}` : `shape:${getShape(world, entity)}`);
   }
 
   for (let round = 0; round < REFINEMENT_ROUNDS; round++) {
@@ -205,8 +173,8 @@ export function buildEntityGraph(
   const groupsPerShape = new Map<string, number>();
   for (const [key, members] of groups) {
     if (key.startsWith('pin:') || members.length === 1) continue;
-    const { key: shapeKey } = getShape(world, members[0]);
-    groupsPerShape.set(shapeKey, (groupsPerShape.get(shapeKey) ?? 0) + 1);
+    const shape = getShape(world, members[0]);
+    groupsPerShape.set(shape, (groupsPerShape.get(shape) ?? 0) + 1);
   }
 
   const nodeIdOf = new Map<Entity, string>();
@@ -218,13 +186,14 @@ export function buildEntityGraph(
     const id =
       members.length === 1
         ? `ent:${members[0]}`
-        : (groupsPerShape.get(shape.key) ?? 1) > 1
-          ? `grp:${shape.key}:${key}`
-          : `grp:${shape.key}`;
+        : (groupsPerShape.get(shape) ?? 1) > 1
+          ? `grp:${shape}:${key}`
+          : `grp:${shape}`;
     for (const entity of members) nodeIdOf.set(entity, id);
     nodes.push({
       id,
-      shape,
+      archetype: getEntityArchetype(world, members[0]),
+      traits: readShapeTraits(world, members[0]),
       entities: members,
       entity: members.length === 1 ? members[0] : null,
       pinned: isPinned,

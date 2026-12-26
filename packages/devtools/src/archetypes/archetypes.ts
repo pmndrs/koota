@@ -28,6 +28,11 @@ export function getEntityArchetype(world: World, entity: Entity): Archetype {
   return byId[rows[entityId >>> 10][(entityId & 1023) << 1]];
 }
 
+/** An archetype has no name of its own, and one of its traits would pass for the trait. */
+export function getArchetypeName({ id }: Archetype): string {
+  return `Archetype ${id}`;
+}
+
 /** The traits that make the archetype. A sparse trait on one of its entities is not among them. */
 export function getArchetypeTraits(archetype: Archetype): Trait[] {
   return archetype.instances.map((instance) => instance.trait).sort(compareTraitNames);

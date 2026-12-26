@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { cx } from './cx';
 import styles from './bar.module.css';
 
@@ -16,7 +16,52 @@ export function Bar({ used, capacity, slices = 1 }: BarProps) {
       className={cx(styles.bar, slices > 1 && styles.sliced)}
       style={{ '--slices': slices } as CSSProperties}
     >
-      <span className={styles.used} style={{ width: `${(100 * used) / capacity}%` }} />
+      <span
+        data-part="used"
+        className={styles.used}
+        style={{ width: `${(100 * used) / capacity}%` }}
+      />
+    </span>
+  );
+}
+
+/** Found on the elements of a `TableBar` as `data-part`. */
+export type TablePart = 'used' | 'spare' | 'marks';
+
+interface TableBarProps extends BarProps {
+  /** `Marks` along the rows in use. */
+  marks?: ReactNode;
+  /** The parts to light up. */
+  lit?: TablePart[];
+}
+
+/**
+ * How full a table is. The thin line below it runs over the same rows and marks the entities that
+ * have something outside of the table.
+ */
+export function TableBar({ marks, lit = [], ...bar }: TableBarProps) {
+  const isLit = (part: TablePart) => lit.includes(part);
+
+  return (
+    <span className={styles.table}>
+      <span
+        data-part="spare"
+        className={cx(
+          styles.rows,
+          isLit('used') && styles.litColor,
+          isLit('spare') && styles.litRoom
+        )}
+      >
+        <Bar {...bar} />
+      </span>
+      {marks && (
+        <span
+          data-part="marks"
+          className={cx(styles.marks, isLit('marks') && cx(styles.litColor, styles.litRoom))}
+        >
+          {marks}
+        </span>
+      )}
     </span>
   );
 }

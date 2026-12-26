@@ -1,5 +1,5 @@
 import { $internal, IsExcluded, type Trait, type World } from '@koota/core';
-import { type Archetype, getArchetypeTraits, readArchetypes } from './archetypes';
+import { type Archetype, readArchetypes } from './archetypes';
 import { getTraitName, getTraitType, isMachineState } from '../traits/trait-info';
 
 type TraitInstance = Archetype['instances'][number];
@@ -12,8 +12,7 @@ type TraitInstance = Archetype['instances'][number];
 export interface ArchetypeGroup {
   /** The lowest id among the archetypes, which stays when others join. */
   id: number;
-  name: string;
-  /** The tag that names the group. Without one the name lists traits. */
+  /** The tag that tells what the group is, if all of it holds one. */
   tag: Trait | null;
   /** The traits every archetype of the group holds. Those that few other kinds have come first. */
   shared: Trait[];
@@ -76,8 +75,6 @@ export function rank(trait: Trait): number {
 /** In the order of definition, which tends to put what matters most first. */
 export const getTraits = ({ instances }: Archetype) => instances.map(({ trait }) => trait);
 
-const joinNames = (traits: Trait[]) => traits.map(getTraitName).join(', ');
-
 /**
  * Follows archetypes that are alike from one to the next. Those that queries skip are apart from
  * the others, however few traits they share.
@@ -129,19 +126,16 @@ function toGroup(kind: Archetype[], uses: Map<Trait, number>): ArchetypeGroup {
   const shared = getSharedTraits(archetypes).sort(
     (a, b) => countOf(a) - countOf(b) || rank(a) - rank(b)
   );
-  const candidates = shared.length > 0 ? shared : getTraits(archetypes[0]);
-  const fewest = Math.min(...candidates.map(countOf));
-  const telling = candidates.filter((trait) => countOf(trait) === fewest);
+  const fewest = Math.min(...shared.map(countOf));
 
   const comesAndGoes = (tag: Trait) =>
     archetypes.some((archetype) => hasTableWithout(archetype, tag));
-  const tags = shared.filter((trait) => telling.includes(trait) && rank(trait) === 0);
+  const tags = shared.filter((trait) => countOf(trait) === fewest && rank(trait) === 0);
   const lasting = tags.find((tag) => !comesAndGoes(tag)) ?? tags[0] ?? null;
   const tag = isExcluded(archetypes[0]) ? IsExcluded : lasting;
 
   return {
     id: Math.min(...archetypes.map(({ id }) => id)),
-    name: joinNames(tag ? [tag] : telling) || 'No table traits',
     tag,
     shared,
     archetypes,
@@ -240,23 +234,13 @@ export function nestArchetypes(group: ArchetypeGroup): ArchetypeNode[] {
 }
 
 /**
- * An archetype has no name of its own. It goes by the name of its group and the traits that set it
- * apart from what is in use there. A name that lists traits is cut at the end, so what sets it
- * apart comes first.
+ * The traits of an archetype, those that tell what it is first. That is a tag that all of its kind
+ * hold, or else what sets it apart from the others of its kind.
  */
-export function getArchetypeName(world: World, archetype: Archetype) {
-  const title = joinNames(getArchetypeTraits(archetype));
+export function sortArchetypeTraits(world: World, archetype: Archetype): Trait[] {
   const { stored, unused } = readArchetypeGroups(world);
   const group = [...stored, ...unused].find(({ archetypes }) => archetypes.includes(archetype));
-  // The page of an archetype can outlive it for a moment.
-  if (group === undefined) return { label: title, title };
-
-  const { name, tag, archetypes } = group;
-  const shared = getSharedTraits([
-    archetype,
-    ...archetypes.filter(({ entities }) => entities.length > 0),
-  ]);
-  const added = joinNames(getTraits(archetype).filter((trait) => !shared.includes(trait)));
-  if (added === '') return { label: name, title };
-  return { label: tag ? `${name} + ${added}` : `${added}, ${name}`, title };
+  const { tag = null, shared = [] } = group ?? {};
+  const added = getTraits(archetype).filter((trait) => !shared.includes(trait));
+  return tag ? [tag, ...shared.filter((trait) => trait !== tag), ...added] : [...added, ...shared];
 }

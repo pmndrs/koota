@@ -1,5 +1,5 @@
 import type { Entity } from '@koota/core';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { searchEntities } from '../../../entities/entity-info';
 import { useAppWorld } from '../use-app-world';
 import { ScrollArea } from '../ui/scroll-area';
@@ -10,6 +10,8 @@ import { EntityList } from './entity-list';
 
 interface EntityPickerProps {
   title: string;
+  /** Icons at the right edge of the title. */
+  actions?: ReactNode;
   entities: Entity[];
   onSelect: (entity: Entity) => void;
   onBack?: () => void;
@@ -17,12 +19,12 @@ interface EntityPickerProps {
 }
 
 /** A sheet to pick one of many entities. */
-export function EntityPicker({ title, entities, onSelect, onBack, onClose }: EntityPickerProps) {
+export function EntityPicker({ entities, onSelect, ...sheet }: EntityPickerProps) {
   const world = useAppWorld();
   const [text, setText] = useState('');
 
   return (
-    <Sheet title={title} onBack={onBack} onClose={onClose}>
+    <Sheet {...sheet}>
       <Toolbar>
         <TextInput value={text} onChange={setText} placeholder="Search entities" />
       </Toolbar>

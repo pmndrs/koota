@@ -1,7 +1,3 @@
-.strip {
-  padding: 2px 0 3px;
-}
-
 .boxes {
   display: flex;
   gap: 5px;
@@ -21,28 +17,15 @@
   min-width: 4px;
 }
 
-/* Taller than what it shows, so the thin line of sparse traits is easy to point at */
 .box {
   all: unset;
-  display: flex;
-  flex-direction: column;
   width: 100%;
   cursor: pointer;
 }
 
-.table {
-  height: 10px;
-}
-
-.sparse {
-  height: 9px;
-  padding: 2px 0 3px;
-}
-
-/* What the label is about. Free room is a translucent white, which no filter makes brighter */
-.lit {
-  --surface-2: rgba(255, 255, 255, 0.25);
-  filter: brightness(1.2);
+/* Below the traits of a table, in its label */
+.rows {
+  color: var(--text-secondary);
 }
 
 /* Takes the place of the badge of a trait, so the text is below its name */
