@@ -311,8 +311,8 @@ function tested(node: Node, user: Node | undefined) {
 }
 
 /**
- * A relation and its one target, where the target is a name or a field. Such a target runs no
- * code of its own, so a function can be handed it ahead of what the pair is for.
+ * A relation and its one target, where the target is a name, a field or the wildcard. Such a
+ * target runs no code of its own, so a function can be handed it ahead of what the pair is for.
  */
 function pairOf({ module }: Compilation, node: ESTree.Argument) {
   if (
@@ -324,13 +324,23 @@ function pairOf({ module }: Compilation, node: ESTree.Argument) {
   )
     return;
   const [target] = node.arguments;
-  if (reference(target)) return { relation: node.callee, target };
+  if (reference(target) || (target.type === 'Literal' && target.value === '*'))
+    return { relation: node.callee, target };
 }
 
 function reference(node: ESTree.Node): boolean {
   if (node.type === 'MemberExpression')
     return !node.computed && !node.optional && reference(node.object);
   return node.type === 'Identifier' || node.type === 'ThisExpression';
+}
+
+function isQuery(node: ESTree.Node) {
+  return (
+    node.type === 'CallExpression' &&
+    node.callee.type === 'MemberExpression' &&
+    node.callee.property.type === 'Identifier' &&
+    node.callee.property.name === 'query'
+  );
 }
 
 /** Reads of a world have a way of their own, so a reader would only be in between. */
@@ -345,6 +355,30 @@ function chained(node: ESTree.Node): boolean {
 }
 
 /**
+ * The callee of a call by name with one argument, where a function can take the receiver in place
+ * of the call. The receiver can be anything, which that function finds out when it runs.
+ */
+function calledOn(c: Compilation, call: ESTree.CallExpression) {
+  const { callee } = call;
+  if (
+    call.optional ||
+    call.arguments.length !== 1 ||
+    callee.type !== 'MemberExpression' ||
+    callee.computed ||
+    callee.property.type !== 'Identifier' ||
+    callee.object.type === 'Super' ||
+    // A parenthesized receiver starts later than the call.
+    callee.object.start !== call.start ||
+    isWorld(c, callee.object) ||
+    // A chain that starts in the receiver decides whether the call is made at all.
+    (callee.object as { type: string }).type === 'ChainExpression' ||
+    chained(callee.object)
+  )
+    return;
+  return { name: callee.property.name, receiver: callee.object, optional: callee.optional };
+}
+
+/**
  * Reads a record of any entity through a function made for the trait or the relation and for what
  * the code uses of the record. The receiver can be anything with a get, which that function finds
  * out when it runs.
@@ -353,22 +387,10 @@ export function readEntity(c: Compilation, call: ESTree.CallExpression) {
   const { module, emit, projected } = c;
   const { known, parents, variables, late, readyAt } = module;
   const { output, prefix } = emit;
-  const { callee, arguments: args } = call;
-  if (
-    projected.has(call as unknown as Node) ||
-    call.optional ||
-    args.length !== 1 ||
-    callee.type !== 'MemberExpression' ||
-    callee.computed ||
-    callee.property.type !== 'Identifier' ||
-    callee.property.name !== 'get' ||
-    callee.object.type === 'Super' ||
-    isWorld(c, callee.object) ||
-    // A chain that starts in the receiver decides whether get is called at all.
-    (callee.object as { type: string }).type === 'ChainExpression' ||
-    chained(callee.object)
-  )
-    return;
+  const { arguments: args } = call;
+  const callee = calledOn(c, call);
+  if (callee?.name !== 'get' || projected.has(call as unknown as Node)) return;
+  const { receiver } = callee;
   const pair = pairOf(c, args[0]);
   const trait = emit.text(pair?.relation ?? args[0]);
   const info = pair ? known(pair.relation)?.store : known(args[0]);
@@ -379,7 +401,7 @@ export function readEntity(c: Compilation, call: ESTree.CallExpression) {
   const use = inspectGet(call as unknown as Node, info, parents, variables);
   const node = use?.node as unknown as ESTree.Node | undefined;
   // A parenthesized part starts later than the read around it.
-  if (!use || !node || node.start !== call.start || callee.object.start !== call.start) return;
+  if (!use || !node || node.start !== call.start) return;
   const pick = [use.pick, use.element].flatMap((part) =>
     part === undefined ? [] : [', ' + JSON.stringify(part)]
   );
@@ -388,10 +410,10 @@ export function readEntity(c: Compilation, call: ESTree.CallExpression) {
   const [entity, target] = [`${prefix}Entity`, `${prefix}Target`];
   const [before, after] = pair
     ? [
-        output.original.slice(callee.object.end, pair.target.start),
+        output.original.slice(receiver.end, pair.target.start),
         output.original.slice(pair.target.end, node.end),
       ]
-    : [output.original.slice(callee.object.end, node.end), ''];
+    : [output.original.slice(receiver.end, node.end), ''];
   const written = pair
     ? `(${entity}, ${target}) => ${entity}${before}${target}${after}`
     : `(${entity}) => ${entity}${before}`;
@@ -401,7 +423,36 @@ export function readEntity(c: Compilation, call: ESTree.CallExpression) {
   );
   output.appendLeft(call.start, reader + '(');
   if (pair) {
-    output.overwrite(callee.object.end, pair.target.start, ', ');
+    output.overwrite(receiver.end, pair.target.start, ', ');
     output.overwrite(pair.target.end, node.end, ')');
-  } else output.overwrite(callee.object.end, node.end, ')');
+  } else output.overwrite(receiver.end, node.end, ')');
+}
+
+/**
+ * Adds or removes a pair of any entity through a function made for the relation, which takes the
+ * entity and the target. A call that a ?. can skip stays as it is written.
+ */
+export function changePair(c: Compilation, call: ESTree.CallExpression) {
+  const { module, emit } = c;
+  const callee = calledOn(c, call);
+  if (!callee || callee.optional || (callee.name !== 'add' && callee.name !== 'remove')) return;
+  const pair = pairOf(c, call.arguments[0]);
+  // A view takes the same call for all its entities at once, which is not for this function.
+  if (!pair || isQuery(callee.receiver)) return;
+  const { name } = pair.relation;
+  const ready = module.readyAt.get(name);
+  const early = module.runsEarly(call as unknown as Node);
+  if (module.late.has(name) || (early && ready !== undefined)) return;
+  const [entity, target] = [`${emit.prefix}Entity`, `${emit.prefix}Target`];
+  const make = callee.name === 'add' ? 'createPairAdder' : 'createPairRemover';
+  const written = `(${entity}, ${target}) => ${entity}.${callee.name}(${name}(${target}))`;
+  const change = emit.lift(
+    ready ?? module.start,
+    `${emit.helper('$compiler')}.${make}(${name}, ${written})`,
+    undefined,
+    early
+  );
+  emit.output.appendLeft(call.start, change + '(');
+  emit.output.overwrite(callee.receiver.end, pair.target.start, ', ');
+  emit.output.overwrite(pair.target.end, call.end, ')');
 }
