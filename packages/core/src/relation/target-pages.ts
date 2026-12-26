@@ -1,4 +1,5 @@
 import { sharedAllocator } from '../entity/page-allocator';
+import { createSlotPage, setPage } from '../entity/page-table';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import type { TraitInstance } from '../trait/types';
@@ -68,10 +69,12 @@ export function emptyTargetPage(instance: TraitInstance): RelationTargetPage {
 /** Entity methods and world methods read the same page. Isolated worlds own theirs locally. */
 export function createTargetPage(ctx: WorldContext, instance: TraitInstance, pageId: number) {
   const def = instance.trait[$internal].relation![$internal];
-  const page: RelationTargetPage = def.exclusive ? new Int32Array(1024).fill(NO_TARGET) : [];
-  (instance.relationTargets ??= [])[pageId] = page;
+  const page: RelationTargetPage = def.exclusive
+    ? new Int32Array(1024).fill(NO_TARGET)
+    : createSlotPage<Entity[]>();
+  setPage((instance.relationTargets ??= []), pageId, page);
   if (ctx.entityIndex.allocator === sharedAllocator) {
-    (def.sharedTargets ??= [])[pageId] = page;
+    setPage((def.sharedTargets ??= []), pageId, page);
     def.sharedTargetPageCount++;
   }
   return page;
@@ -82,14 +85,14 @@ export function releaseWorldTargetPages(ctx: WorldContext) {
   for (const instance of ctx.relations) {
     const def = instance.trait[$internal].relation![$internal];
     if (ctx.entityIndex.allocator === sharedAllocator && instance.relationTargets !== undefined) {
-      const pageIds = Object.keys(instance.relationTargets);
-      def.sharedTargetPageCount -= pageIds.length;
-      if (def.sharedTargetPageCount === 0) {
-        def.sharedTargets = undefined;
-      } else {
-        const pages = def.sharedTargets!;
-        for (const pageId of pageIds) pages[Number(pageId)] = undefined;
+      const own = instance.relationTargets;
+      const pages = def.sharedTargets!;
+      for (let pageId = 0; pageId < own.length; pageId++) {
+        if (own[pageId] === undefined) continue;
+        pages[pageId] = undefined;
+        def.sharedTargetPageCount--;
       }
+      if (def.sharedTargetPageCount === 0) def.sharedTargets = undefined;
     }
     // A held view can keep this instance alive after the world drops the graph.
     instance.relationTargets = undefined;

@@ -4,7 +4,7 @@ import { $internal } from '../internal';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { cleanupRelationTarget } from './pairs';
-import { findRelationSources, getStoredRelationTargets } from './targets';
+import { findRelationSources, getStoredRelationTargets, readRelationSources } from './targets';
 
 /**
  * A source dies before its target, so no hook sees a pair that points at a dead entity. Returns
@@ -28,7 +28,9 @@ export function releaseDependents(
     // Push relations backwards so the first one defined is popped first.
     for (let r = relations.length - 1; r >= 0; r--) {
       const instance = relations[r];
-      const sources = instance.relationSourcesByTarget?.[entityId];
+      const buckets = instance.relationSourcesByTarget;
+      if (buckets === undefined) continue;
+      const sources = readRelationSources(buckets, entityId);
       if (sources === undefined) continue;
       if (instance.trait[$internal].relation![$internal].autoDestroy !== 'source') continue;
       // The queue is a stack, so pushing in bucket order destroys the last source first and each

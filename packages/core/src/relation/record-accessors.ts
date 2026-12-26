@@ -1,4 +1,5 @@
 import { compileFunction } from '../compile-function';
+import { createSlotPage, setPage } from '../entity/page-table';
 import { createInitializerReads, storesDirectly, tupleLengthCheck } from '../storage/accessors';
 import { getStride, isRequired } from '../storage/schema';
 import type { AoSFactory, Schema, StoreType } from '../storage/types';
@@ -45,8 +46,8 @@ function createFieldAccessors(schema: Schema, exclusive: boolean): PairRecordAcc
   const reads = createInitializerReads(schema, Object.keys(schema));
   const writes = each(({ pages, local }) =>
     exclusive
-      ? `(${pages}[p] ??= [])[o] = ${local};`
-      : `slot = (${pages}[p] ??= []); if (slot[o] === undefined) slot[o] = [${local}]; else slot[o][index] = ${local};`
+      ? `(${pages}[p] ?? setPage(${pages}, p, createSlotPage()))[o] = ${local};`
+      : `slot = ${pages}[p] ?? setPage(${pages}, p, createSlotPage()); if (slot[o] === undefined) slot[o] = [${local}]; else slot[o][index] = ${local};`
   );
   const held = each(({ local, held }) => `var ${local} = ${held};`);
 
@@ -64,8 +65,10 @@ function createFieldAccessors(schema: Schema, exclusive: boolean): PairRecordAcc
     direct: storesDirectly(schema, 'soa'),
     init: compileFunction(
       'schema',
+      'setPage',
+      'createSlotPage',
       `return function (store, eid, index, value) { ${reads}\n${locate} var slot; ${writes} };`
-    )(schema),
+    )(schema, setPage, createSlotPage),
     set: compileFunction(
       'store',
       'eid',
@@ -127,7 +130,7 @@ function createObjectAccessors(schema: AoSFactory, exclusive: boolean): PairReco
     return record;
   };
   const write = (store: any[], eid: number, index: number, record: unknown) => {
-    const page = (store[eid >>> 10] ??= []);
+    const page = store[eid >>> 10] ?? setPage(store, eid >>> 10, createSlotPage());
     if (exclusive) page[eid & 1023] = record;
     else if (page[eid & 1023] === undefined) page[eid & 1023] = [record];
     else page[eid & 1023][index] = record;

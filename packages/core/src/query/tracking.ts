@@ -1,6 +1,7 @@
 import type { SparseSet } from '@koota/collections';
 import { getMatchWords } from '../archetype/rows';
 import { getEntityId } from '../entity/handle';
+import { setPage } from '../entity/page-table';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import { endStamps, markNewStamps, readStamp, setStamp, startStamps } from '../trait/membership';
@@ -412,7 +413,7 @@ export function markTrackingReader(query: QueryInstance, eid: number) {
   if (first === null) return;
   const stamp = readStamp(first, eid);
   if (stamp <= reader.last && stamp <= (readStamp(reader.seen, eid) || reader.born)) return;
-  const page = (reader.marks[eid >>> 10] ??= new Uint32Array(33));
+  const page = reader.marks[eid >>> 10] ?? setPage(reader.marks, eid >>> 10, new Uint32Array(33));
   const word = (eid & 1023) >> 5;
   const bit = 1 << (eid & 31);
   if ((page[word] & bit) !== 0) return;

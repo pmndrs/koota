@@ -17,7 +17,7 @@ import type {
   OrderedRelation,
   Relation,
   RelationPair,
-  RelationSources,
+  RelationSourcePages,
   RelationTargetPages,
 } from '../relation/types';
 import type {
@@ -371,10 +371,10 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
    * For exclusive: relationSlots[pageId][offset] = position (number)
    * For non-exclusive: relationSlots[pageId][offset] = [position1, position2, ...] (number[])
    */
-  relationSlots?: any[][];
+  relationSlots?: ((number | number[] | undefined)[] | undefined)[];
   identifier: IdentifierIndex | undefined;
   machine: MachineInstance | undefined;
-  relationSourcesByTarget?: RelationSources[];
+  relationSourcesByTarget?: RelationSourcePages;
   /**
    * The id openRelationSources flagged last, so a run of pairs with one target flags it once. A
    * handle would not do, since browsers box the larger ones.
@@ -382,6 +382,8 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   lastFlaggedId: number;
   /** How many entities hold a target of an exclusive relation, kept by putTarget and clearTarget. */
   activePairs: number;
+  /** The destroy in which the dying entity left the queries anchored to this relation. */
+  exitedAt: number;
   /** Ordered projections of the sources of each target. */
   orderedTraits: TraitInstance<OrderedRelation>[] | undefined;
 }

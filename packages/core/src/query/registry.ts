@@ -4,6 +4,7 @@ import { listeners } from '../hook/hook';
 import { SparseSet } from '@koota/collections';
 import { warningsEnabled } from '../build-flags';
 import { getEntityId } from '../entity/handle';
+import { createSlotPage, setPage } from '../entity/page-table';
 import type { Entity } from '../entity/types';
 import { isIdentifierPair } from '../identifier/identifier';
 import { lookupAllIdentifierScopes } from '../identifier/lookup';
@@ -332,7 +333,8 @@ function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
     if (typeof pair.target === 'number') {
       // A query is indexed by every target it names, so it can be dropped once that target is gone.
       const eid = getEntityId(pair.target);
-      const page = (ctx.targetQueries[eid >>> 10] ??= []);
+      const page =
+        ctx.targetQueries[eid >>> 10] ?? setPage(ctx.targetQueries, eid >>> 10, createSlotPage());
       const targetQueries = (page[eid & 1023] ??= []);
       if (!targetQueries.includes(query)) targetQueries.push(query);
       // Only a required pair narrows the candidates.

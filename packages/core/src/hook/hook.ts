@@ -1,6 +1,7 @@
 import { createSettledListener, withdrawSettledListener } from '../command/settled';
 import { isEntityAllocated } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
+import { createSlotPage, setPage } from '../entity/page-table';
 import type { Entity, EntityIndex } from '../entity/types';
 import type { WorldContext } from '../world/types';
 import type { Hook, Slot, Subscriber } from './types';
@@ -50,8 +51,7 @@ export function subscribeEntity(
   const pageId = eid >>> 10;
   const offset = eid & 1023;
 
-  let page = hook.byEntity[pageId];
-  if (!page) page = hook.byEntity[pageId] = [];
+  const page = hook.byEntity[pageId] ?? setPage(hook.byEntity, pageId, createSlotPage<Slot>());
 
   const slot = page[offset];
   if (slot === undefined) {

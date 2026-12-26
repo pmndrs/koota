@@ -3,6 +3,7 @@ import { reconcileWrite } from '../command/batch';
 import type { WriteBatch } from '../command/types';
 import { isEntityAllocated } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
+import { createSlotPage, setPage } from '../entity/page-table';
 import type { Entity } from '../entity/types';
 import { emitSubscribers, hasSubscribers } from '../hook/hook';
 import { $internal } from '../internal';
@@ -23,6 +24,11 @@ import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import type { IdentifierIndex, IdentifierKey, IdentifierPair, OwnerList } from './types';
 
+/** The page of an entity id in one of the index's tables, made when it is not there. */
+function openSlotPage<T>(table: (T | undefined)[][], eid: number): (T | undefined)[] {
+  return table[eid >>> 10] ?? setPage(table, eid >>> 10, createSlotPage<T>());
+}
+
 /**
  * Validate ownership, write the mapping in both directions, then reconcile and notify. Part of a
  * multi-trait add, it takes that batch and leaves the later phases to it.
@@ -42,7 +48,7 @@ export function addIdentifierPair(
   if (!data) return;
   const index = data.identifier!;
   const eid = getEntityId(entity);
-  const page = (index.targets[eid >>> 10] ??= []);
+  const page = openSlotPage(index.targets, eid);
   const previous = page[eid & 1023];
   if (previous === pair.target) return;
   const scopeRelation = pair.identifier[$internal].scope;
@@ -91,13 +97,13 @@ function recordIdentifierOwner(
   const eid = getEntityId(entity);
   const key = pair.target;
   const ownerMap = getIdentifierOwners(index, scope);
-  if (index.scopeTargets !== undefined) (index.scopeTargets[eid >>> 10] ??= [])[eid & 1023] = scope;
+  if (index.scopeTargets !== undefined) openSlotPage(index.scopeTargets, eid)[eid & 1023] = scope;
   // An exclusive key that passed the check is free or reserved, for this entity or by a command
   // that never claimed it.
   const owners = pair.identifier[$internal].exclusive ? undefined : ownerMap.get(key);
   if (owners === undefined) ownerMap.set(key, entity);
   else addSharedIdentifierOwner(index, entity, key, owners);
-  (index.targets[eid >>> 10] ??= [])[eid & 1023] = key;
+  openSlotPage(index.targets, eid)[eid & 1023] = key;
 }
 
 /** The owners of the keys in a scope, without making room for a scope that has none. */
@@ -139,7 +145,7 @@ function releaseReplacedIdentifier(
   if (scope !== undefined) {
     index.scopes!.set(scope, ownerMap);
     const scopeId = getEntityId(scope);
-    (index.scopeOwners![scopeId >>> 10] ??= [])[scopeId & 1023] = ownerMap;
+    openSlotPage(index.scopeOwners!, scopeId)[scopeId & 1023] = ownerMap;
   }
 }
 
@@ -152,10 +158,10 @@ export function addSharedIdentifierOwner(
 ) {
   const positions = (index.positions ??= []);
   const eid = getEntityId(entity);
-  const page = (positions[eid >>> 10] ??= []);
+  const page = openSlotPage(positions, eid);
   if (typeof owners === 'number') {
     const previousId = getEntityId(owners);
-    (positions[previousId >>> 10] ??= [])[previousId & 1023] = 0;
+    openSlotPage(positions, previousId)[previousId & 1023] = 0;
     page[eid & 1023] = 1;
     const scope = index.scopeTargets?.[eid >>> 10]?.[eid & 1023];
     getIdentifierOwners(index, scope).set(target, [owners, entity]);
@@ -195,7 +201,7 @@ export /* @inline */ function releaseIdentifierOwner(
   if (typeof owners === 'object') {
     if (owners.snapshot !== undefined) owners.snapshot = undefined;
     const eid = getEntityId(entity);
-    const position = index.positions![eid >>> 10][eid & 1023];
+    const position = index.positions![eid >>> 10][eid & 1023]!;
     const last = owners.pop()!;
     if (position < owners.length) {
       owners[position] = last;
@@ -233,7 +239,7 @@ export function getIdentifierOwners(
   if (owners === undefined) {
     index.scopes!.set(scope, (owners = new Map()));
     const eid = getEntityId(scope);
-    (index.scopeOwners![eid >>> 10] ??= [])[eid & 1023] = owners;
+    openSlotPage(index.scopeOwners!, eid)[eid & 1023] = owners;
   }
   return owners;
 }

@@ -70,13 +70,17 @@ export function releaseSharedRecords(
   }
 }
 
+/** A page past the end of a table was never put in, and writing there would leave a gap. */
+function releaseTablePages(table: unknown[], pages: number[]) {
+  for (const page of pages) if (page < table.length) table[page] = undefined;
+}
+
 /** Lets go of the pages of entity ids a store keeps for a world. */
 export function releaseStorePages(store: unknown, pages: number[]) {
-  if (Array.isArray(store)) for (const page of pages) store[page] = undefined;
+  if (Array.isArray(store)) releaseTablePages(store, pages);
   else {
     for (const key in store as Record<string, unknown[]>) {
-      const columns = (store as Record<string, unknown[]>)[key];
-      for (const page of pages) columns[page] = undefined;
+      releaseTablePages((store as Record<string, unknown[]>)[key], pages);
     }
   }
 }

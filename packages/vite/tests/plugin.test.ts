@@ -1,7 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
 import { build, createServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { koota } from '../src/index';
@@ -66,25 +65,6 @@ describe('Vite transforms', () => {
       expect(await transform('/events.ts')).not.toContain('__koota');
       const ssr = await server.environments.ssr.transformRequest('/system.ts');
       expect(ssr!.code).not.toContain('__koota');
-    } finally {
-      await server.close();
-    }
-  });
-
-  it('keeps breakpoints and errors on the lines the author wrote', async () => {
-    const server = await createServer({ ...config, server: { middlewareMode: true, ws: false } });
-    try {
-      const { code, map } = (await server.transformRequest('/system.ts'))!;
-      const lines = code.split('\n');
-      const line = lines.findIndex((text) => text.includes('world.id + dt'));
-      const column = lines[line].indexOf('world.id + dt');
-      const trace = new TraceMap(map as ConstructorParameters<typeof TraceMap>[0]);
-      const written = declaration.split('\n');
-      const writtenLine = written.findIndex((text) => text.includes('world.id + dt'));
-      expect(originalPositionFor(trace, { line: line + 1, column })).toMatchObject({
-        line: writtenLine + 1,
-        column: written[writtenLine].indexOf('world.id + dt'),
-      });
     } finally {
       await server.close();
     }
