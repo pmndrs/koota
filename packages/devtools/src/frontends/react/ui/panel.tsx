@@ -8,6 +8,7 @@ import { createContext, useEffect, useState } from 'react';
 import { cx } from './cx';
 import styles from './panel.module.css';
 import theme from './theme.module.css';
+import { trackDrag } from './track-drag';
 import { useTooltips } from './use-tooltips';
 
 /** The element of the panel, for overlays that cover it. */
@@ -59,31 +60,9 @@ export function Panel({ header, children, defaultPosition, isOpen }: PanelProps)
   const tooltips = useTooltips();
 
   const startDrag = (e: PointerEvent<HTMLDivElement>) => {
-    const bar = e.currentTarget;
-    const { pointerId, clientX, clientY } = e;
     // Where the panel shows, which the edge of the window may have moved.
     const { left, top } = element!.getBoundingClientRect();
-
-    const onMove = (move: globalThis.PointerEvent) => {
-      const x = move.clientX - clientX;
-      const y = move.clientY - clientY;
-      // A press on a button is a click until it has moved. The capture then takes the click from it.
-      if (!bar.hasPointerCapture(pointerId)) {
-        if (Math.hypot(x, y) < 4) return;
-        bar.setPointerCapture(pointerId);
-      }
-      setPosition({ x: left + x, y: top + y });
-    };
-    const onEnd = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onEnd);
-      window.removeEventListener('pointercancel', onEnd);
-    };
-
-    // The pointer can leave a small bar before it has moved far enough to be captured.
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onEnd);
-    window.addEventListener('pointercancel', onEnd);
+    trackDrag(e, { onMove: (x, y) => setPosition({ x: left + x, y: top + y }) });
   };
 
   return (
