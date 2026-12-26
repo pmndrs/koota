@@ -10,6 +10,12 @@
   border-bottom: 1px solid var(--border);
 }
 
+/* A word is in line with the edge and not the room around it */
+.toolbar > button:last-child:not([aria-label]) {
+  margin-block: -1px;
+  margin-right: -6px;
+}
+
 .spacer {
   flex: 1;
 }

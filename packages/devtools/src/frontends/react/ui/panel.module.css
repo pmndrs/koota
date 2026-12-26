@@ -43,7 +43,7 @@
   transition: opacity 0.15s;
 }
 
-/* A short page still opens a sheet of the full height, and keeps it while a filter makes it shorter */
+/* A sheet has the room of a full page, however short the page below it is or gets */
 .panel:has(> [data-sheet]) {
   min-height: calc(var(--header-height) + var(--content-height) + 2px);
 }

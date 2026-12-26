@@ -8,12 +8,6 @@
   animation: backdropFadeIn 300ms ease-out;
 }
 
-/* Leaves the page to be seen and used */
-.clear {
-  background: none;
-  pointer-events: none;
-}
-
 .backdropExit {
   animation: backdropFadeOut 400ms ease-out forwards;
 }
@@ -38,11 +32,11 @@
 
 .sheet {
   position: absolute;
-  /* Covers the whole content area, leaving just the panel header showing behind the backdrop */
-  top: var(--header-height);
-  bottom: 0;
-  left: 0;
-  right: 0;
+  inset: auto 0 0;
+  /* Always leaves the tabs in view */
+  max-height: calc(100% - var(--header-height));
+  /* Keeps the last row off the edge of the panel */
+  --below: 4px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -58,14 +52,6 @@
     animation: sheetSlideIn 750ms linear(0, 0.012 0.9%, 0.05 2%, 0.411 9.2%, 0.517 11.8%, 0.611 14.6%, 0.694 17.7%, 0.765 21.1%, 0.824 24.8%, 0.872 28.9%, 0.91 33.4%, 0.939 38.4%, 0.977 50.9%, 0.994 68.4%, 1);
     animation-fill-mode: both;
   }
-}
-
-.low {
-  top: auto;
-  max-height: calc(100% - var(--header-height));
-  border-color: var(--guide);
-  background: var(--bg-header);
-  pointer-events: auto;
 }
 
 .sheetExit {
