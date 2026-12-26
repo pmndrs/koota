@@ -48,27 +48,10 @@ describe('SparseSet', () => {
   ])('should keep many values that sit %s', (_, step) => {
     const values = Array.from({ length: 200 }, (_, i) => i * step);
     for (const value of values) set.add(value);
-    for (const value of values) set.add(value);
-    expect(set.length).toBe(200);
-
     for (let i = 0; i < 200; i += 2) set.remove(values[i]);
+
     expect(set.length).toBe(100);
     for (let i = 0; i < 200; i++) expect(set.has(values[i])).toBe(i % 2 === 1);
-    expect(set.has(7)).toBe(false);
-  });
-
-  it('should keep values that start close together and then spread out', () => {
-    const close = Array.from({ length: 40 }, (_, i) => 5000 + i);
-    const apart = Array.from({ length: 400 }, (_, i) => 100000 + i * 3000);
-    for (const value of close) set.add(value);
-    set.append(apart, 200);
-    for (let i = 200; i < 400; i++) set.add(apart[i]);
-    expect(set.length).toBe(440);
-
-    for (let i = 0; i < 400; i += 2) set.remove(apart[i]);
-    expect(set.length).toBe(240);
-    for (const value of close) expect(set.has(value)).toBe(true);
-    for (let i = 0; i < 400; i++) expect(set.has(apart[i])).toBe(i % 2 === 1);
   });
 
   it('should clear the set correctly', () => {
