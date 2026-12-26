@@ -14,7 +14,7 @@ const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL ?? '
 const server = await createServer({
   configFile: false,
   root,
-  plugins: [react(), koota()],
+  plugins: [react(), koota({ optimize: true })],
   server: {
     host: '127.0.0.1',
     port: 0,
@@ -51,6 +51,14 @@ try {
     export const move = ecs.system((world: ecs.World, dt: number) => {
       world.query(Position).each(p => { p.x += dt * ${speed} })
       return ${speed}
+    })
+    export const score = ecs.system(world => {
+      let total = 0
+      world.query(Position, ecs.Self).each((p, entity) => {
+        const { x } = entity.get(Position)!
+        total += x * ${speed}
+      })
+      return total
     })
     export const bodies = ecs.createQuery(Position${activeOnly ? ', Active' : ''})
     export const Follows = ecs.relation()
@@ -184,7 +192,7 @@ try {
     import { createRoot } from 'react-dom/client'
     import { WorldProvider } from 'koota/react'
     import { Hud } from './hud'
-    import { move, commands, selected, Follows, bodies, followers } from './logic'
+    import { move, score, commands, selected, Follows, bodies, followers } from './logic'
     import { runSchedule } from './schedule'
     import { world, player } from './world'
     import './events'
@@ -234,6 +242,7 @@ try {
       meta: Position.meta,
       names: [Position, Added, move, commands, world].map(value => value.meta.name),
       tick: () => move(world, 1), read: () => player.get(Position),
+      score: () => score(world),
       selected: () => world.query(selected).length,
       followers: () => [world.query(followers).length, world.query(Follows(bodies)).length],
       countBodies, readY: () => readY(player),
@@ -278,12 +287,15 @@ try {
   });
   assert.equal(await page.evaluate('game.entries()'), 1);
   assert.equal(await page.evaluate('game.tick()'), 1);
+  assert.equal(await page.evaluate('game.score()'), 11);
   write('logic.ts', logic(2));
   await page.waitForFunction('window.step === 2 && game.tick() === 2');
+  assert.equal(await page.evaluate('game.read().x'), 13);
+  assert.equal(await page.evaluate('game.score()'), 26);
   // The app hears which of the declarations it holds were replaced.
   await page.waitForFunction('window.updates.length > 0');
   assert.deepEqual(await page.evaluate('window.updates.splice(0)'), [
-    ['move', 'advance', 'commands'],
+    ['move', 'score', 'advance', 'commands'],
   ]);
   assert.equal(await page.evaluate('window.sawMove'), true);
   await edit('schedule.ts', schedule('advance, advance'));
@@ -304,6 +316,7 @@ try {
   await page.waitForFunction('game.read().y === 7');
   assert.equal(await page.evaluate('game.meta.source.line'), 6);
   assert.equal(await page.evaluate('game.readY()'), 7);
+  assert.equal(await page.evaluate('game.score()'), 30);
   await page.getByText('Score/0/2/7').waitFor();
   assert.deepEqual(await page.evaluate('game.read()'), { x: before, y: 7 });
   assert.equal(await page.evaluate('game.entries()'), 1);

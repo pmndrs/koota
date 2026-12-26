@@ -5,6 +5,7 @@ import { ENTITY_ID_MASK } from '../entity/handle';
 import { NumericField } from './numeric';
 import { getStride } from './schema';
 import { $pages, createPage } from './stores';
+import type { Trait } from '../trait/types';
 import type { CursorCompiler, CursorKind, CursorSet, Schema } from './types';
 
 /** What a cursor needs to know of a field's column. The array names the kind of array it is. */
@@ -506,10 +507,7 @@ function ensureTupleClass(
   const check = assertsEnabled
     ? `if ((i >>> 0) !== i || i >= ${stride}) throw new RangeError('Koota: [TUPLE_INDEX] Index ' + i + ' is outside a tuple of ${stride}.');`
     : '';
-  // A value of another length would leave elements unset or be cut short.
-  const length = assertsEnabled
-    ? `if (v.length !== ${stride}) throw new RangeError('Koota: [TUPLE_LENGTH] A tuple of ${stride} was given one of ' + v.length + '.');`
-    : '';
+  const length = lengthCheck(stride);
   // The copies read the column and the base once and name each element from them.
   const locals = `var p = ${column}${base === '' ? '' : `, b = ${base}`}`;
   const slot = (e: number) => (base === '' ? `${e}` : e === 0 ? 'b' : `b + ${e}`);
@@ -521,6 +519,9 @@ function ensureTupleClass(
     `array: { get: function () { return ${column}; } },`,
     `offset: { get: function () { return ${base === '' ? '0' : base}; } },`,
     `at: { value: function (i) { ${check} return ${column}[${index('i')}]; } },`,
+    // Code compiled with an index it has shown to be inside the tuple reads and writes with no
+    // check, as a named element does.
+    `$at: { value: function (i) { return ${column}[${index('i')}]; } },`,
     // The copy into a new array is a method of its own. Inside read it would more than double the
     // code a walk takes in with every read into an array of the caller's, and V8 then stops
     // moving the walk's checks out of its loop.
@@ -538,6 +539,7 @@ function ensureTupleClass(
   if (kind !== 'read') {
     members.push(
       `set: { value: function (i, v) { ${check} ${put('i')} } },`,
+      `$set: { value: function (i, v) { ${put('i')} } },`,
       `write: { value: function (v) {
       ${length}
       ${locals}${kind === 'write' ? ', d = false, n, x' : ''};
@@ -598,15 +600,15 @@ function ensureLongTupleClass(
   const check = assertsEnabled
     ? `if ((i >>> 0) !== i || i >= ${stride}) throw new RangeError('Koota: [TUPLE_INDEX] Index ' + i + ' is outside a tuple of ${stride}.');`
     : '';
-  // A value of another length would leave elements unset or be cut short.
-  const length = assertsEnabled
-    ? `if (v.length !== ${stride}) throw new RangeError('Koota: [TUPLE_LENGTH] A tuple of ${stride} was given one of ' + v.length + '.');`
-    : '';
+  const length = lengthCheck(stride);
   const locals = `var p = ${column}, b = ${base === '' ? '0' : base}`;
   const members = [
     `array: { get: function () { return ${column}; } },`,
     `offset: { get: function () { return ${base === '' ? '0' : base}; } },`,
     `at: { value: function (i) { ${check} return ${column}[${index}]; } },`,
+    // Code compiled with an index it has shown to be inside the tuple reads and writes with no
+    // check, as a named element does.
+    `$at: { value: function (i) { return ${column}[${index}]; } },`,
     `read: { value: function (out) {
       ${locals};
       if (out === undefined) out = new Array(${stride});
@@ -625,6 +627,7 @@ function ensureLongTupleClass(
         : 'p[b + e] = v[e];';
     members.push(
       `set: { value: function (i, v) { ${check} ${put} } },`,
+      `$set: { value: function (i, v) { ${put} } },`,
       `write: { value: function (v) {
       ${length}
       ${locals}${kind === 'write' ? ', d = false, n, x' : ''};
@@ -654,6 +657,53 @@ function ensureLongTupleClass(
   if (name === undefined) tupleNames.set(Tuple, (name = `T${tupleNames.size}`));
   bound.set(name, Tuple);
   return name;
+}
+
+/**
+ * Source that has development builds reject a tuple written whole from a value of another length,
+ * which would leave elements unset or be cut short.
+ */
+function lengthCheck(stride: number) {
+  return assertsEnabled
+    ? `if (v.length !== ${stride}) throw new RangeError('Koota: [TUPLE_LENGTH] A tuple of ${stride} was given one of ' + v.length + '.');`
+    : '';
+}
+
+/**
+ * Answers the Vite plugin's output, which copies a tuple field straight from its column. Each copy
+ * is the one the field's cursor makes, taking the column and the row in place of the cursor. Read
+ * fills the array it is given, copy makes one and write stores one. A field that holds no tuple
+ * has none. It is no public API.
+ *
+ * Fields of one length whose columns are one kind of array share a copy, as they share the class
+ * of their cursors.
+ */
+export function createTupleCopy(trait: Trait, key: string, kind: 'read' | 'copy' | 'write') {
+  const schema = trait.schema as Schema;
+  const stride = typeof schema === 'function' ? 0 : getStride(schema, key);
+  if (stride === 0) return;
+  const field = (schema as Record<string, unknown>)[key];
+  const array = field instanceof NumericField ? field.array.name : 'Array';
+  // A long tuple is copied in a loop, as its cursor copies it.
+  const long = stride > 16;
+  const elements = Array.from({ length: stride }, (_, e) => (e === 0 ? 'p[b]' : `p[b + ${e}]`));
+  const each = (step: (element: string, e: number | string) => string) =>
+    long
+      ? `for (var e = 0; e < ${stride}; e++) { ${step('p[b + e]', 'e')} }`
+      : elements.map(step).join(' ');
+  const fill = each((element, e) => `out[${e}] = ${element};`);
+  // A row's elements sit one after the other, from the row times the length on.
+  const base = `var b = r * ${stride};`;
+  const copy = {
+    read: `function (p, r, out) { ${base} ${fill} return out; }`,
+    copy: long
+      ? `function (p, r) { ${base} var out = new Array(${stride}); ${fill} return out; }`
+      : `function (p, r) { ${base} return [${elements.join(', ')}]; }`,
+    write: `function (p, r, v) { ${lengthCheck(stride)} ${base} ${each((element, e) => `${element} = v[${e}];`)} }`,
+  };
+  return compileOnce<(...args: unknown[]) => unknown>(
+    `${JSON.stringify(array)}; return ${copy[kind]};`
+  );
 }
 
 function createCursorClassSource(

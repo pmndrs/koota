@@ -291,11 +291,8 @@ export function createTableStore(trait: Trait, ids: number): unknown {
   const store = trait[$internal].createStore() as unknown[] | TableStore;
   if (Array.isArray(store)) store.push([]);
   else {
-    for (const key in store) {
-      const column = createColumn(trait.schema[key], 1);
-      store[key].push(column);
-      if (!Array.isArray(column)) store[$pages] ??= [undefined];
-    }
+    for (const key in store) store[key].push(createColumn(trait.schema[key], 1));
+    store[$pages] = [undefined];
   }
   for (let id = 1; id < ids; id++) padTableStore(store);
   return store;

@@ -1,1 +1,1 @@
-export { koota } from '../../vite/src/index.ts';
+export { koota, type OptimizeOptions } from '../../vite/src/index.ts';

@@ -230,15 +230,25 @@ export function createInitializer(schema: Schema): (value: unknown) => any {
 /**
  * Read defaults, overrides and tuple elements into locals before writing any field. Code that
  * reads several traits gives each a tag, which ends the names of its value, schema and locals.
+ * Code that knows which fields it is given names the source of each, and every other field takes its
+ * default.
  */
-export function createInitializerReads(schema: Schema, keys: string[], tag = '') {
+export function createInitializerReads(
+  schema: Schema,
+  keys: string[],
+  tag = '',
+  given?: Map<string, string>
+) {
   return keys
     .map((key, k) => {
       const name = JSON.stringify(key);
       const local = `v${tag}${k}`;
       const value = `value${tag}`;
       const fallback = defaultSource(schema, key, k, tag);
-      let read = `var ${local} = ${value} != null && ${name} in ${value} ? ${value}[${name}] : ${fallback};`;
+      let read =
+        given === undefined
+          ? `var ${local} = ${value} != null && ${name} in ${value} ? ${value}[${name}] : ${fallback};`
+          : `var ${local} = ${given.get(key) ?? fallback};`;
       const stride = getStride(schema, key);
       // Typed array writes coerce their input. Do that while a failure still leaves the row intact.
       const numeric = (schema as Record<string, unknown>)[key] instanceof NumericField;
@@ -252,13 +262,13 @@ export function createInitializerReads(schema: Schema, keys: string[], tag = '')
 }
 
 /** Source that reads what a record starts with into locals, and the defaults it binds once. */
-export function compileFieldReads(schema: Schema, tag: string) {
+export function compileFieldReads(schema: Schema, tag: string, given?: Map<string, string>) {
   if (typeof schema === 'function') {
     return { binds: '', reads: `var v${tag} = value${tag} ?? schema${tag}();` };
   }
   return {
     binds: bindDefaults(schema, tag),
-    reads: createInitializerReads(schema, Object.keys(schema), tag),
+    reads: createInitializerReads(schema, Object.keys(schema), tag, given),
   };
 }
 

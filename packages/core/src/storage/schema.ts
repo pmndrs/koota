@@ -1,5 +1,6 @@
 import { assertsEnabled, warningsEnabled } from '../build-flags';
 import { decodeScalar, fieldDefault, NumericField } from './numeric';
+import type { Trait } from '../trait/types';
 import type { RequiredField, Schema } from './types';
 
 /**
@@ -29,6 +30,40 @@ export function isRequired(field: unknown): boolean {
 export function getStride(schema: Schema, key: string): number {
   const field = fieldDefault((schema as Record<string, unknown>)[key]);
   return Array.isArray(field) ? field.length : 0;
+}
+
+/**
+ * Answers the Vite plugin's output, which has shown that a walk only reads a record as long as
+ * some of its fields hold what the code takes them for. A value is read as a copy and a tuple
+ * through a cursor whose reads are copies. A field that a factory fills, that is given on add or
+ * that starts as null holds an object, and a read hands that object out as it is. The first
+ * names are read as tuples or as values and the rest as values alone. It is no public API.
+ */
+export function readsCopies(trait: Trait, tuples: string[], values: string[]): boolean {
+  const schema = trait.schema as Schema;
+  if (typeof schema === 'function') return false;
+  const fields = schema as Record<string, unknown>;
+  for (const key of tuples) {
+    const field = fields[key];
+    if (field == null || typeof field === 'function') return false;
+  }
+  for (const key of values) {
+    const field = fieldDefault(fields[key]);
+    if (field == null || typeof field === 'function' || typeof field === 'object') return false;
+  }
+  return true;
+}
+
+/**
+ * Answers the Vite plugin's output, which reads a field straight from its column: the length of a
+ * tuple, zero for a value the column holds as it is, and -1 for anything else. It is no public API.
+ */
+export function columnLength(trait: Trait, key: string): number {
+  const schema = trait.schema as Schema;
+  if (typeof schema === 'function') return -1;
+  const field = fieldDefault((schema as Record<string, unknown>)[key]);
+  if (Array.isArray(field)) return field.length;
+  return isTupleElement(field) ? 0 : -1;
 }
 
 export function isTupleElement(value: unknown) {

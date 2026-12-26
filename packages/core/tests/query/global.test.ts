@@ -102,6 +102,29 @@ describe('Global', () => {
     expect(entity.get(Position)!.x).toBe(3);
   });
 
+  it('reads a trait and a tag the world stores by entity id', () => {
+    const Wind = trait({ x: 3 }).setStorage('sparse');
+    const IsStormy = trait().setStorage('sparse');
+    world.spawn(Position({ x: 1 }));
+    const seen: number[] = [];
+    const walk = () =>
+      world
+        .query(Position, Global(Wind), Global(IsStormy))
+        .each((position, wind) => seen.push(position.x + wind.x));
+
+    walk();
+    world.add(Wind);
+    walk();
+    expect(seen).toEqual([]);
+
+    world.add(IsStormy);
+    walk();
+    expect(seen).toEqual([4]);
+
+    world.query(Position, Not(Global(IsStormy))).each(() => seen.push(0));
+    expect(seen).toEqual([4]);
+  });
+
   it('takes several traits and requires them all', () => {
     const Wind = trait({ x: 3 });
     world.add(Wind);

@@ -37,15 +37,18 @@ export type IdentifierPair<K extends IdentifierKey = any> = {
   readonly target: K;
 };
 
+/** The owners of a shared key, with the copy that lookups share until an owner comes or goes. */
+export type OwnerList = Entity[] & { snapshot?: readonly Entity[] };
+
 export type IdentifierIndex = {
   /** Entity id to key, paged like trait storage. Undefined means no assignment. */
   targets: (IdentifierKey | undefined)[][];
   /** Store one owner directly and promote to a dense array when a key is shared. */
-  owners: Map<IdentifierKey, Entity | Entity[]>;
+  owners: Map<IdentifierKey, Entity | OwnerList>;
   /** Non-root scopes are allocated only for scoped identifiers. */
-  scopes: Map<Entity, Map<IdentifierKey, Entity | Entity[]>> | undefined;
+  scopes: Map<Entity, Map<IdentifierKey, Entity | OwnerList>> | undefined;
   /** Direct parent-id lookup of the same buckets held in scopes. */
-  scopeOwners: (Map<IdentifierKey, Entity | Entity[]> | undefined)[][] | undefined;
+  scopeOwners: (Map<IdentifierKey, Entity | OwnerList> | undefined)[][] | undefined;
   /** Remember each assignment's scope independently of relation destruction order. */
   scopeTargets: (Entity | undefined)[][] | undefined;
   /** Entity id to its shared-owner offset. Allocated only when a key is shared. */

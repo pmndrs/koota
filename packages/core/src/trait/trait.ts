@@ -80,6 +80,7 @@ export function createTraitDefinition<S extends TraitSchema>(
     id,
     sharedMask: { slot: -1, users: 0, tables: 0, table: sharedEmptyMaskTable, bit: 0 },
     sharedStore: undefined,
+    tableStore: undefined,
     createStore: createStoreFactory(schema),
     add,
     set,

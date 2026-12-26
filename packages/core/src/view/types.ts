@@ -188,6 +188,8 @@ export type ViewBinding = {
   scope: ViewScope | null;
   /** Selections inherit the system that first requested the view. */
   system: SystemScope | null;
+  /** The parameters belong to one place in the code, which shares this binding with no other. */
+  own: boolean;
   /** The buffers of the walks of this binding that are in progress, outermost first, and their count. */
   walkBuffers: IterationBuffers[];
   walkDepth: number;
@@ -374,6 +376,13 @@ export type ViewIterators = {
    * trait is stored by entity id.
    */
   bindPages: ((buffers: IterationBuffers, stores: unknown[]) => PagedWalk) | undefined;
+  /**
+   * Makes the walk that hands a kernel the columns of each run. Undefined unless every selected
+   * trait is a schema trait the query requires in its tables.
+   */
+  columns: ((buffers: IterationBuffers, stores: unknown[]) => DenseWalk<void>) | undefined;
+  /** The same for a kernel that takes the rows which pass a test of marks, 32 at a time. */
+  marked: ((buffers: IterationBuffers, stores: unknown[]) => DenseWalk<void>) | undefined;
 };
 
 export type IteratorCache = {
@@ -393,6 +402,14 @@ export type IterationBuffers = {
   denseTracked: DenseWalk<number> | undefined;
   /** The walk by page of entity ids, bound like the counted walkers. */
   paged: PagedWalk | undefined;
+  /** The walk that hands a kernel the columns of each run, bound like the counted walkers. */
+  columns: DenseWalk<void> | undefined;
+  /** The same walk for a kernel that takes its rows as words of marks. */
+  marked: DenseWalk<void> | undefined;
+  /** The rows a kernel is given as words of marks, each after the first row it stands for. */
+  words: Int32Array;
+  /** The traits a kernel asks the entity of each row for. It gets their marks in the same order. */
+  tests: Trait[] | undefined;
   /** Projection the records and iterators were prepared for. */
   binding: ViewBinding | undefined;
   /** The cursors of each SoA trait by kind, undefined for other traits. */

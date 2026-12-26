@@ -35,6 +35,32 @@ export function createQuery<T extends QueryParameter[]>(...parameters: T): Query
   return query;
 }
 
+/**
+ * Parameter lists that belong to one place in the code. A view made for one is never handed to
+ * another list of the same terms, so the walk compiled for it only ever sees that place's callback.
+ * V8 inlines a callback into a walk while the walk has seen no other.
+ */
+export const ownParameters = new WeakSet<QueryParameter[]>();
+
+/**
+ * A parameter list of its own for a selection. The Vite plugin makes one for each selection of
+ * fixed terms it finds used where it is written.
+ */
+export function createOwnParameters<T extends QueryParameter[]>(...parameters: T): T {
+  ownParameters.add(parameters);
+  return parameters;
+}
+
+/**
+ * A query of the terms createQuery takes, with a parameter list of its own. The Vite plugin makes
+ * one for each walk it finds written out with its query.
+ */
+export function createOwnQuery<T extends QueryParameter[]>(...parameters: T): Query<T> {
+  const { id, hash } = createQuery(...parameters);
+  ownParameters.add(parameters);
+  return Object.freeze({ id, [$query]: true, [$stable]: true, hash, parameters }) as Query<T>;
+}
+
 export const $modifier = Symbol('modifier');
 export const $parameters = Symbol.for('parameters');
 export const $query = Symbol.for('queryRef');

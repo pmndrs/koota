@@ -8,7 +8,7 @@ import { createSlotPage, setPage } from '../entity/page-table';
 import type { Entity } from '../entity/types';
 import { isIdentifierPair } from '../identifier/identifier';
 import { lookupAllIdentifierScopes } from '../identifier/lookup';
-import type { IdentifierKey, IdentifierPair } from '../identifier/types';
+import type { IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { isRelationPair } from '../relation/relation';
 import { getRelationSources } from '../relation/targets';
@@ -44,11 +44,13 @@ import {
   matchesTrackingQuery,
 } from './tracking';
 import type {
+  InlineQueryKey,
   InlineQueryNode,
   Query,
   QueryInstance,
   QueryParameter,
   ResolvedRelationFilter,
+  TargetTerms,
 } from './types';
 
 function addsNoMembership(param: QueryParameter): boolean {
@@ -619,7 +621,7 @@ export function findInlineQuery(ctx: WorldContext, params: QueryParameter[]): In
 
 /** Fresh pairs share a path by definition and target. Kept out of line so trait lookups stay small. */
 function findInlinePairNode(
-  children: Map<QueryParameter | Relation<Trait> | IdentifierKey, InlineQueryNode>,
+  children: Map<InlineQueryKey, InlineQueryNode>,
   param: QueryParameter
 ): InlineQueryNode | undefined {
   if ('relation' in param && typeof param.target === 'number' && isRelationPair(param)) {
@@ -665,10 +667,22 @@ export function rememberInlineQuery(
   if (node.parent !== null) (query.inlineNodes ??= []).push(node);
 }
 
-function ensureInlineNode(
-  node: InlineQueryNode,
-  key: QueryParameter | Relation<Trait> | IdentifierKey
-) {
+/** Lists the query of compiled terms under its target. It is dropped with the other paths to it. */
+export function rememberTargetQuery(
+  ctx: WorldContext,
+  terms: TargetTerms,
+  target: Entity
+): InlineQueryNode {
+  const params = terms(target);
+  const query = ensureInlineQuery(ctx, params);
+  const node = ensureInlineNode(ensureInlineNode(ctx.inlineQueries, terms), target);
+  node.params = params;
+  node.query = query;
+  (query.inlineNodes ??= []).push(node);
+  return node;
+}
+
+function ensureInlineNode(node: InlineQueryNode, key: InlineQueryKey) {
   const next = (node.next ??= new Map());
   let child = next.get(key);
   if (child === undefined) {

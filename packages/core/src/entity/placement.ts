@@ -25,7 +25,7 @@ export function placeEntity(ctx: WorldContext, entity: Entity, configs: Configur
   }
 }
 
-function holdPlacedTraits(ctx: WorldContext, instances: TraitInstance[]) {
+export function holdPlacedTraits(ctx: WorldContext, instances: TraitInstance[]) {
   for (let i = 0; i < instances.length; i++) holdPlacedTrait(ctx, instances[i]);
 }
 
@@ -119,7 +119,7 @@ function findPairIndex(
   return index;
 }
 
-function discardPart(eid: number, instance: TraitInstance) {
+export function discardPart(eid: number, instance: TraitInstance) {
   const { relation, remove } = instance.context;
   if (relation !== null) clearPairRecords(instance, eid);
   else if (instance.identifier === undefined) remove(eid, instance.store);

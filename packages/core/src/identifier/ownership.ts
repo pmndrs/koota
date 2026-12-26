@@ -22,7 +22,7 @@ import {
 import { getTraitInstance, registerTrait } from '../trait/registry';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import type { IdentifierIndex, IdentifierKey, IdentifierPair } from './types';
+import type { IdentifierIndex, IdentifierKey, IdentifierPair, OwnerList } from './types';
 
 /** The page of an entity id in one of the index's tables, made when it is not there. */
 function openSlotPage<T>(table: (T | undefined)[][], eid: number): (T | undefined)[] {
@@ -119,7 +119,7 @@ export function canClaimIdentifier(
   ctx: WorldContext,
   entity: Entity,
   pair: IdentifierPair,
-  owners: Entity | Entity[] | undefined
+  owners: Entity | OwnerList | undefined
 ) {
   if (typeof owners !== 'number' || owners === entity || !pair.identifier[$internal].exclusive) {
     return true;
@@ -139,7 +139,7 @@ function releaseReplacedIdentifier(
   entity: Entity,
   previous: IdentifierKey,
   scope: Entity | undefined,
-  ownerMap: Map<IdentifierKey, Entity | Entity[]>
+  ownerMap: Map<IdentifierKey, Entity | OwnerList>
 ) {
   releaseIdentifierOwner(index, entity, previous);
   if (scope !== undefined) {
@@ -154,7 +154,7 @@ export function addSharedIdentifierOwner(
   index: IdentifierIndex,
   entity: Entity,
   target: IdentifierKey,
-  owners: Entity | Entity[]
+  owners: Entity | OwnerList
 ) {
   const positions = (index.positions ??= []);
   const eid = getEntityId(entity);
@@ -166,6 +166,7 @@ export function addSharedIdentifierOwner(
     const scope = index.scopeTargets?.[eid >>> 10]?.[eid & 1023];
     getIdentifierOwners(index, scope).set(target, [owners, entity]);
   } else {
+    if (owners.snapshot !== undefined) owners.snapshot = undefined;
     page[eid & 1023] = owners.length;
     owners.push(entity);
   }
@@ -198,6 +199,7 @@ export /* @inline */ function releaseIdentifierOwner(
   const ownerMap = scope === undefined ? index.owners : index.scopes!.get(scope)!;
   const owners = ownerMap.get(target);
   if (typeof owners === 'object') {
+    if (owners.snapshot !== undefined) owners.snapshot = undefined;
     const eid = getEntityId(entity);
     const position = index.positions![eid >>> 10][eid & 1023]!;
     const last = owners.pop()!;
@@ -215,7 +217,7 @@ export /* @inline */ function releaseIdentifierOwner(
 export function dropIdentifierKey(
   index: IdentifierIndex,
   scope: Entity | undefined,
-  ownerMap: Map<IdentifierKey, Entity | Entity[]>,
+  ownerMap: Map<IdentifierKey, Entity | OwnerList>,
   target: IdentifierKey
 ) {
   ownerMap.delete(target);
@@ -231,7 +233,7 @@ export function dropIdentifierKey(
 export function getIdentifierOwners(
   index: IdentifierIndex,
   scope: Entity | undefined
-): Map<IdentifierKey, Entity | Entity[]> {
+): Map<IdentifierKey, Entity | OwnerList> {
   if (scope === undefined) return index.owners;
   let owners = index.scopes!.get(scope);
   if (owners === undefined) {

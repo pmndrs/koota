@@ -262,7 +262,12 @@ export function commitInitialState(
 ) {
   const marker = ctx.traitInstances[after.trait[$internal].machine!.trait.id]!;
   const data = marker.machine!;
-  changeMachinePresence(ctx, entity, undefined, after, marker, batch);
+  // Nobody is told of a first state that has no query or subscriber.
+  if (after.quiet && marker.quiet) {
+    const eid = getEntityId(entity);
+    swapTraitMembership(entity, undefined, after, marker, undefined);
+    advanceMachineRevision(data, eid);
+  } else changeMachinePresence(ctx, entity, undefined, after, marker, batch);
   if (data.subscribers.size !== 0 || data.byEntity.has(entity)) {
     notifyWrite(
       ctx,

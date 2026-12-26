@@ -1,6 +1,6 @@
 # Vite plugin
 
-Add `koota()` to your Vite 8 config to enable hot module replacement (HMR). It runs in the browser during development. You can use it alongside a framework plugin or on its own.
+Add `koota()` to your Vite 8 config to enable hot module replacement (HMR) in the browser during development and to [optimize systems](#optimizing-systems) in development and production builds. You can use it alongside a framework plugin or on its own.
 
 ```ts
 // vite.config.ts
@@ -207,3 +207,155 @@ To edit subscriptions live, put them in a separate module that imports a named `
 The plugin replaces these subscriptions on save and unsubscribes when Vite drops the module. Managed query listeners follow a changed query even when the listener lives in another module. Clean up subscriptions inside functions and components yourself.
 
 Vite still evaluates other top-level code on an update. Manage timers, DOM events and other external resources in your app, for example with `import.meta.hot?.dispose(cleanup)`. A failed module evaluation cannot undo arbitrary side effects. A full page reload or a dev server restart that reloads the page starts a new world.
+
+## Optimizing systems
+
+The plugin rewrites systems to do less work at run time, in development and in production builds. Your source keeps using Koota's regular APIs.
+
+```ts
+import { system, trait } from 'koota'
+
+const Position = trait({ x: 0 })
+const Velocity = trait({ x: 1 })
+
+export const move = system((world) => {
+  world.query(Position, Velocity).each((position, velocity) => {
+    position.x += velocity.x
+  })
+})
+```
+
+That system becomes the equivalent of this.
+
+```js
+// Made once. Velocity is only read, so it is marked with R
+const moving = createQuery(Position, R(Velocity))
+// Made once, since it uses nothing from the system call
+const advance = (position, velocity) => {
+  position.x += velocity.x
+}
+
+export const move = system((world) => {
+  // Still queries the world passed to the system
+  world.query(moving).each(advance)
+})
+```
+
+> [!NOTE]
+> The plugin looks inside a function passed directly to a top-level `system()` or `createActions()` declaration. In TypeScript it also looks inside a top-level function whose first parameter is typed `World`. It knows the traits defined earlier in the file and those imported by name from a relative file that imports only packages or files that themselves import only packages. The plugin warns about a file of traits that imports more than that. An `import type` does not count.
+
+### Queries and callbacks
+
+A query with fixed terms is made once and shared. A callback is made once when it uses nothing from the system call.
+
+> [!NOTE]
+> A callback that reads a system argument such as `dt` stays inside the system. A term that runs code, such as a predicate or a tracking reader, runs as written.
+
+### Read-only inputs
+
+The plugin marks a trait with `R` when a walk only reads it, so the walk skips change detection for that trait.
+
+```ts
+world.query(Position, Velocity, Mass).each((position, velocity) => {
+  // Velocity is only read and Mass has no argument, so both get R
+  position.x += velocity.x
+})
+```
+
+> [!NOTE]
+> A cursor that is passed to a helper, kept under another name or written through stays writable. So does a record that is an object of your own, such as a `Vector3`. Write `R` yourself in those cases, and for views you read with `tables` or `get`.
+
+### Loops over columns
+
+A walk whose callback only uses the fields of its records runs as a loop over the columns that [`tables()`](../query/introduction.md#whole-tables) hands out. The `move` system above is one.
+
+> [!NOTE]
+> The loop runs when every selected trait is in its tables and nobody observes the ones it writes. Any other walk runs the callback, so writes are still reported.
+
+### Reads by entity
+
+Reading a trait from another entity copies only what the code uses. This applies in every function, not only in systems.
+
+```ts
+entity.get(Stats)!.attack // reads one number and creates no record
+entity.get(Shield)?.block // the same, or undefined without the trait
+entity.get(Position)!.value[0] // reads one element and copies no tuple
+const { x, y } = entity.get(Position)! // reads two fields
+inventory.get(Contains(gold))!.amount // reads relation data without making the pair
+```
+
+> [!NOTE]
+> A record that is returned, stored, passed on or written to is copied whole, as it is without the plugin. Development assertions still apply.
+
+### Queries by target and lookups by key
+
+A query for the entities that point at a target is found by that target. Lookups that only read their array share one.
+
+```ts
+world.query(ChildOf(parent)) // builds no pair and no key
+world.queryFirst(Holds(item), Not(Broken)) // the other terms have to be fixed
+world.lookupAll(Team(key)) // returns the shared array
+```
+
+> [!NOTE]
+> The target has to be a variable or a field. An array that is returned, passed on, sorted or written to is your own.
+
+### Spawns
+
+Spawning a fixed list of traits writes the values straight to storage, with no object for each config.
+
+```ts
+world.spawn(Position({ x }), Velocity, ChildOf(parent))
+```
+
+> [!NOTE]
+> An argument can be a trait or a state, bare or called with one value, a machine or a pair. An ordered relation, a spread or a list that names something twice is left as written.
+
+### Tuple elements
+
+In an `each` callback, `at` and `set` with an index written out compile to the element itself, so development skips the index check as production does.
+
+```ts
+position.xy.at(0) // reads position.xy.$0
+position.xy.set(0, x) // writes the same element and still reports the change
+```
+
+### Running totals
+
+A number that walks add up is kept in a field the engine can store unboxed. Each system call gets its own total.
+
+```ts
+export const weigh = system((world) => {
+  // A let of its own at the top of the system, changed with += and the like
+  let total = 0
+  world.query(Mass).each((mass) => {
+    total += mass.value
+  })
+  return total
+})
+```
+
+### Turning optimizations off
+
+Pass `koota({ optimize: false })` to keep the code as written. Pass an object to turn off single optimizations.
+
+```ts
+koota({ optimize: { columns: false } })
+// reads is an option of queries
+koota({ optimize: { queries: { reads: false } } })
+```
+
+| Name            | What it does                                                                       |
+| --------------- | ---------------------------------------------------------------------------------- |
+| `queries`       | Makes a query with fixed terms once and gives each walk a compiled walk of its own |
+| `queries.reads` | Infers `R` for a trait a walk only reads                                           |
+| `callbacks`     | Makes a walk's callback once and keeps a running total in a field                  |
+| `entities`      | Reads a record of an entity through the walk's cursor or a reader for the trait    |
+| `spawns`        | Spawns a fixed list of traits without creating configs                             |
+| `targets`       | Looks up a relation query by its target                                            |
+| `lookups`       | Looks up the owners of a key without a new array each time                         |
+| `tuples`        | Compiles `at` and `set` with an index inside the tuple to the element itself       |
+| `columns`       | Runs a walk of whole columns as a loop over them                                   |
+
+> [!NOTE]
+> The plugin defines `__KOOTA_OPTIMIZED__` as `true` or `false` for client code. It is undefined in a build the plugin takes no part in, so test it with `typeof` first. An optimized build keeps top-level `const` declarations, which Vite 8 writes as `var` by default.

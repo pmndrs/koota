@@ -248,6 +248,47 @@ describe('machines', () => {
     }
   );
 
+  it('tells each listener of the state an entity starts in', () => {
+    const { Wanted, Loading, Download } = download();
+    const Tile = trait({ id: 0 });
+    const world = createWorld();
+    const heard = vi.fn();
+    // One listener at a time, so none of them is told only because another one is there.
+    const listeners = [
+      () => world.onAdd(Wanted, heard),
+      () => world.onAdd(Download, heard),
+      () => world.onChange(Wanted, heard),
+      () => world.onEnter([Wanted, Tile], heard),
+      () => world.onEnter([Download], heard),
+      () => world.onEnter([Tile, Not(Loading)], heard),
+      () => world.onTransition(Download, heard),
+    ];
+    for (const listen of listeners) {
+      const stop = listen();
+      const entity = world.spawn(Tile, Download);
+      expect(heard).toHaveBeenCalledOnce();
+      expect(heard.mock.calls[0][0]).toBe(entity);
+      stop();
+      world.spawn(Tile, Download);
+      expect(heard).toHaveBeenCalledOnce();
+      heard.mockClear();
+    }
+    const Added = createAdded(),
+      Changed = createChanged();
+    for (const filter of [Added(Wanted), Added(Download), Changed(Wanted)]) {
+      world.query(filter);
+      const entity = world.spawn(Tile, Download);
+      expect(world.query(filter).toArray()).toEqual([entity]);
+    }
+    const Near = relation();
+    const target = world.spawn();
+    const near = world.query(Near(target), Wanted);
+    expect(near.length).toBe(0);
+    const entity = world.spawn(Download, Near(target));
+    expect(near.toArray()).toEqual([entity]);
+    world.destroy();
+  });
+
   it('preserves coalesced Added and Changed semantics', () => {
     const { Loading, Failed, Download } = download();
     const world = createWorld();

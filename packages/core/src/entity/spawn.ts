@@ -91,6 +91,12 @@ function applySpawn(
     throw error;
   }
 
+  publishPlaced(ctx, entity, single);
+}
+
+/** Makes an entity whose row is written alive and tells whoever listens. */
+/* @inline */
+export function publishPlaced(ctx: WorldContext, entity: Entity, single?: TraitInstance) {
   // Hooks see the final row. A hook failure leaves the published entity alive.
   activateEntity(ctx.entityIndex, entity);
   const batch = ctx.writeBatch;

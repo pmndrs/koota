@@ -6,6 +6,7 @@ import {
   forbiddenWorldTraits,
   isModifier,
   isSelectionModifier,
+  ownParameters,
   resolveTargetQuery,
   sameParams,
 } from '../query/query';
@@ -43,6 +44,7 @@ export const entityBinding: ViewBinding = {
   chained: false,
   filter: null,
   system: null,
+  own: false,
 };
 
 /**
@@ -81,25 +83,28 @@ export function refreshViewBinding(binding: ViewBinding) {
   binding.iterators = null;
 }
 
-/** Repeated queries reuse the same parameter list. Check its identity before comparing projections. */
-export function bindQueryView(
+/**
+ * Repeated queries hand over the same parameter list, and so do selections with a list of their
+ * own. Check its identity before comparing projections.
+ */
+export function bindKeptParameters(
   ctx: WorldContext,
   scope: ViewScope,
-  params: QueryParameter[]
+  params: QueryParameter[],
+  system: SystemScope | null
 ): ViewBinding {
-  const system = ctx.system;
   const cache = scope.viewBindings;
   for (let i = 0; i < cache.length; i++) {
     const binding = cache[i];
     if (binding.system === system && binding.params === params) return binding;
   }
-  return ensureViewBinding(ctx, scope, params, system);
+  return ensureViewBinding(ctx, scope, params, system, ownParameters.has(params));
 }
 
 /** A selection inherits its source's scope, even when another system makes the selection. */
 export function selectViewBinding(view: EntityView, params: QueryParameter[]): ViewBinding {
   const { scope, system } = view.binding;
-  return ensureViewBinding(view.ctx, scope, params, system);
+  return ensureViewBinding(view.ctx, scope, params, system, false);
 }
 
 /** A query caches one binding per system and projection. An ordered relation owns its list. */
@@ -107,7 +112,8 @@ function ensureViewBinding(
   ctx: WorldContext,
   scope: ViewScope | null,
   params: QueryParameter[],
-  system: SystemScope | null
+  system: SystemScope | null,
+  own: boolean
 ): ViewBinding {
   if (
     scope === null &&
@@ -122,9 +128,16 @@ function ensureViewBinding(
   if (cache) {
     for (let i = 0; i < cache.length; i++) {
       const binding = cache[i];
-      if (binding.system === system && matchesViewBinding(ctx, scope, params, binding)) {
-        return binding;
+      if (binding.system !== system || binding.own !== own) continue;
+      // A list that belongs to one place in the code shares its binding with no other list. It
+      // only takes over the binding of a list that went with the code of a replaced system.
+      if (own && ownParameters.has(binding.params)) continue;
+      if (!matchesViewBinding(ctx, scope, params, binding)) continue;
+      if (own) {
+        binding.params = params;
+        system?.walks?.add(binding);
       }
+      return binding;
     }
   }
   const binding: ViewBinding = {
@@ -149,9 +162,11 @@ function ensureViewBinding(
     chained: scope !== null && scope.nodes !== null,
     filter: scope === null ? null : scope.rowFilter,
     system,
+    own,
   };
   fillViewBinding(ctx, scope, params, binding);
   if (cache) cache.push(binding);
+  if (own) system?.walks?.add(binding);
   return binding;
 }
 

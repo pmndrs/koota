@@ -88,11 +88,12 @@ actions(world).spawnPlayer()
 
 **Vite plugin**
 
-- Add `koota()` from `koota/vite` to the Vite 8 config to enable hot module replacement (HMR). With React, use `plugins: [react(), koota()]`. Inspect `Position.meta?.name` and `Position.meta?.source` for the declaration name and location in development. Metadata is optional and absent in production.
+- Add `koota()` from `koota/vite` to the Vite 8 config to enable hot module replacement (HMR) and optimize systems. With React, use `plugins: [react(), koota()]`. Inspect `Position.meta?.name` and `Position.meta?.source` for the declaration name and location in development. Metadata is optional and absent in production.
 - HMR preserves the running world for compatible edits and requests a restart for incompatible ones. Keep top-level `system`, `createActions` and trait declarations in modules that export only Koota declarations. Existing references pick up edits to systems, schedule order and actions on the next call.
 - Create the world in a function. Calling `createWorld()` at module scope requests a restart whenever an edit reaches that module. To edit subscriptions live, import the named `world` in a separate module. Adding or editing action commands works live. Removing or renaming a live command requires a restart.
 - To refresh state built with old code, listen for `koota:afterUpdate` on `globalThis`. Its `detail.definitions` lists the declarations a save replaced, so check `definitions.includes(levelActions)`.
 - By default, Vite reloads the affected page on restart. Workers warn and keep the previous definitions. To take over, listen for `koota:beforeReload` on `globalThis` and call `preventDefault()` synchronously. In a worker, forward the request to its owner. See `docs/frameworks/vite.md` for examples.
+- `koota()` also optimizes systems in development and production builds, so write plain Koota code. It looks inside a function passed directly to a top-level `system()` or `createActions()` declaration, and in TypeScript inside a top-level function whose first parameter is typed `World`. A build warning names a file of traits whose imports keep the plugin from reading it. Pass `koota({ optimize: false })` to turn it off, or an object such as `{ columns: false }` to turn off one optimization. See `docs/frameworks/vite.md` for what it does.
 
 **Actions**
 

@@ -461,7 +461,7 @@ function placeTraitRecords(
 }
 
 /** Stamps the traits when only unwatched readers care, which leaves nobody to be told. */
-function stampPlacement(
+export function stampPlacement(
   ctx: WorldContext,
   entity: Entity,
   { instances, archetype }: TraitPlacement

@@ -48,16 +48,19 @@ export type SpawnPlans = {
   last: SpawnPlan | undefined;
   /** The length is a power of two. */
   slots: (SpawnPlan | undefined)[];
+  /** The spawns the Vite plugin found that ran in this world, by site. See entity/spawner.ts. */
+  spawners: (((ctx: WorldContext, ...values: unknown[]) => Entity) | false | undefined)[];
 };
 
 export function createSpawnPlans(): SpawnPlans {
-  return { last: undefined, slots: new Array(256).fill(undefined) };
+  return { last: undefined, slots: new Array(256).fill(undefined), spawners: [] };
 }
 
 /** Forgets every plan, for when the archetypes they lead to are out of date. */
 export function clearSpawnPlans(plans: SpawnPlans) {
   plans.last = undefined;
   plans.slots.fill(undefined);
+  plans.spawners.fill(undefined);
 }
 
 /** The trait a config names, bare or with a value. A pair names the trait behind it. */

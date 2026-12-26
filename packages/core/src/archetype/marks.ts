@@ -1,6 +1,8 @@
 import { compileFunction } from '../compile-function';
 import { getEntityId } from '../entity/handle';
-import type { TraitInstance } from '../trait/types';
+import { getTraitInstance } from '../trait/registry';
+import type { Trait, TraitInstance } from '../trait/types';
+import type { WorldContext } from '../world/types';
 import { compileRowBlocks } from './row-blocks';
 import type { Archetype, ArchetypeGraph, MarkedRows, MarkReaders, MarkTest, RowMarks } from './types';
 
@@ -70,6 +72,37 @@ export function ensureMarks(graph: ArchetypeGraph, instance: TraitInstance): num
   }
   instance.marks = { slot, rows: graph.rows, byId: graph.byId };
   return slot;
+}
+
+const noRow = { marks: new Int32Array(0) };
+const everyRow = { marks: new Int32Array(0) };
+
+/** The marks of an archetype whose rows all hold a trait, or of one in which none does. */
+function uniformMarks(kept: { marks: Int32Array }, word: number, { capacity }: Archetype) {
+  if (kept.marks.length << 5 < capacity) {
+    kept.marks = new Int32Array(Math.max(32, kept.marks.length << 1, (capacity + 31) >>> 5));
+    kept.marks.fill(word);
+  }
+  return kept.marks;
+}
+
+/**
+ * Reads which rows of an archetype hold each trait, for a walk that asks its own entity. A trait
+ * stored by entity id is marked from here on. A table trait is held by every row or by none, and
+ * a trait the world has not met by none. The marks are good until the walk ends.
+ */
+export function readRowMarks(ctx: WorldContext, traits: Trait[], id: number, out: Int32Array[]) {
+  const archetype = ctx.archetypes.byId[id];
+  for (let i = 0; i < traits.length; i++) {
+    const instance = getTraitInstance(ctx.traitInstances, traits[i]);
+    if (instance !== undefined && !instance.splits) {
+      out[i] = archetype.marks[ensureMarks(ctx.archetypes, instance)];
+    } else {
+      const held = instance !== undefined && instance.inArchetype[id] === true;
+      out[i] = uniformMarks(held ? everyRow : noRow, held ? -1 : 0, archetype);
+    }
+  }
+  return out;
 }
 
 /** Gives a new archetype a column for every marked trait. It has no rows, so they are empty. */

@@ -11,9 +11,16 @@ import type { Relation, RelationPair } from '../relation/types';
 import { hasTraitMembership } from '../trait/membership';
 import type { ConfigurableTrait, Trait } from '../trait/types';
 import { beginDefer, endDefer } from '../command/buffer';
-import { bindQueryView, isWorldProjection, selectViewBinding } from '../view/binding';
+import { bindKeptParameters, isWorldProjection, selectViewBinding } from '../view/binding';
 import { EntityView } from '../view/entity-view';
-import { endEach, endRowWalk, guardWalk, takeIterationBuffers, walkLists } from '../view/iteration';
+import {
+  endEach,
+  endRowWalk,
+  guardWalk,
+  observesWalk,
+  takeIterationBuffers,
+  walkLists,
+} from '../view/iteration';
 import { createLookup } from '../view/lookup';
 import { sequenceView, sortByView, sortView } from '../view/ordered-view';
 import type {
@@ -44,6 +51,7 @@ import {
   ensureQueryInstance,
   findInlineQuery,
   rememberInlineQuery,
+  rememberTargetQuery,
 } from './registry';
 import {
   countMarkedRows,
@@ -56,7 +64,14 @@ import {
 import { IsExcluded } from './terms';
 import { consumeTrackingBatch } from './tracking';
 import { getQueryTables } from './tables';
-import type { Query, QueryInstance, QueryLayout, QueryParameter, QueryView } from './types';
+import type {
+  Query,
+  QueryInstance,
+  QueryLayout,
+  QueryParameter,
+  QueryView,
+  TargetTerms,
+} from './types';
 
 // oxlint-disable-next-line typescript/no-unsafe-declaration-merging -- Fields initialize below and traversal methods come from EntityView.prototype.
 interface View extends EntityView {}
@@ -165,6 +180,74 @@ function eachLists(
   const count = layoutWalk(query, binding, buffers);
   beginDefer(ctx);
   walkLists(ctx, binding, count, callback, buffers);
+}
+
+/** The selection of a view by a list from createOwnParameters, which inherits scope as select does. */
+export function selectOwn(view: View, parameters: QueryParameter[]): QueryView<any> {
+  const { ctx, query, binding } = view;
+  return ensureLiveView(
+    ctx,
+    query,
+    bindKeptParameters(ctx, binding.scope!, parameters, binding.system)
+  );
+}
+
+/**
+ * Walks a view with a kernel when its selection is whole columns nobody observes, and with the
+ * callback otherwise. The two do the same work. The kernel is the callback written as a loop over
+ * the rows of one run, against the columns tables() hands out. The plugin hands over none when a
+ * field turned out to hold something else than the code takes it for. The tests are the traits it
+ * asks the entity of each row for, whose marks it gets last.
+ */
+export function eachColumns(
+  view: View,
+  callback: Callback,
+  kernel: Callback | undefined,
+  tests?: Trait[]
+) {
+  return walkKernel(view, callback, kernel, 'columns', tests);
+}
+
+/**
+ * The same for a query that filters its rows, such as by the state of a machine. Its kernel takes
+ * the rows that pass as words of marks.
+ */
+export function eachMarked(
+  view: View,
+  callback: Callback,
+  kernel: Callback | undefined,
+  tests?: Trait[]
+) {
+  return walkKernel(view, callback, kernel, 'marked', tests);
+}
+
+function walkKernel(
+  view: View,
+  callback: Callback,
+  kernel: Callback | undefined,
+  rows: 'columns' | 'marked',
+  tests: Trait[] | undefined
+) {
+  if (kernel !== undefined && view instanceof RowView) {
+    const { ctx, binding, pool, query } = view;
+    const buffers = takeIterationBuffers(pool, binding);
+    const layout = ensureSelectionLayout(query, binding);
+    const bind = buffers.iterators![rows];
+    if (bind !== undefined && layout.packed && !observesWalk(ctx, binding, buffers)) {
+      if (layout.rows !== ctx.archetypes.revision) layoutRuns(query, layout);
+      beginDefer(ctx);
+      const runs = layout.runs;
+      if (runs !== null) {
+        const walk = (buffers[rows] ??= bind(buffers, binding.stores));
+        buffers.tests = tests;
+        guardWalk(walk, ctx, kernel, runs, buffers);
+      }
+      endRowWalk(ctx, buffers);
+      return view;
+    }
+    pool.walkDepth--;
+  }
+  return view.each(callback);
 }
 
 /**
@@ -330,7 +413,7 @@ function runQueryInstance<T extends QueryParameter[]>(
   params: T
 ): QueryView<T> {
   if (query.isTracking) consumeTrackingBatch(query);
-  return ensureLiveView(ctx, query, bindQueryView(ctx, query, params));
+  return ensureLiveView(ctx, query, bindKeptParameters(ctx, query, params, ctx.system));
 }
 
 function runQueryFirst(query: QueryInstance): Entity | undefined {
@@ -389,12 +472,8 @@ export function queryFirst(this: World, ...args: [Query<QueryParameter[]>] | Que
   if (args.length === 1) {
     const arg = args[0];
     if (isQuery(arg)) return runQueryFirst(ensureQueryInstance(ctx, arg));
-    if (isRelationPair(arg) && typeof arg.target === 'number') {
-      const id = getEntityId(arg.target);
-      // An existing query may have reordered its members as sources entered or left.
-      if (!ctx.targetQueries[id >>> 10]?.[id & 1023]?.length) {
-        return getFirstRelationSource(ctx, arg.relation as Relation<Trait>, arg.target);
-      }
+    if (isRelationPair(arg) && typeof arg.target === 'number' && !isTargetQueried(ctx, arg.target)) {
+      return getFirstRelationSource(ctx, arg.relation as Relation<Trait>, arg.target);
     }
   }
 
@@ -402,6 +481,36 @@ export function queryFirst(this: World, ...args: [Query<QueryParameter[]>] | Que
   if (node !== null) return runQueryFirst(node.query!);
 
   return queryFirstSlow(ctx, args as QueryParameter[]);
+}
+
+/** An existing query may have reordered its members as sources entered or left. */
+function isTargetQueried(ctx: WorldContext, target: Entity): boolean {
+  const id = getEntityId(target);
+  return !!ctx.targetQueries[id >>> 10]?.[id & 1023]?.length;
+}
+
+/** Finds the query of terms the Vite plugin compiled by the relation target they are given. */
+function findTargetQuery(ctx: WorldContext, terms: TargetTerms, target: Entity) {
+  return ctx.inlineQueries.next?.get(terms)?.next?.get(target);
+}
+
+export function runTargetQuery(ctx: WorldContext, terms: TargetTerms, target: Entity) {
+  const node = findTargetQuery(ctx, terms, target) ?? rememberTargetQuery(ctx, terms, target);
+  return runQueryInstance(ctx, node.query!, node.params!);
+}
+
+/** The relation is given when the pair is the only term, which needs no query of its own. */
+export function runTargetQueryFirst(
+  ctx: WorldContext,
+  terms: TargetTerms,
+  target: Entity,
+  relation: Relation<Trait> | undefined
+) {
+  if (relation !== undefined && !isTargetQueried(ctx, target)) {
+    return getFirstRelationSource(ctx, relation, target);
+  }
+  const node = findTargetQuery(ctx, terms, target) ?? rememberTargetQuery(ctx, terms, target);
+  return runQueryFirst(node.query!);
 }
 
 /** Identifier lookup and first-time inline query registration kept out of queryFirst's hot path. */

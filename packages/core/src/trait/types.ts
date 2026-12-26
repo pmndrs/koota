@@ -128,6 +128,8 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
    * Undefined until such a world registers the trait, and for a table trait.
    */
   readonly sharedStore: Store<S> | undefined;
+  /** The columns every world that shares entity ids uses while it keeps the trait in tables. */
+  readonly tableStore: Store<S> | undefined;
   readonly createStore: () => Store<S>;
   readonly type: StoreType;
   /** True when the schema has a required field, so add needs a value. */

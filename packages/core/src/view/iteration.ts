@@ -1,10 +1,11 @@
 import type { SparseSet } from '@koota/collections';
-import { compileMarkedRows } from '../archetype/marks';
+import { compileMarkedRows, readRowMarks } from '../archetype/marks';
 import { compileRowBlocks } from '../archetype/row-blocks';
 import { compileRowLookup } from '../archetype/row-pages';
+import { getArchetypeColumns } from '../archetype/rows';
 import { endDefer } from '../command/buffer';
 import { compileFunction } from '../compile-function';
-import { ENTITY_ID_MASK, getEntityId } from '../entity/handle';
+import { ENTITY_ID_MASK } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { sameParams } from '../query/query';
 import { requiresTrait } from '../query/sources';
@@ -20,7 +21,7 @@ import {
 } from '../storage/table-iteration';
 import type { CursorKind, TableCursor } from '../storage/types';
 import { notifyTraitChanged, notifyWalkChanges } from '../trait/hooks';
-import { holdsTrait } from '../trait/membership';
+import { compileHoldsTrait } from '../trait/membership';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { storageEpoch } from '../trait/trait';
@@ -69,7 +70,7 @@ function ensureListIterators(binding: ViewBinding): ViewIterators {
  * runs has the table and the row at hand. Any other walk reads them off the entity's row.
  */
 function compileViewIterators(binding: ViewBinding): ViewIterators {
-  binding.system?.walks?.add(binding);
+  if (!binding.own) binding.system?.walks?.add(binding);
   const { traits, projection, scope, chained } = binding;
   // A tracking batch can keep an entity after it loses a required column.
   const requiredTables =
@@ -98,6 +99,8 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   let tabled = false;
   let paged = false;
   let givesRow = false;
+  // Whether every walked trait is read and written through a cursor.
+  let cursored = true;
 
   // Whether each walked trait is only read, in trait order.
   const reads: boolean[] = [];
@@ -156,6 +159,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
 
     // The callback holds the stored value itself and cannot replace it, so there is nothing to
     // write back. A value mutated in place is the same reference, so its snapshot is compared.
+    cursored = false;
     if (packed) {
       table.push(packed.column);
       read.push(packed.read);
@@ -199,24 +203,30 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
       self = true;
       return 'entity';
     }
-    if (part.type === 'globalAbsent') {
-      gates.push(`if (!lacksGlobal(ctx, instances[${j}]))`);
-      return '';
-    }
-    if (part.type === 'global' || part.type === 'globalRead') {
+    if (part.type === 'globalAbsent' || part.type === 'global' || part.type === 'globalRead') {
+      // Whether the world holds the trait is asked of its row for a table trait and of its
+      // entity id for any other.
+      const instance = `instances[${j}]`;
+      if (part.instance.splits) tabled = true;
+      else paged = true;
+      const held = compileHoldsTrait(instance, part.instance.splits, 'ga', 'gp', 'go');
+      gates.push(part.type === 'globalAbsent' ? `if (${held})` : `if (!(${held}))`);
+      if (part.type === 'globalAbsent') return '';
       const { cursor, type, storage } = part.instance.context;
       const once = part.type === 'globalRead';
-      gates.push(
-        `var gk${j} = readGlobal(ctx, instances[${j}], buffers, ${j}, ${once}); if (gk${j} === 0)`
-      );
       // A tag has no value, so it gates the walk and adds no argument.
       if (type === 'tag') return '';
       if (cursor === undefined) {
-        globals.push(`var gv${j} = buffers.globals[${j}];`);
+        // A trait without columns hands over its stored value. A change observer has it compared
+        // after the walk, and a value only read is never compared.
+        globals.push(
+          `var gf${j} = ${instance}.context.get, gv${j} = (buffers.globals[${j}] = gf${j}(ctx, index, ${instance}.store));`
+        );
         if (!once) {
-          globalFlush.push(
-            `if (gk${j} === 2) commitAtomicGlobal(ctx, instances[${j}], buffers, ${j});`
+          globals.push(
+            `var gk${j} = ${instance}.watched; if (gk${j}) snapshotAtomic(gv${j}, buffers.atomicSnapshots, buffers.binding.traits.length + ${j});`
           );
+          globalFlush.push(`if (gk${j}) commitAtomicGlobal(ctx, ${instance}, buffers, ${j});`);
         }
         return `gv${j}`;
       }
@@ -262,12 +272,16 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   });
 
   // World traits are read before the first row. A walk whose world lacks a required one or holds
-  // a forbidden one returns with no row walked and its caller ends it as usual. A plain walk
-  // hands back nothing and a tracked one reports no changes.
+  // a forbidden one returns with no row walked and its caller ends it as usual, and so does the
+  // walk of a destroyed world. A plain walk hands back nothing and a tracked one reports no
+  // changes. A tag and a trait with columns are read by code written into the walk, with no
+  // call. V8 has one budget for what it inlines into a walk, and a call here would be inlined
+  // ahead of the callback's own calls and leave less of it for them.
   if (tabled || paged) {
-    globals.push(`var index = ctx.worldEntity & ${ENTITY_ID_MASK};`);
-    if (tabled) globals.push(`${compileRowLookup('ctx.archetypes.rows')} var ga = p, gr = o;`);
-    if (paged) globals.push('var gp = index >>> 10, go = index & 1023;');
+    const row = tabled ? `${compileRowLookup('ctx.archetypes.rows')} var ga = p, gr = o;` : '';
+    const page = paged ? 'var gp = index >>> 10, go = index & 1023;' : '';
+    gates[0] = `var index = gw & ${ENTITY_ID_MASK}; ${row} ${page} ${gates[0]}`;
+    gates.unshift('var gw = ctx.worldEntity; if (gw === null)');
     globals.push(...globalBind);
   }
   if (countIndex) globals.push('var ordinal = 0;');
@@ -419,6 +433,74 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
       ${written}
     }
   }`;
+  // A selection of whole columns can also be handed to a kernel, which is the loop over the rows
+  // of one run written against the columns themselves. It is called once for a run, so nothing
+  // rests on V8 inlining a callback into the walk.
+  const columnar =
+    rowed &&
+    requiredTables &&
+    cursored &&
+    traits.length > 0 &&
+    table.length === traits.length &&
+    projection.every(
+      (part) =>
+        typeof part === 'function' ||
+        part.type === 'read' ||
+        part.type === 'self' ||
+        part.type === 'global' ||
+        part.type === 'globalRead' ||
+        part.type === 'globalAbsent'
+    );
+  // The kernel takes what the callback takes, with a table's columns where a record would be
+  // and the entities of the table where the entity would be.
+  let column = 0;
+  const kernelArgs = projection.map((part, j) => {
+    if (typeof part !== 'function' && part.type === 'self') return 'ctx.archetypes.byId[pg].entities';
+    if (typeof part !== 'function' && part.type !== 'read') return projectedArgs[j];
+    const k = column++;
+    return `kp${k}[pg] ?? getArchetypeColumns(held[${k}], pg)`;
+  });
+  const columns = (
+    name: string,
+    rows: string,
+    given: string
+  ) => `function bind_${name}(buffers, stores) {
+    var walked = buffers.binding.written, held = buffers.binding.instances;
+    var tested = [];
+    ${traits.map((_, j) => `var kp${j} = stores[${j}][$pages];`).join(' ')}
+    return function ${name}(ctx, kernel, runs) {
+      ${begin('plain', '')}
+      var first = 0, tests = buffers.tests;
+      for (var r = 0; r < runs.length; r += 3) {
+        var pg = runs[r], start = runs[r + 1], end = runs[r + 2], limit = start + end - first;
+        first = end;
+        ${rows}
+        if (tests !== undefined) readRowMarks(ctx, tests, pg, tested);
+        kernel(${kernelArgs.filter(Boolean).join(', ')}, ${given}, tested);
+      }
+      ${finish}
+      ${written}
+    }
+  }`;
+  // A kernel of a query that filters its rows takes them as words of marks. Each word stands for
+  // 32 rows and comes with the first of them, and a word with no row in the walk is left out.
+  // Going through bits costs the same however the rows lie, where a loop over each stretch of
+  // rows would be left at every gap. A table whose rows all pass gives full words.
+  const word = 'words[n] = w << 5; words[n + 1] = word; n = (n + 2) | 0;';
+  const passing = `var words = buffers.words, n = 0;
+        if (words.length < (limit >>> 4) + 2) words = buffers.words = new Int32Array((limit >>> 3) + 2);
+        ${
+          marks === null
+            ? `for (var w = start >>> 5, w1 = (limit - 1) >>> 5; w <= w1; w = (w + 1) | 0) {
+          var word = -1;
+          if (w === start >>> 5) word &= -1 << (start & 31);
+          if (w === w1) word &= -1 >>> (31 - ((limit - 1) & 31));
+          ${word}
+        }`
+            : `${marks.bind}
+        ${marks.words(`if (word !== 0) { ${word} }`)}
+        if (n === 0) continue;`
+        }`;
   const bound = (kind: CursorKind) =>
     `(buffers.${kind === 'plain' ? 'dense' : 'denseTracked'} ??= bind_${kind}(buffers, stores))`;
   // A callback that throws ends the walk, and so does a subscriber told of a world trait.
@@ -474,19 +556,21 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     'endEach',
     'guardWalk',
     'callTrackWalk',
-    'readGlobal',
-    'lacksGlobal',
     'readTable',
     'commitGlobal',
     'commitAtomicGlobal',
     '$pages',
     'createPage',
+    'getArchetypeColumns',
+    'readRowMarks',
     `
   // iterators ${iteratorSerial++}
   ${bind.join('\n  ')}
   ${rowed ? dense('plain') + dense('write') : ''}
   ${rowed && swaps ? densePooled() : ''}
   ${byPage ? pages : ''}
+  ${columnar && marks === null ? columns('columns', '', 'start, limit') : ''}
+  ${columnar ? columns('marked', passing, 'words, n') : ''}
   return {
     each: function each(ctx, entities, length, callback, buffers, stores) {${each}},
     track: function track(ctx, entities, length, callback, buffers, stores) {${track}},
@@ -495,6 +579,8 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     bind: ${rowed ? 'bind_plain' : 'undefined'},
     ranged: ${rowed},
     bindPages: ${byPage ? 'bind_pages' : 'undefined'},
+    columns: ${columnar && marks === null ? 'bind_columns' : 'undefined'},
+    marked: ${columnar ? 'bind_marked' : 'undefined'},
   };`
   )(
     accessors,
@@ -508,45 +594,14 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     endEach,
     guardWalk,
     callTrackWalk,
-    readGlobal,
-    lacksGlobal,
     readTable,
     commitGlobal,
     commitAtomicGlobal,
     $pages,
-    createPage
+    createPage,
+    getArchetypeColumns,
+    readRowMarks
   ) as ViewIterators;
-}
-
-/**
- * Returns 0 when the world does not hold the trait and 1 when it does. A trait with columns is
- * walked with the cursor the buffers keep and a tag has nothing to read. Any other trait hands
- * over its stored value, and returns 2 when a change observer needs it compared after the walk.
- * A value only read is never compared.
- */
-function readGlobal(
-  ctx: WorldContext,
-  instance: TraitInstance,
-  buffers: IterationBuffers,
-  slot: number,
-  once: boolean
-): number {
-  const world = ctx.worldEntity;
-  if (world === null) return 0;
-  const eid = getEntityId(world);
-  if (!holdsTrait(ctx, eid, instance)) return 0;
-  const { get, cursor, type } = instance.context;
-  if (type === 'tag' || cursor !== undefined) return 1;
-  const value = (buffers.globals[slot] = get(ctx, eid, instance.store));
-  if (once || !instance.watched) return 1;
-  snapshotAtomic(value, buffers.atomicSnapshots, buffers.binding!.traits.length + slot);
-  return 2;
-}
-
-/** Whether there is a world and it lacks the trait. A destroyed world has nothing to walk. */
-function lacksGlobal(ctx: WorldContext, instance: TraitInstance): boolean {
-  const world = ctx.worldEntity;
-  return world !== null && !holdsTrait(ctx, getEntityId(world), instance);
 }
 
 /** Publishes a world trait a walk wrote through its cursor. */
@@ -784,6 +839,17 @@ function reportChanges(
 }
 
 /**
+ * Says whether anyone observes a trait the walk writes. A walk that finds none records the
+ * world's tracking revision, so later walks skip the check until an observer is added.
+ */
+export function observesWalk(ctx: WorldContext, binding: ViewBinding, buffers: IterationBuffers) {
+  if (binding.untracked === ctx.trackingRevision) return false;
+  if (trackTraits(binding.written, buffers.tracked)) return true;
+  binding.untracked = ctx.trackingRevision;
+  return false;
+}
+
+/**
  * Ends an each walk and returns its buffers to their pool. The untracked walk calls it when a
  * callback throws, and whoever started that walk calls it when it returns. Changes are reported
  * before the deferred structural changes apply.
@@ -844,6 +910,10 @@ function addIterationBuffers(pool: IterationBufferPool): IterationBuffers {
     dense: undefined,
     denseTracked: undefined,
     paged: undefined,
+    columns: undefined,
+    marked: undefined,
+    words: new Int32Array(0),
+    tests: undefined,
     cursors: [],
     targetSnapshots: [],
     globals: [],
@@ -902,6 +972,8 @@ function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding
   buffers.dense = undefined;
   buffers.denseTracked = undefined;
   buffers.paged = undefined;
+  buffers.columns = undefined;
+  buffers.marked = undefined;
   const cursors = buffers.cursors;
   const prepared = buffers.binding?.traits;
   if (buffers.iterators !== undefined && sameParams(buffers.binding!.projection, projection)) {

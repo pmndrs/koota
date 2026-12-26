@@ -176,6 +176,7 @@ function prepareTraitReplacement(
       required: fresh.required,
       createRecord: undefined,
       sharedStore: fresh.sharedStore,
+      tableStore: fresh.tableStore,
     });
     applyStorage(current, target, target.storage);
     signalStorage(target);
