@@ -2,6 +2,7 @@ import type { MouseEvent, ReactNode } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import styles from './canvas.module.css';
 import { cx } from './cx';
+import { getScale } from './get-scale';
 import { useTween } from './use-tween';
 
 interface Size {
@@ -66,7 +67,7 @@ export function Canvas({ drawing, fitSignal = 0, empty, overlay, children }: Can
     const el = wrapperRef.current;
     if (!el) return;
     const update = () => {
-      const { width, height } = el.getBoundingClientRect();
+      const { clientWidth: width, clientHeight: height } = el;
       if (width === 0 || height === 0) return;
       setSize((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
     };
@@ -109,8 +110,9 @@ export function Canvas({ drawing, fitSignal = 0, empty, overlay, children }: Can
 
     const zoom = (to: number, { clientX, clientY }: Pick<WheelEvent, 'clientX' | 'clientY'>) => {
       const rect = svg.getBoundingClientRect();
-      const x = clientX - rect.left;
-      const y = clientY - rect.top;
+      const panelScale = getScale(wrapperRef.current!);
+      const x = (clientX - rect.left) / panelScale;
+      const y = (clientY - rect.top) / panelScale;
       const current = viewRef.current;
       const scale = clampScale(to, 4);
       const k = scale / current.scale;
@@ -121,7 +123,10 @@ export function Canvas({ drawing, fitSignal = 0, empty, overlay, children }: Can
       e.preventDefault();
       e.stopPropagation();
       const { x, y, scale } = viewRef.current;
-      if (!e.ctrlKey && !e.metaKey) return moveView({ x: x - e.deltaX, y: y - e.deltaY, scale });
+      if (!e.ctrlKey && !e.metaKey) {
+        const panelScale = getScale(wrapperRef.current!);
+        return moveView({ x: x - e.deltaX / panelScale, y: y - e.deltaY / panelScale, scale });
+      }
       // One notch of a mouse is many times what a pinch sends at once.
       const delta = Math.max(-25, Math.min(e.deltaY, 25));
       zoom(scale * Math.exp(-delta * 0.01), e);
@@ -159,8 +164,9 @@ export function Canvas({ drawing, fitSignal = 0, empty, overlay, children }: Can
   const drag = (e: MouseEvent) => {
     if (!dragRef.current) return;
     const { x, y, view } = dragRef.current;
-    const dx = e.clientX - x;
-    const dy = e.clientY - y;
+    const panelScale = getScale(wrapperRef.current!);
+    const dx = (e.clientX - x) / panelScale;
+    const dy = (e.clientY - y) / panelScale;
     if (!hasMovedRef.current && Math.hypot(dx, dy) < 3) return;
     hasMovedRef.current = true;
     moveView({ x: view.x + dx, y: view.y + dy, scale: view.scale });

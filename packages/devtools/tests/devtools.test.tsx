@@ -744,6 +744,43 @@ describe('Devtools', () => {
     expect(screen.getByText('z')).toBeTruthy();
   });
 
+  it('has settings that last', () => {
+    const world = createWorld();
+    const move = system(() => {});
+    const getScale = () =>
+      document
+        .querySelector<HTMLElement>('[data-koota-devtools-root]')!
+        .style.getPropertyValue('--scale');
+    const { unmount } = render(<Devtools world={world} />);
+    openTab('Settings');
+    const typeScale = (value: string) => {
+      fireEvent.click(screen.getByText('Scale'));
+      fireEvent.change(document.activeElement!, { target: { value } });
+      fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
+    };
+    typeScale('5000');
+    expect(getScale()).toBe('3');
+    typeScale('150');
+    typeScale('large');
+    expect(getScale()).toBe('1.5');
+    expect(screen.getByDisplayValue('150%')).toBeTruthy();
+    fireEvent.click(screen.getByText('Record systems'));
+    unmount();
+
+    render(<Devtools world={world} />);
+    move(world);
+    refresh();
+    expect(getScale()).toBe('1.5');
+    openTab('Systems');
+    expect(screen.getByText('Recording is off')).toBeTruthy();
+
+    fireEvent.click(screen.getByText('settings'));
+    fireEvent.click(screen.getByRole('switch', { name: 'Record systems' }));
+    move(world);
+    refresh();
+    expect(getCount('Systems')).toBe(1);
+  });
+
   it('comes back as it was when the page is reloaded', () => {
     const world = createWorld();
     const reload = () => {
@@ -803,6 +840,7 @@ describe('Devtools', () => {
     render(<Devtools world={world} />);
     refresh();
     openTab('Settings');
+    fireEvent.click(screen.getByText('VS Code'));
     fireEvent.click(screen.getByText('Zed'));
     openTab('Traits');
     fireEvent.click(screen.getByText('Tracked'));

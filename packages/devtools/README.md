@@ -21,7 +21,7 @@ Koota keeps no list of its worlds, so `world` takes one world or an array to pic
 
 Traits, relations, systems and worlds are named after their declarations by the `koota()` plugin from `koota/vite`, which also links each trait and system to its source. Without the plugin they are listed by id.
 
-Source opens in the editor picked in the settings, which are behind the more button. The first time it is opened without one, the panel asks. The browser keeps the pick for the page, and the `editor` prop sets one for everybody who has not picked. "Running editor" leaves it to Vite, which looks for an editor that is open and calls its command, so `code` or `cursor` has to be installed as one. `LAUNCH_EDITOR` names any other editor for it. The rest open by a link of their own.
+Source opens in the editor picked in the settings, which are behind the more button. The first time it is opened without one, the panel asks. The `editor` prop sets one for everybody who has not picked. "Running editor" leaves it to Vite, which looks for an editor that is open and calls its command, so `code` or `cursor` has to be installed as one. `LAUNCH_EDITOR` names any other editor for it. The rest open by a link of their own.
 
 An entity is named by its identifier, so one with `Name('kris')` shows as kris. A number is an id and not a name. With several identifiers the one defined first names it, and with none it shows as `Entity 5`.
 
@@ -32,7 +32,7 @@ The devtools are a Koota app that keeps its state in an isolated world of its ow
 | Domain            | What it owns                                                                                                                |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `tags`            | The tags that the devtools and an app share.                                                                                |
-| `panel`           | The one entity of the panel, and whether it is open.                                                                        |
+| `panel`           | The one entity of the panel, whether it is open, and how large it shows.                                                    |
 | `source`          | Where something was declared, and the editor that it opens in.                                                              |
 | `traits`          | What a trait of the app is: its name, type, storage and churn.                                                              |
 | `changes`         | Whether something in a world of the app has changed.                                                                        |
@@ -68,7 +68,7 @@ The panel is small, dark and quiet. Every screen is composed from the primitives
 - Color carries meaning. The accent is an entity, a badge is the type of a trait, gold is time, and everything secondary is grey, as every count is. What one thing has and another has not is in muted green and red with a plus and a minus, as in a diff. A count has three digits at most, as in `9.2k`.
 - Everything is flat. Space and a few hairlines separate things, with no bullets. A hairline is as wide as the content, between the sections of a page and below a `Toolbar`. The facts of a page are the only thing in blocks.
 - There is one `Button` for tabs, toggles and actions. It has no background until it is hovered or active. Whatever does something is a single icon, and the same icon wherever it does the same, such as the trash for an entity and for a trait of one. These icons are lines of one weight, and the glyph is in line with the edge of what is around it. An icon has a `tooltip`, which names it once the mouse rests on it. From then on the others show theirs at once, until the mouse has been off them for a moment. Text that is cut off shows all of itself in the same way, wherever it is, since every part of a row or page that can run out of room is a `CutText`. A label that is there to be read off, as in the storage diagram, does not wait and is on no timer.
-- An `Option` is a row of a sheet with a check while it is picked.
+- An `Option` is a row of a sheet with a check while it is picked. A setting is a row that looks like what it does. One of a few options opens such a sheet, a number is an input in the row, and what is on or off has a `Switch`.
 - Filters narrow a list. When none is active everything shows. A `Filter` is an icon in the header, which stays in reach however far the page has scrolled. It opens a `Sheet` with an `Option` for each value there is, in the marks the page uses. A picked one has a check, and what the page leaves out is grey. A trait is unused when the world knows it but no entity has it now.
 
 `frontends/react/ui/theme.module.css` is the only place colors, sizes and radii are defined.
@@ -121,14 +121,23 @@ A screen never outlives what it is about. When its entity, trait, archetype or q
 
 ## Hotkeys
 
-| Keys                             | Action                                            |
-| -------------------------------- | ------------------------------------------------- |
-| `Alt+I`                          | Inspect. The next entity picked in the app opens. |
-| `Escape`                         | Stop inspecting.                                  |
-| `Alt+M`                          | Minimize the panel or bring it back.              |
-| `Cmd` or `Ctrl` with `+` `-` `0` | Scale the panel.                                  |
+| Keys     | Action                                            |
+| -------- | ------------------------------------------------- |
+| `Alt+I`  | Inspect. The next entity picked in the app opens. |
+| `Escape` | Stop inspecting.                                  |
+| `Alt+M`  | Minimize the panel or bring it back.              |
 
 The search field of the entity list names the key for inspecting and says when it is on. Hovering the current tab names the key to minimize. The panel listens on the window, so the keys work while the app has focus. Alt is Option on a Mac.
+
+## Settings
+
+The gear behind the more button leads to the settings. The browser keeps them for every visit to the page.
+
+| Setting        | What it does                                                                                        |
+| -------------- | --------------------------------------------------------------------------------------------------- |
+| Open source in | The editor for the source of a trait or a system.                                                   |
+| Scale          | How large the panel shows, from 50% to 300%. The page keeps its own zoom.                           |
+| Record systems | Follows the systems of the app for their tab. Turn it off to profile the app without what it costs. |
 
 ## Highlighting
 
@@ -157,4 +166,4 @@ The panel sits next to a real-time loop, so it follows four rules.
 - Never run a query of the app. A run takes the changes a `Changed` or `Added` query holds. `queries/queries.ts` works out what a query finds from its archetypes.
 - Never move the app's rows. The highlight tags use sparse storage, so pointing at an entity leaves it in its archetype.
 
-Koota tells the devtools when a system starts and ends, through a slot of the world that is empty without them, and measures nothing itself. `systems/recording.ts` reads the clock and the same counters between two of these, and puts what has moved down to the system that ran. That takes about half a microsecond for each call of a system, and none of it counts as the time of the system.
+Koota tells the devtools when a system starts and ends, through a slot of the world that is empty without them, and measures nothing itself. `systems/recording.ts` reads the clock and the same counters between two of these, and puts what has moved down to the system that ran. That takes about half a microsecond for each call of a system, and none of it counts as the time of the system. With "Record systems" off in the settings the slot stays empty, and the panel cannot tell the queries of edited code from others.

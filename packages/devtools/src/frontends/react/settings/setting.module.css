@@ -1,0 +1,13 @@
+.input {
+  display: flex;
+  width: 40px;
+  margin-left: auto;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.switch {
+  display: flex;
+  margin-left: auto;
+}

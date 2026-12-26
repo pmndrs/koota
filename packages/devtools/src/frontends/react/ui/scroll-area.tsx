@@ -1,5 +1,6 @@
 import type { PointerEvent, ReactNode, RefObject } from 'react';
 import { createContext, useContext, useLayoutEffect, useRef } from 'react';
+import { getScale } from './get-scale';
 import styles from './scroll-area.module.css';
 import { KeptState } from './use-kept-state';
 
@@ -69,7 +70,7 @@ export function ScrollArea({ keptAs, children }: ScrollAreaProps) {
     const viewport = viewportRef.current!;
     const track = viewport.clientHeight - e.currentTarget.offsetHeight;
     const scrollable = viewport.scrollHeight - viewport.clientHeight;
-    const moved = e.clientY - grab.current.y;
+    const moved = (e.clientY - grab.current.y) / getScale(viewport);
     viewport.scrollTop = grab.current.scrollTop + (moved / track) * scrollable;
   };
 

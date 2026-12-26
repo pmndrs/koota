@@ -5,9 +5,10 @@ import { Pointer } from './highlight/traits';
 import { navigationActions } from './navigation/actions';
 import { subscribeScreenClose } from './navigation/systems';
 import { Screen, ScreenMemory, type Tab, Trail } from './navigation/traits';
-import { IsMinimized, IsOpen, Panel } from './panel/traits';
+import { IsMinimized, IsOpen, Panel, Scale } from './panel/traits';
 import { sourceActions } from './source/actions';
 import type { Editor } from './source/editors';
+import { recordingActions } from './systems/actions';
 import { subscribeRecording } from './systems/systems';
 import { worldActions } from './worlds/actions';
 import { AppWorlds } from './worlds/traits';
@@ -16,6 +17,8 @@ interface WorldOptions {
   isOpen?: boolean;
   tab?: Tab;
   editor?: Editor;
+  scale?: number;
+  recordsSystems?: boolean;
 }
 
 /**
@@ -24,12 +27,14 @@ interface WorldOptions {
  */
 export function createWorld(
   apps: readonly World[],
-  { isOpen = true, tab, editor }: WorldOptions = {}
+  { isOpen = true, tab, editor, scale = 1, recordsSystems = true }: WorldOptions = {}
 ): World {
   const world = createIsolatedWorld();
   const visibility = isOpen ? IsOpen : IsMinimized;
-  world.spawn(Panel, AppWorlds, Screen, ScreenMemory, Trail, Pointer, visibility);
+  const panel = [Panel, Scale({ value: scale }), visibility];
+  world.spawn(...panel, AppWorlds, Screen, ScreenMemory, Trail, Pointer);
   if (editor) sourceActions(world).pickEditor(editor);
+  recordingActions(world).setRecording(recordsSystems);
   subscribeScreenClose(world);
   subscribeHighlight(world);
   subscribeRecording(world);

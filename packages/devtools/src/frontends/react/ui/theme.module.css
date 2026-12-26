@@ -62,6 +62,6 @@
 
   --panel-width: 260px;
   /* A short window gets a shorter panel, with the same margin below it as above */
-  --content-height: min(280px, calc(100vh - 66px));
+  --content-height: min(280px, 100vh / var(--scale) - 66px);
   --shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
 }

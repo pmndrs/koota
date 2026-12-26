@@ -35,13 +35,15 @@ const TABS = [
 ] as const;
 
 interface HeaderProps {
-  counts: Record<Exclude<Tab, 'settings'>, number>;
+  /** Nothing is known of the systems while they are not recorded. */
+  counts: Record<Exclude<Tab, 'settings' | 'systems'>, number> & { systems: number | undefined };
   isOpen: boolean;
 }
 
 /** How many there are of what the tab is about. The settings are about the devtools. */
 function TabCount({ counts, tab }: Pick<HeaderProps, 'counts'> & { tab: Tab }) {
-  return tab === 'settings' ? null : <span>{formatCount(counts[tab])}</span>;
+  const count = tab === 'settings' ? undefined : counts[tab];
+  return count === undefined ? null : <span>{formatCount(count)}</span>;
 }
 
 /**
@@ -67,7 +69,7 @@ export function Header({ counts, isOpen }: HeaderProps) {
 
   const isInRow = (item: (typeof TABS)[number], i: number) =>
     // An app does not have to use systems, and then their tab has nothing to show.
-    i < 3 || item === active || (item.tab === 'systems' && counts.systems > 0);
+    i < 3 || item === active || (item.tab === 'systems' && counts.systems);
 
   return (
     <div className={styles.tabs}>
@@ -92,7 +94,7 @@ export function Header({ counts, isOpen }: HeaderProps) {
                 <Icon />
               </RowIcon>
               <RowName>{title}</RowName>
-              {tab !== 'settings' && <RowCount>{counts[tab]}</RowCount>}
+              {tab !== 'settings' && <RowCount>{counts[tab] ?? 'off'}</RowCount>}
             </Row>
           </Fragment>
         ))}

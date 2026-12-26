@@ -1,0 +1,32 @@
+.switch {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 22px;
+  height: 12px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  transition: background 0.15s;
+}
+
+/* The knob */
+.switch::before {
+  content: '';
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+  transition:
+    translate 0.15s,
+    background 0.15s;
+}
+
+.on {
+  background: var(--accent);
+}
+
+.on::before {
+  translate: 10px;
+  background: var(--text);
+}

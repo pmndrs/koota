@@ -8,13 +8,14 @@
   --width: var(--panel-width);
   --height: calc(var(--header-height) + var(--content-height));
   position: fixed;
-  left: max(0px, min(var(--x), 100vw - var(--width)));
-  top: max(0px, min(var(--y), 100vh - var(--height) - 2px));
+  left: max(0px, min(var(--x), 100vw - var(--width) * var(--scale)));
+  top: max(0px, min(var(--y), 100vh - (var(--height) + 2px) * var(--scale)));
   z-index: 99999;
   font-family: var(--font);
   font-size: var(--text-base);
   color: var(--text);
   user-select: none;
+  transform: scale(var(--scale));
   transform-origin: top left;
 }
 

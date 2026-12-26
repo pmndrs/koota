@@ -29,11 +29,12 @@ import {
   ShowsTraits,
   ShowsWorld,
   ShowsWorlds,
+  tabs,
 } from '../../navigation/traits';
 import { panelActions } from '../../panel/actions';
-import { IsOpen } from '../../panel/traits';
+import { IsOpen, Scale } from '../../panel/traits';
 import { runSchedule } from '../../schedule';
-import type { Editor } from '../../source/editors';
+import { type Editor, isEditor } from '../../source/editors';
 import { readQueriesInUse } from '../../systems/system-info';
 import { getTraitType } from '../../traits/trait-info';
 import { createWorld } from '../../world';
@@ -45,12 +46,11 @@ import { onTick } from './clock';
 import { EntityDetail } from './entities/entity-detail';
 import { WorldEntityList } from './entities/entity-list';
 import { Header } from './header';
-import { keepPanel, readKeptPanel } from './kept-panel';
+import { keptPanel, keptSettings } from './kept';
 import { QueryDetail } from './queries/query-detail';
 import { WorldQueryList } from './queries/query-list';
 import { RelationGraph } from './relations/relation-graph';
 import { Settings } from './settings/settings';
-import { readKeptEditor } from './source/kept-editor';
 import { SystemDetail } from './systems/system-detail';
 import { SystemList } from './systems/system-list';
 import { useRecording } from './systems/use-recording';
@@ -79,11 +79,14 @@ export interface DevtoolsProps {
 export function Devtools({ world: input, defaultOpen = true, editor, ...options }: DevtoolsProps) {
   const apps = Array.isArray(input) ? (input as readonly World[]) : [input as World];
   const [world] = useState(() => {
-    const kept = readKeptPanel();
+    const { isOpen = defaultOpen, tab } = keptPanel.read();
+    const settings = keptSettings.read();
     return createWorld(apps, {
-      isOpen: kept.isOpen ?? defaultOpen,
-      tab: kept.tab,
-      editor: readKeptEditor() ?? editor,
+      ...settings,
+      isOpen,
+      // What another version has kept may be gone.
+      tab: tab && tab in tabs ? tab : undefined,
+      editor: isEditor(settings.editor) ? settings.editor : editor,
     });
   });
 
@@ -113,7 +116,7 @@ type InspectorProps = Pick<DevtoolsProps, 'defaultPosition'>;
 
 /** The panel, once there is a world to inspect. */
 function Inspector({ defaultPosition = { x: 16, y: 16 } }: InspectorProps) {
-  const [position] = useState(() => readKeptPanel().position ?? defaultPosition);
+  const [position] = useState(() => keptPanel.read().position ?? defaultPosition);
   const inspected = useTarget(usePanel(), Inspects);
   const app = useTrait(inspected, AppWorld);
   if (!app) return null;
@@ -149,7 +152,7 @@ function Inspected({ app, defaultPosition }: Required<InspectorProps> & { app: W
     queries: recording ? readQueriesInUse(recording).length : queries,
     worlds: useTrait(panel, AppWorlds)!.length,
     traits: traits.length,
-    systems: recording?.systems.size ?? 0,
+    systems: recording?.systems.size,
     relations: relationTraits.length,
   };
   // Any screen can show the name of an entity.
@@ -158,7 +161,7 @@ function Inspected({ app, defaultPosition }: Required<InspectorProps> & { app: W
   const world = useWorld();
   const screen = useMachine(panel, Screen);
   const tab = getTab(world);
-  useEffect(() => keepPanel({ isOpen, tab }), [isOpen, tab]);
+  useEffect(() => keptPanel.keep({ isOpen, tab }), [isOpen, tab]);
 
   /** The key tells the pages of one kind apart, so each starts at its top. */
   const renderScreen = (): ReactElement => {
@@ -209,8 +212,9 @@ function Inspected({ app, defaultPosition }: Required<InspectorProps> & { app: W
   return (
     <Panel
       defaultPosition={defaultPosition}
-      onMoved={(position) => keepPanel({ position })}
+      onMoved={(position) => keptPanel.keep({ position })}
       isOpen={isOpen}
+      scale={useTrait(panel, Scale)!.value}
       header={<Header counts={counts} isOpen={isOpen} />}
     >
       <KeptState.Provider value={world.get(panel, ScreenMemory)!}>

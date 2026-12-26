@@ -3,6 +3,9 @@ import { machine, trait } from '@koota/core';
 /** The panel. What it shows and points at is kept on its entity. */
 export const Panel = trait();
 
+/** How large the panel shows. */
+export const Scale = trait({ value: 1 });
+
 export const IsOpen = trait();
 /** Only the tab on screen is left of the panel. */
 export const IsMinimized = trait();

@@ -35,19 +35,11 @@
   font-variant-numeric: tabular-nums;
 }
 
-.input {
-  all: unset;
-}
-
-.value,
-.input {
+.value {
   box-sizing: border-box;
   flex: 1 1 0;
   min-width: 0;
   padding: 0 2px;
-}
-
-.value {
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -62,16 +54,4 @@
 
 .boolean {
   color: var(--tone-sky);
-}
-
-.input {
-  height: var(--row-height);
-  border-radius: var(--radius-sm);
-  background: var(--surface-1);
-  text-overflow: ellipsis;
-  cursor: text;
-}
-
-.input:focus {
-  box-shadow: inset 0 0 0 1px var(--accent);
 }

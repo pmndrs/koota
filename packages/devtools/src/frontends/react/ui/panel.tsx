@@ -4,7 +4,7 @@ import type {
   PointerEvent,
   ReactNode,
 } from 'react';
-import { createContext, useEffect, useState } from 'react';
+import { createContext, useState } from 'react';
 import { cx } from './cx';
 import styles from './panel.module.css';
 import theme from './theme.module.css';
@@ -13,30 +13,6 @@ import { useTooltips } from './use-tooltips';
 
 /** The element of the panel, for overlays that cover it. */
 export const PanelContext = createContext<HTMLDivElement | null>(null);
-
-/**
- * Cmd or Ctrl with plus, minus and zero scale the whole panel, which keeps it
- * readable on dense displays without touching the host page's zoom.
- */
-function useZoomShortcuts() {
-  const [zoom, setZoom] = useState(1);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (!e.metaKey && !e.ctrlKey) return;
-      if (e.key === '+' || e.key === '=') setZoom((prev) => Math.min(prev + 0.1, 2));
-      else if (e.key === '-') setZoom((prev) => Math.max(prev - 0.1, 0.5));
-      else if (e.key === '0') setZoom(1);
-      else return;
-      e.preventDefault();
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
-
-  return zoom;
-}
 
 /** Keeps what is typed in the panel from the app, which may steer by the same keys. */
 function keepTyping(e: ReactKeyboardEvent) {
@@ -52,13 +28,14 @@ interface PanelProps {
   /** Hears where a drag has left the panel. */
   onMoved: (position: { x: number; y: number }) => void;
   isOpen: boolean;
+  scale: number;
 }
 
-/** The floating window. It owns its position and its zoom. */
-export function Panel({ header, children, defaultPosition, onMoved, isOpen }: PanelProps) {
+/** The floating window. It owns its position. */
+export function Panel(props: PanelProps) {
+  const { header, children, defaultPosition, onMoved, isOpen, scale } = props;
   const [element, setElement] = useState<HTMLDivElement | null>(null);
   const [position, setPosition] = useState(defaultPosition);
-  const zoom = useZoomShortcuts();
   const tooltips = useTooltips();
 
   const startDrag = (e: PointerEvent<HTMLDivElement>) => {
@@ -79,7 +56,7 @@ export function Panel({ header, children, defaultPosition, onMoved, isOpen }: Pa
           {
             '--x': `${position.x}px`,
             '--y': `${position.y}px`,
-            transform: `scale(${zoom})`,
+            '--scale': scale,
           } as CSSProperties
         }
         data-koota-devtools-root
