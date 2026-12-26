@@ -2,14 +2,18 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
-  margin-bottom: 2px;
-  padding: 0 var(--edge);
+  height: var(--title-height);
+  padding: 0 var(--edge) 2px;
 }
 
-.title {
-  font-size: var(--text-base);
-  font-weight: 500;
+.body {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(var(--content-height) - var(--title-height));
+}
+
+.content {
+  padding-top: 5px;
 }
 
 .actions {
@@ -60,8 +64,7 @@
   padding-bottom: 2px;
 }
 
-/* Below a header or another section, and as wide as what is in them */
-.header + .section::before,
+/* Below another section, and as wide as what is in it */
 .section + .section::before {
   content: '';
   display: block;

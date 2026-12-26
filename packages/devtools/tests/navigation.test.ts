@@ -1,4 +1,10 @@
-import { $internal, createWorld as createAppWorld, trait, type World } from '@koota/core';
+import {
+  $internal,
+  createWorld as createAppWorld,
+  getEntityId,
+  trait,
+  type World,
+} from '@koota/core';
 import { createWorld as createIsolatedWorld } from '@koota/core/src/isolated';
 import { describe, expect, it } from 'vitest';
 import {
@@ -9,10 +15,12 @@ import {
   Screen,
   worldActions,
 } from '../src';
-import { getScreen, getTab, isAtHome } from '../src/navigation/screen';
+import { getBackName, getScreen, getTab, isAtHome } from '../src/navigation/screen';
 import { ShowsEntity, tabs, type Tab } from '../src/navigation/traits';
 import { getPanel } from '../src/panel/panel';
 import { IsOpen } from '../src/panel/traits';
+import { getQueryName } from '../src/queries/queries';
+import { getTraitName } from '../src/traits/trait-info';
 import { getWorldEntity } from '../src/worlds/world-info';
 import { AppWorlds } from '../src/worlds/traits';
 
@@ -31,6 +39,7 @@ function openDevtools(...apps: World[]) {
     tab: () => getTab(world),
     isAtHome: (tab: Tab) => isAtHome(world, tab),
     togglePanel: panelActions(world).toggle,
+    backName: () => getBackName(world),
     entity: () => world.get(panel, ShowsEntity)?.entity,
     isOpen: () => world.has(panel, IsOpen),
     tick: () => runSchedule(world),
@@ -87,6 +96,7 @@ describe('navigation', () => {
     const [query] = app[$internal].queriesHashMap.values();
     const devtools = openDevtools(app);
 
+    devtools.showTab('entities');
     devtools.openEntity(entity);
     other.destroy();
     devtools.tick();
@@ -111,17 +121,66 @@ describe('navigation', () => {
     }
   });
 
+  it('goes back one screen at a time in the tab it started from, until a tab starts over', () => {
+    const app = createAppWorld();
+    const entity = app.spawn(Position);
+    app.query(Position);
+    const [query] = app[$internal].queriesHashMap.values();
+    const devtools = openDevtools(app);
+
+    devtools.showTab('queries');
+    devtools.openQuery(query);
+    // The list it came from is behind its tab.
+    expect(devtools.backName()).toBeNull();
+    devtools.openTrait(Position);
+    expect(devtools.backName()).toBe(getQueryName(app, query));
+    devtools.openQuery(query);
+    devtools.openEntity(entity);
+    for (const screen of [states.query, states.trait, states.query, states.queries]) {
+      expect(devtools.tab()).toBe('queries');
+      devtools.goBack();
+      expect(devtools.screen()).toBe(screen);
+    }
+
+    devtools.openQuery(query);
+    devtools.openEntity(entity);
+    devtools.showTab('traits');
+    devtools.openTrait(Position);
+    devtools.goBack();
+    expect(devtools.screen()).toBe(states.traits);
+  });
+
+  it('goes back past what the app no longer has', () => {
+    const app = createAppWorld();
+    const [first, second] = [app.spawn(Position), app.spawn(Position)];
+    const devtools = openDevtools(app);
+
+    devtools.showTab('traits');
+    devtools.openTrait(Position);
+    devtools.openEntity(first);
+    devtools.openEntity(second);
+    expect(devtools.backName()).toBe(`Entity ${getEntityId(first)}`);
+    first.destroy();
+    expect(devtools.backName()).toBe(getTraitName(Position));
+    second.destroy();
+    devtools.tick();
+    expect(devtools.screen()).toBe(states.trait);
+  });
+
   it('leaves a page of one world when it looks into another', () => {
     // Isolated worlds use the same entity ids.
     const [first, second] = [createIsolatedWorld(), createIsolatedWorld()];
-    const entity = first.spawn();
+    const [entity, other] = [first.spawn(), first.spawn()];
     second.spawn();
     const devtools = openDevtools(first, second);
 
+    devtools.showTab('entities');
     devtools.openEntity(entity);
+    devtools.openEntity(other);
     first.destroy();
     devtools.tick();
     expect(devtools.screen()).toBe(states.entities);
+    expect(devtools.backName()).toBeNull();
 
     // The one world that is left is no list.
     devtools.showTab('worlds');
@@ -158,6 +217,8 @@ describe('navigation', () => {
     expect(devtools.tab()).toBe('entities');
     devtools.openEntity(entity);
     expect(devtools.entity()).toBe(entity);
+    devtools.goBack();
+    expect(devtools.screen()).toBe(states.entities);
 
     devtools.toggleInspect();
     devtools.toggleInspect();

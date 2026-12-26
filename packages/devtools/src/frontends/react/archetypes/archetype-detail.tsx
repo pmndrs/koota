@@ -8,9 +8,9 @@ import { useAppWorld } from '../use-app-world';
 import { Marks } from '../ui/bar';
 import { formatAmount, formatCount } from '../ui/format-count';
 import { formatSize } from '../ui/format-size';
-import { ArchetypeIcon } from '../ui/icons';
-import { Fact, PageFacts, PageHeader, PageTitle, Section } from '../ui/page';
-import { Empty, RowCount, RowIcon, RowValue } from '../ui/row';
+import { Fact, PageBody, PageFacts, PageHeader, Section } from '../ui/page';
+import { Empty, RowCount, RowValue } from '../ui/row';
+import { PageTitle } from '../page-title';
 import { EntityList } from '../entities/entity-list';
 import { QueryList } from '../queries/query-list';
 import { TraitRow } from '../traits/trait-row';
@@ -32,46 +32,45 @@ export function ArchetypeDetail({ archetype }: { archetype: Archetype }) {
   return (
     <>
       <PageHeader>
-        <RowIcon>
-          <ArchetypeIcon />
-        </RowIcon>
         <PageTitle title={title}>{label}</PageTitle>
       </PageHeader>
-      <PageFacts>
-        <Fact label="id">{id}</Fact>
-        <Fact label="rows">{formatCount(entities.length)}</Fact>
-        <Fact label="spare">{formatCount(capacity - entities.length)}</Fact>
-        {size.bytes > 0 && (
-          <Fact label="size" title={`Each row takes ${rowSize}${objects}`}>
-            {formatSize(size)}
-          </Fact>
-        )}
-      </PageFacts>
-      <Section label="Traits" meta={traits.length}>
-        {traits.length === 0 && <Empty>No table traits</Empty>}
-        {traits.map((trait) => (
-          <TraitRow key={trait.id} trait={trait}>
-            <RowValue>{getTraitColumns(trait).join(', ')}</RowValue>
-          </TraitRow>
-        ))}
-      </Section>
-      {sparse.length > 0 && (
-        <Section label="Sparse" meta={sparse.length}>
-          {sparse.map(([trait, { count, shares }]) => (
-            <TraitRow key={trait.id} trait={trait} bar={<Marks shares={shares} />}>
-              <RowCount title={`${formatCount(count)} of ${formatAmount(entities.length, 'row')}`}>
-                {count}
-              </RowCount>
+      <PageBody>
+        <PageFacts>
+          <Fact label="id">{id}</Fact>
+          <Fact label="rows">{formatCount(entities.length)}</Fact>
+          <Fact label="spare">{formatCount(capacity - entities.length)}</Fact>
+          {size.bytes > 0 && (
+            <Fact label="size" title={`Each row takes ${rowSize}${objects}`}>
+              {formatSize(size)}
+            </Fact>
+          )}
+        </PageFacts>
+        <Section label="Traits" meta={traits.length}>
+          {traits.length === 0 && <Empty>No table traits</Empty>}
+          {traits.map((trait) => (
+            <TraitRow key={trait.id} trait={trait}>
+              <RowValue>{getTraitColumns(trait).join(', ')}</RowValue>
             </TraitRow>
           ))}
         </Section>
-      )}
-      <Section label="Queries" meta={queries.length}>
-        <QueryList queries={queries} />
-      </Section>
-      <Section label="Entities" meta={entities.length}>
-        <EntityList entities={entities} />
-      </Section>
+        {sparse.length > 0 && (
+          <Section label="Sparse" meta={sparse.length}>
+            {sparse.map(([trait, { count, shares }]) => (
+              <TraitRow key={trait.id} trait={trait} bar={<Marks shares={shares} />}>
+                <RowCount title={`${formatCount(count)} of ${formatAmount(entities.length, 'row')}`}>
+                  {count}
+                </RowCount>
+              </TraitRow>
+            ))}
+          </Section>
+        )}
+        <Section label="Queries" meta={queries.length}>
+          <QueryList queries={queries} />
+        </Section>
+        <Section label="Entities" meta={entities.length}>
+          <EntityList entities={entities} />
+        </Section>
+      </PageBody>
     </>
   );
 }

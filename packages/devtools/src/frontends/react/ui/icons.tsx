@@ -131,7 +131,7 @@ export function OpenIcon(props: IconProps) {
 }
 
 export function BackIcon(props: IconProps) {
-  return <Lines {...props} d="M13 8H3M7 4L3 8l4 4" />;
+  return <Lines {...props} d="M10 3L5 8l5 5" />;
 }
 
 export function SourceIcon(props: IconProps) {

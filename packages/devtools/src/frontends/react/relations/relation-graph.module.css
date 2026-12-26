@@ -2,7 +2,5 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  height: var(--content-height);
-  overflow: hidden;
-  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+  height: calc(var(--content-height) - var(--title-height));
 }

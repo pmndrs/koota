@@ -151,7 +151,8 @@ describe('Devtools', () => {
     second.remove(IsDevtoolsSelected);
     refresh();
     expect(getTitle(second)).toBeNull();
-    expect(screen.getByLabelText('Spawn entity')).toBeTruthy();
+    // Back on the list of the tab it was selected from.
+    expect(screen.getByLabelText('Filter traits')).toBeTruthy();
   });
 
   it('names an entity by its identifier and finds it by name or id', () => {
@@ -306,6 +307,30 @@ describe('Devtools', () => {
     fireEvent.click(screen.getByTitle(`${getTraitName(Health)}, ${getTraitName(IsPlayer)}`));
     expect(within(getFact('rows')).getByText('1')).toBeTruthy();
     expect(within(getFact('spare')).getByText('3')).toBeTruthy();
+  });
+
+  it('goes back to a query as it was left', () => {
+    // Lists only render the rows in view, and jsdom has no layout.
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(500);
+    const world = createWorld();
+    world.spawn(Health, IsPlayer);
+    world.query(Health, IsPlayer);
+    render(<Devtools world={world} />);
+
+    openTab('Queries');
+    const name = `${getTraitName(Health)}, ${getTraitName(IsPlayer)}`;
+    refresh();
+    fireEvent.click(screen.getByText(name));
+    expect(screen.queryByLabelText(/^Back/)).toBeNull();
+    fireEvent.click(screen.getByText('Archetypes'));
+    expect(screen.queryByTitle(name)).toBeNull();
+    fireEvent.click(screen.getByText(getTraitName(Health)));
+    expect(getFact('storage')).toBeTruthy();
+
+    fireEvent.click(screen.getByLabelText(`Back to ${name}`));
+    expect(screen.getByText('Terms')).toBeTruthy();
+    expect(screen.queryByTitle(name)).toBeNull();
+    expect(screen.queryByLabelText(/^Back/)).toBeNull();
   });
 
   it('shows how full and how large each table is and which of its entities have sparse traits', () => {

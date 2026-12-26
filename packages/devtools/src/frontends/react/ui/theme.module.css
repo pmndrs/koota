@@ -13,6 +13,8 @@
   --text-base: 12px;
 
   --bg-panel: #181818;
+  /* The header once something is under it */
+  --bg-header: #1d1d1d;
   --surface-1: rgba(255, 255, 255, 0.05);
   --surface-2: rgba(255, 255, 255, 0.1);
   --surface-3: rgba(255, 255, 255, 0.15);
@@ -47,6 +49,8 @@
   --edge: 8px;
   --indent: 12px;
   --header-height: 32px;
+  /* The line below the tabs, which is part of the header to look at */
+  --title-height: 26px;
 
   --panel-width: 260px;
   /* A short window gets a shorter panel, with the same margin below it as above */

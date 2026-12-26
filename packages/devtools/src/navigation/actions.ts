@@ -6,12 +6,24 @@ import type { Query } from '../queries/queries';
 import { worldActions } from '../worlds/actions';
 import { getInspectedWorld } from '../worlds/inspected-world';
 import { getWorldEntity } from '../worlds/world-info';
-import { getHome, getTab, isAtHome, isGone, isInspecting } from './screen';
 import {
+  getHome,
+  getLastScreen,
+  getTab,
+  isAtHome,
+  isGone,
+  isInspecting,
+  readScreen,
+  readTrail,
+} from './screen';
+import {
+  LeftBy,
   PicksEntity,
   Screen,
+  ScreenMemory,
   type ScreenState,
   ShowsArchetype,
+  ShowsEntities,
   ShowsEntity,
   ShowsQuery,
   ShowsTrait,
@@ -27,21 +39,48 @@ export const navigationActions = createActions((world) => {
   const { inspect } = worldActions(world);
   const { open: openPanel, toggle: togglePanel } = panelActions(world);
 
-  const enter = (screen: MachineStateInput<ScreenState>) => {
-    Screen.enter(world, getPanel(world), screen);
+  const enter = (screen: MachineStateInput<ScreenState>, memory = new Map<string, unknown>()) => {
+    const panel = getPanel(world);
+    world.set(panel, ScreenMemory, memory);
+    Screen.enter(world, panel, screen);
   };
 
-  const showTab = (tab: Tab) => enter(getHome(world, tab));
+  /** Goes somewhere that is a start of its own, with no way back from it. */
+  const startAt = (screen: MachineStateInput<ScreenState>) => {
+    for (const left of readTrail(world)) world.destroy(left);
+    enter(screen);
+  };
 
-  /** Leaves a page for the list it belongs to. */
+  const showTab = (tab: Tab) => startAt(getHome(world, tab));
+
+  /** Leaves a page for the list of its tab. */
   const close = () => showTab(getTab(world));
 
+  /** Returns to the screen that led here, past those the app no longer has anything for. */
+  const goBack = () => {
+    const last = getLastScreen(world);
+    if (last === undefined) return close();
+    const [screen, memory] = [readScreen(world, last), world.get(last, ScreenMemory)!];
+    const trail = readTrail(world);
+    for (const left of trail.slice(trail.indexOf(last))) world.destroy(left);
+    enter(screen, memory);
+  };
+
   const closeGone = () => {
-    if (isGone(world)) close();
+    if (isGone(world)) goBack();
   };
 
   /** A row can be a moment behind the app, so what it opens may be gone already. */
   const open = (page: MachineStateInput<ScreenState>) => {
+    const panel = getPanel(world);
+    const trail = readTrail(world);
+    // An app can select one entity after another for as long as it runs. Where it started says
+    // which tab it is in.
+    if (trail.length === 50) world.destroy(trail[1]);
+    // The way back is not to pick another entity in the app.
+    const screen = isInspecting(world) ? ShowsEntities : readScreen(world, panel);
+    world.spawn(Screen, screen, ScreenMemory(world.get(panel, ScreenMemory)!), LeftBy(panel));
+
     enter(page);
     closeGone();
   };
@@ -50,6 +89,7 @@ export const navigationActions = createActions((world) => {
     showTab,
     close,
     closeGone,
+    goBack,
 
     /** The tab that is already on screen has nowhere to go, so picking it puts the panel away. */
     pickTab: (tab: Tab) => {
@@ -61,12 +101,12 @@ export const navigationActions = createActions((world) => {
     toggleInspect: () => {
       if (isInspecting(world)) return close();
       openPanel();
-      enter(PicksEntity);
+      startAt(PicksEntity);
     },
 
     openWorld: (appWorld: Entity) => {
       inspect(appWorld);
-      enter(ShowsWorld);
+      open(ShowsWorld);
     },
 
     /** The entity that a world keeps its own traits on is that world. */

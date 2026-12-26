@@ -1,9 +1,9 @@
-import { useState } from 'react';
 import { getQueryName, type Query } from '../../../queries/queries';
 import { useWorldQueries } from '../use-app-data';
 import { useAppWorld } from '../use-app-world';
+import { PageBody, PageHeader } from '../ui/page';
 import { TextInput } from '../ui/text-input';
-import { Toolbar } from '../ui/toolbar';
+import { useKeptState } from '../ui/use-kept-state';
 import { VirtualList } from '../ui/virtual-list';
 import { QueryRow } from './query-row';
 
@@ -22,17 +22,19 @@ export function QueryList({ queries }: { queries: Query[] }) {
 export function WorldQueryList() {
   const world = useAppWorld();
   const queries = useWorldQueries(world);
-  const [text, setText] = useState('');
+  const [text, setText] = useKeptState('search', '');
   const matches = queries.filter((query) =>
     getQueryName(world, query).toLowerCase().includes(text.toLowerCase())
   );
 
   return (
     <>
-      <Toolbar>
+      <PageHeader>
         <TextInput value={text} onChange={setText} placeholder="Search by trait" />
-      </Toolbar>
-      <QueryList queries={matches} />
+      </PageHeader>
+      <PageBody>
+        <QueryList queries={matches} />
+      </PageBody>
     </>
   );
 }

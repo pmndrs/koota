@@ -1,23 +1,55 @@
-import type { ReactNode } from 'react';
-import { useState } from 'react';
+import { type ReactNode, useContext, useEffect } from 'react';
 import { CutText } from './cut-text';
 import { cx } from './cx';
 import { Chevron } from './icons';
 import styles from './page.module.css';
+import { PanelContext } from './panel';
 import { Row, RowIcon, RowMeta } from './row';
+import { ScrollArea, useScrollRef } from './scroll-area';
+import { useKeptState } from './use-kept-state';
 
 interface PartProps {
   children: ReactNode;
   title?: string;
 }
 
-/** The first line of a page: the glyph or badge of the rows that lead here, a title and actions. */
+/** The line of a page that stays below the tabs: a title or a search, and actions. */
 export function PageHeader({ children }: { children: ReactNode }) {
   return <div className={styles.header}>{children}</div>;
 }
 
-export function PageTitle(props: PartProps) {
-  return <CutText {...props} className={styles.title} />;
+/** Turns the header lighter over the first bit that the page moves under it. */
+function HeaderShade() {
+  const panel = useContext(PanelContext);
+  const viewportRef = useScrollRef();
+
+  useEffect(() => {
+    if (!panel) return;
+    const viewport = viewportRef.current!;
+    const update = () => {
+      panel.style.setProperty('--scrolled', String(Math.min(viewport.scrollTop / 14, 1)));
+    };
+    update();
+    viewport.addEventListener('scroll', update, { passive: true });
+    return () => {
+      viewport.removeEventListener('scroll', update);
+      panel.style.removeProperty('--scrolled');
+    };
+  }, [panel, viewportRef]);
+
+  return null;
+}
+
+/** The rest of a page, which scrolls. */
+export function PageBody({ children }: { children: ReactNode }) {
+  return (
+    <div className={styles.body}>
+      <ScrollArea keptAs="scroll">
+        <HeaderShade />
+        <div className={styles.content}>{children}</div>
+      </ScrollArea>
+    </div>
+  );
 }
 
 /** What there is to do here, as icons at the right edge. */
@@ -56,10 +88,10 @@ interface SectionProps {
   children: ReactNode;
 }
 
-/** A part of a page, with a line between it and a header or section above. Whatever is inside is one tree of rows. */
+/** A part of a page, with a line between it and a section above. Whatever is inside is one tree of rows. */
 export function Section(props: SectionProps) {
   const { label, meta, info, defaultOpen = true, children } = props;
-  const [isOpen, setIsOpen] = useState(defaultOpen);
+  const [isOpen, setIsOpen] = useKeptState(`section:${label}`, defaultOpen);
 
   return (
     <div className={styles.section}>

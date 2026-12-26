@@ -43,7 +43,7 @@ export function subscribeHighlight(world: World) {
     tagApp(world, previous && 'entity' in previous ? { hovered: previous.entity } : {});
   });
 
-  world.onTransition(Screen, (panel, from, to, previous) => {
+  world.onTransition(getPanel(world), Screen, (panel, from, to, previous) => {
     tagApp(world, previous && 'entity' in previous ? { selected: previous.entity } : {});
     // The rows of the last screen are gone. In the app the mouse may still be on an entity, which
     // counts for as long as the panel inspects.

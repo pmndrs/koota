@@ -1,5 +1,5 @@
 import type { Trait } from '@koota/core';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import {
   compareTraitNames,
   getTraitType,
@@ -10,9 +10,11 @@ import { useTraitCounts } from '../use-app-data';
 import { useAppWorld } from '../use-app-world';
 import { Button } from '../ui/button';
 import { FilterIcon } from '../ui/icons';
+import { PageBody, PageHeader } from '../ui/page';
 import { Empty, RowCount } from '../ui/row';
 import { TextInput } from '../ui/text-input';
 import { Toolbar } from '../ui/toolbar';
+import { useKeptState } from '../ui/use-kept-state';
 import { TraitRow } from './trait-row';
 
 const TRAIT_TYPES: TraitType[] = ['tag', 'soa', 'aos', 'rel', 'id', 'fsm'];
@@ -20,11 +22,11 @@ const TRAIT_TYPES: TraitType[] = ['tag', 'soa', 'aos', 'rel', 'id', 'fsm'];
 export function TraitList({ traits }: { traits: Trait[] }) {
   const world = useAppWorld();
   const counts = useTraitCounts(world);
-  const [text, setText] = useState('');
-  const [showFilters, setShowFilters] = useState(false);
+  const [text, setText] = useKeptState('search', '');
+  const [showFilters, setShowFilters] = useKeptState('filters', false);
   // Each filter narrows the list, so with none picked every trait shows.
-  const [types, setTypes] = useState<Set<TraitType>>(new Set());
-  const [onlyUsed, setOnlyUsed] = useState(false);
+  const [types, setTypes] = useKeptState('types', new Set<TraitType>());
+  const [onlyUsed, setOnlyUsed] = useKeptState('used', false);
 
   const toggleType = (type: TraitType) => {
     setTypes((prev) => {
@@ -48,7 +50,7 @@ export function TraitList({ traits }: { traits: Trait[] }) {
 
   return (
     <>
-      <Toolbar>
+      <PageHeader>
         <TextInput value={text} onChange={setText} placeholder="Search traits" />
         <Button
           icon
@@ -59,32 +61,33 @@ export function TraitList({ traits }: { traits: Trait[] }) {
         >
           <FilterIcon />
         </Button>
-      </Toolbar>
-
-      {showFilters && (
-        <Toolbar>
-          {TRAIT_TYPES.map((type) => (
-            <Button key={type} active={types.has(type)} onClick={() => toggleType(type)}>
-              {type}
+      </PageHeader>
+      <PageBody>
+        {showFilters && (
+          <Toolbar>
+            {TRAIT_TYPES.map((type) => (
+              <Button key={type} active={types.has(type)} onClick={() => toggleType(type)}>
+                {type}
+              </Button>
+            ))}
+            <Button
+              active={onlyUsed}
+              title="Only traits that an entity has"
+              onClick={() => setOnlyUsed(!onlyUsed)}
+            >
+              used
             </Button>
-          ))}
-          <Button
-            active={onlyUsed}
-            title="Only traits that an entity has"
-            onClick={() => setOnlyUsed(!onlyUsed)}
-          >
-            used
-          </Button>
-        </Toolbar>
-      )}
+          </Toolbar>
+        )}
 
-      {visibleTraits.length === 0 && <Empty>No traits</Empty>}
+        {visibleTraits.length === 0 && <Empty>No traits</Empty>}
 
-      {visibleTraits.map((trait) => (
-        <TraitRow key={trait.id} trait={trait}>
-          <RowCount>{counts.get(trait) ?? 0}</RowCount>
-        </TraitRow>
-      ))}
+        {visibleTraits.map((trait) => (
+          <TraitRow key={trait.id} trait={trait}>
+            <RowCount>{counts.get(trait) ?? 0}</RowCount>
+          </TraitRow>
+        ))}
+      </PageBody>
     </>
   );
 }

@@ -3,7 +3,7 @@ import { createWorld as createIsolatedWorld } from '@koota/core/src/isolated';
 import { subscribeHighlight } from './highlight/systems';
 import { Pointer } from './highlight/traits';
 import { subscribeScreenClose } from './navigation/systems';
-import { Screen } from './navigation/traits';
+import { Screen, ScreenMemory, Trail } from './navigation/traits';
 import { IsMinimized, IsOpen, Panel } from './panel/traits';
 import { worldActions } from './worlds/actions';
 import { AppWorlds } from './worlds/traits';
@@ -14,7 +14,8 @@ import { AppWorlds } from './worlds/traits';
  */
 export function createWorld(apps: readonly World[], { isOpen = true } = {}): World {
   const world = createIsolatedWorld();
-  world.spawn(Panel, AppWorlds, Screen, Pointer, isOpen ? IsOpen : IsMinimized);
+  const visibility = isOpen ? IsOpen : IsMinimized;
+  world.spawn(Panel, AppWorlds, Screen, ScreenMemory, Trail, Pointer, visibility);
   subscribeScreenClose(world);
   subscribeHighlight(world);
   worldActions(world).list(apps);

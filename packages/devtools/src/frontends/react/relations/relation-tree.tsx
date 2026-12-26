@@ -1,6 +1,5 @@
 import type { Entity } from '@koota/core';
 import { useActions } from '@koota/react';
-import { useState } from 'react';
 import { getEntityInfo } from '../../../entities/entity-info';
 import { membershipRevision } from '../../../changes/revision';
 import { highlightActions } from '../../../highlight/actions';
@@ -12,6 +11,7 @@ import { Button } from '../ui/button';
 import { Fold } from '../ui/fold';
 import { Chevron } from '../ui/icons';
 import { Row, RowCount, RowIcon, RowKey, RowMeta, RowName } from '../ui/row';
+import { useKeptState } from '../ui/use-kept-state';
 import { VirtualList } from '../ui/virtual-list';
 import { EntityGlyph } from '../entities/entity-glyph';
 import { EntityList } from '../entities/entity-list';
@@ -35,7 +35,7 @@ export function RelationTree({ relation }: RelationTreeProps) {
   const { hover, unhover } = useActions(highlightActions);
   const pointed = usePointed();
   const { openEntity } = useActions(navigationActions);
-  const [collapsed, setCollapsed] = useState<ReadonlySet<Entity>>(new Set());
+  const [collapsed, setCollapsed] = useKeptState<ReadonlySet<Entity>>('collapsed', new Set());
   useWorldVersion(world, membershipRevision);
 
   const tree = buildTree(world, relation);

@@ -1,6 +1,5 @@
 import type { Trait } from '@koota/core';
 import { useActions } from '@koota/react';
-import { useState } from 'react';
 import {
   type ArchetypeGroup,
   type ArchetypeNode,
@@ -22,6 +21,7 @@ import { formatAmount, formatCount } from '../ui/format-count';
 import { withSize } from '../ui/format-size';
 import { Chevron, UnfoldIcon } from '../ui/icons';
 import { Row, RowCount, RowIcon, RowKey, RowName, RowStack } from '../ui/row';
+import { useKeptState } from '../ui/use-kept-state';
 import { VirtualList } from '../ui/virtual-list';
 
 type Item =
@@ -79,11 +79,11 @@ export function ArchetypeList({ archetypes, sparse }: ArchetypeListProps) {
   const { openArchetype } = useActions(navigationActions);
   const world = useAppWorld();
   const { stored, unused } = readArchetypeGroups(world);
-  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const [open, setOpen] = useKeptState<ReadonlySet<string>>('archetypes', new Set());
   const largest = Math.max(...archetypes.map(({ capacity }) => capacity));
 
   // Some entities change archetype all the time, so one that was in use keeps its row.
-  const [seen] = useState(() => new WeakSet<Archetype>());
+  const [seen] = useKeptState('seen', () => new WeakSet<Archetype>());
   for (const archetype of archetypes) if (archetype.entities.length > 0) seen.add(archetype);
 
   const toggle = (id: string) => {
@@ -178,7 +178,7 @@ export function ArchetypeList({ archetypes, sparse }: ArchetypeListProps) {
           {type === 'toggle' && (isOpen ? 'hide ' : 'show ')}
           {label}
         </RowKey>
-        <Chip>{formatCount(count)}</Chip>
+        <Chip>{count}</Chip>
       </Row>
     );
   };

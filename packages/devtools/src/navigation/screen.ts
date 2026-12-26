@@ -1,9 +1,13 @@
-import type { Trait, World } from '@koota/core';
+import type { Entity, MachineStateInput, Trait, World } from '@koota/core';
+import { getArchetypeName } from '../archetypes/archetype-groups';
 import { hasArchetype } from '../archetypes/archetypes';
+import { getEntityInfo } from '../entities/entity-info';
 import { getPanel } from '../panel/panel';
-import { hasQuery } from '../queries/queries';
+import { getQueryName, hasQuery } from '../queries/queries';
+import { getTraitName } from '../traits/trait-info';
 import { getInspectedWorld } from '../worlds/inspected-world';
 import { AppWorlds } from '../worlds/traits';
+import { getWorldName } from '../worlds/world-info';
 import {
   PicksEntity,
   Screen,
@@ -16,16 +20,46 @@ import {
   ShowsWorlds,
   type Tab,
   tabs,
+  Trail,
 } from './traits';
 
-export function getScreen(world: World): ScreenState {
-  return Screen.current(world, getPanel(world))!;
+// A screen is on the panel, or on an entity of its own once it was left.
+
+export function getScreen(world: World, on = getPanel(world)): ScreenState {
+  return Screen.current(world, on)!;
 }
 
-export function getTab(world: World): Tab {
-  const screen = getScreen(world);
+/** The screen with what it is about, to enter it again. */
+export function readScreen(world: World, on: Entity): MachineStateInput<ScreenState> {
+  const screen: Trait = getScreen(world, on);
+  const about = world.get(on, screen);
+  return (about === undefined ? screen : screen(about)) as MachineStateInput<ScreenState>;
+}
+
+/** The tab with the list of what a screen is about. */
+function getOwnTab(world: World, on: Entity): Tab {
+  const screen = getScreen(world, on);
   const names = Object.keys(tabs) as Tab[];
   return names.find((tab) => (tabs[tab] as readonly Trait[]).includes(screen))!;
+}
+
+/** The screens that led here, the last of them at the end. */
+export function readTrail(world: World): Entity[] {
+  return world.get(getPanel(world), Trail)!.toArray();
+}
+
+/**
+ * The tab that the screen was reached from, which stays while one page leads to another. Only the
+ * page of a world is always in the tab of the world.
+ */
+export function getTab(world: World): Tab {
+  const isPage = (on: Entity) => {
+    const screen: Trait = getScreen(world, on);
+    return [ShowsEntity, ShowsTrait, ShowsArchetype, ShowsQuery].some((page) => page === screen);
+  };
+  const panel = getPanel(world);
+  const start = [...readTrail(world), panel].findLast((on) => !isPage(on));
+  return getOwnTab(world, start ?? panel);
 }
 
 function hasOneWorld(world: World): boolean {
@@ -46,22 +80,58 @@ export function isInspecting(world: World): boolean {
 }
 
 /** Whether the app no longer has what the screen is about. */
-export function isGone(world: World): boolean {
-  const panel = getPanel(world);
+export function isGone(world: World, on = getPanel(world)): boolean {
   const app = getInspectedWorld(world);
   if (app === undefined) return false;
-  switch (getScreen(world)) {
+  switch (getScreen(world, on)) {
     case ShowsWorlds:
       return hasOneWorld(world);
     case ShowsEntity:
-      return !app.has(world.get(panel, ShowsEntity)!.entity);
+      return !app.has(world.get(on, ShowsEntity)!.entity);
     case ShowsTrait:
-      return !app.traits.has(world.get(panel, ShowsTrait)!.trait);
+      return !app.traits.has(world.get(on, ShowsTrait)!.trait);
     case ShowsArchetype:
-      return !hasArchetype(app, world.get(panel, ShowsArchetype)!.archetype);
+      return !hasArchetype(app, world.get(on, ShowsArchetype)!.archetype);
     case ShowsQuery:
-      return !hasQuery(app, world.get(panel, ShowsQuery)!.query);
+      return !hasQuery(app, world.get(on, ShowsQuery)!.query);
     default:
       return false;
   }
+}
+
+/** The last screen on the trail that is still about something. */
+export function getLastScreen(world: World): Entity | undefined {
+  return readTrail(world).findLast((left) => !isGone(world, left));
+}
+
+/** The name of what a screen is about, or of the list that it is. */
+function getScreenName(world: World, on: Entity): string {
+  const app = getInspectedWorld(world)!;
+  switch (getScreen(world, on)) {
+    case ShowsWorld:
+      return getWorldName(app);
+    case ShowsEntity:
+      return getEntityInfo(app, world.get(on, ShowsEntity)!.entity).label;
+    case ShowsTrait:
+      return getTraitName(world.get(on, ShowsTrait)!.trait);
+    case ShowsArchetype:
+      return getArchetypeName(app, world.get(on, ShowsArchetype)!.archetype).label;
+    case ShowsQuery:
+      return getQueryName(app, world.get(on, ShowsQuery)!.query);
+    default: {
+      const tab = getOwnTab(world, on);
+      return tab[0].toUpperCase() + tab.slice(1);
+    }
+  }
+}
+
+/**
+ * What going back leads to, for a page that was opened from somewhere else than its own list. The
+ * list is behind the tab already.
+ */
+export function getBackName(world: World): string | null {
+  const last = getLastScreen(world);
+  const [list] = tabs[getOwnTab(world, getPanel(world))];
+  if (last === undefined || getScreen(world, last) === list) return null;
+  return getScreenName(world, last);
 }
