@@ -92,7 +92,7 @@ export interface DevtoolsProps {
   world: World | readonly World[];
   defaultPosition?: { x: number; y: number };
   defaultOpen?: boolean;
-  /** The editor that source opens in until another is picked in the settings. */
+  /** The editor that source opens in until another is picked in the settings, in place of the open one. */
   editor?: Editor;
 }
 

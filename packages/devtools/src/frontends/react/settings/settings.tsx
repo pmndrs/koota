@@ -1,4 +1,5 @@
 import { useActions, useHas, useTrait, useWorld } from '@koota/react';
+import { useEffect } from 'react';
 import { panelActions } from '../../../panel/actions';
 import { Scale } from '../../../panel/traits';
 import { recordingActions } from '../../../systems/actions';
@@ -15,6 +16,13 @@ import { PercentSetting, PickSetting, SwitchSetting } from './setting';
 export function Settings() {
   const { setScale } = useActions(panelActions);
   const { setRecording } = useActions(recordingActions);
+  const { choice, hasLooked, detect } = useEditorChoice();
+
+  useEffect(() => {
+    void detect();
+    // Once for each visit, since the user may have opened another one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <>
@@ -22,7 +30,7 @@ export function Settings() {
         <PageTitle>Settings</PageTitle>
       </PageHeader>
       <PageBody narrow>
-        <PickSetting unset="Ask" {...useEditorChoice()} />
+        <PickSetting unset={hasLooked ? 'Ask' : undefined} {...choice} />
         <PercentSetting
           label="Scale"
           value={useTrait(usePanel(), Scale)!.value}

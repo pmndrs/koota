@@ -21,7 +21,7 @@ Koota keeps no list of its worlds, so `world` takes one world or an array to pic
 
 Traits, relations, systems and worlds are named after their declarations by the `koota()` plugin from `koota/vite`, which also links each trait and system to its source. Without the plugin they are listed by id.
 
-Source opens in the editor picked in the settings, which are behind the more button. The first time it is opened without one, the panel asks. The `editor` prop sets one for everybody who has not picked. "Running editor" is the first of the list that is open, which the `koota()` plugin finds out, and the panel asks again when none is. All of them open by a link, so none needs its command installed.
+Source opens in the editor you have open, which the `koota()` plugin detects. The settings behind the more button show which one that is, and another can be picked there. With several open, it is the first in the list there. The `editor` prop sets one for everybody who has not picked. Without any of these the panel asks. All of them open by a link, so none needs its command installed.
 
 An entity is named by its identifier, so one with `Name('kris')` shows as kris. A number is an id and not a name. With several identifiers the one defined first names it, and with none it shows as `Entity 5`.
 

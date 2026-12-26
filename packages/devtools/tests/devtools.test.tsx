@@ -946,57 +946,50 @@ describe('Devtools', () => {
     expect(screen.queryByPlaceholderText('Search traits')).toBeNull();
   });
 
-  it('opens source in the editor that was picked', () => {
-    const open = vi.spyOn(window, 'open').mockReturnValue(null);
-    const world = createWorld();
+  describe('opening source', () => {
     const Tracked = Object.assign(trait(), {
       meta: { name: 'Tracked', source: { file: '/src/traits.ts', line: 4, column: 23 } },
     });
-    world.spawn(Tracked);
+    const openSource = async () => {
+      openTab('Traits');
+      fireEvent.click(screen.getByText('Tracked'));
+      await act(async () => fireEvent.click(screen.getByLabelText('Open source')));
+    };
 
-    const { unmount } = render(<Devtools world={world} />);
-    refresh();
-    openTab('Traits');
-    fireEvent.click(screen.getByText('Tracked'));
+    it('uses the editor that is open until another is picked', async () => {
+      const open = vi.spyOn(window, 'open').mockReturnValue(null);
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('cursor'));
+      const world = createWorld();
+      world.spawn(Tracked);
+      const { unmount } = render(<Devtools world={world} />);
+      refresh();
+      await openSource();
+      expect(open).toHaveBeenLastCalledWith('cursor://file/src/traits.ts:4:24', '_self');
 
-    // Only the first time has to ask.
-    fireEvent.click(screen.getByLabelText('Open source'));
-    fireEvent.click(screen.getByText('VS Code'));
-    expect(open).toHaveBeenLastCalledWith('vscode://file/src/traits.ts:4:24', '_self');
-    unmount();
+      openTab('Settings');
+      await act(async () => {});
+      fireEvent.click(screen.getByText('Cursor'));
+      expect(screen.getByRole('button', { name: /^Cursor/, pressed: true })).toBeTruthy();
+      fireEvent.click(screen.getByText('Zed'));
+      unmount();
 
-    render(<Devtools world={world} />);
-    refresh();
-    openTab('Settings');
-    fireEvent.click(screen.getByText('VS Code'));
-    fireEvent.click(screen.getByText('Zed'));
-    openTab('Traits');
-    fireEvent.click(screen.getByText('Tracked'));
-    fireEvent.click(screen.getByLabelText('Open source'));
-    expect(open).toHaveBeenLastCalledWith('zed://file/src/traits.ts:4:24', '_self');
-  });
-
-  it('opens source in the editor that is open', async () => {
-    const open = vi.spyOn(window, 'open').mockReturnValue(null);
-    const reply = vi.spyOn(globalThis, 'fetch');
-    const world = createWorld();
-    const Tracked = Object.assign(trait(), {
-      meta: { name: 'Tracked', source: { file: '/src/traits.ts', line: 4, column: 23 } },
+      render(<Devtools world={world} />);
+      refresh();
+      await openSource();
+      expect(open).toHaveBeenLastCalledWith('zed://file/src/traits.ts:4:24', '_self');
     });
-    world.spawn(Tracked);
-    render(<Devtools world={world} editor="running" />);
-    refresh();
-    openTab('Traits');
-    fireEvent.click(screen.getByText('Tracked'));
 
-    reply.mockResolvedValue(new Response('cursor'));
-    await act(async () => fireEvent.click(screen.getByLabelText('Open source')));
-    expect(open).toHaveBeenLastCalledWith('cursor://file/src/traits.ts:4:24', '_self');
-    expect(screen.queryByText('Zed')).toBeNull();
-
-    reply.mockResolvedValue(new Response(''));
-    await act(async () => fireEvent.click(screen.getByLabelText('Open source')));
-    expect(open).toHaveBeenCalledTimes(1);
-    expect(screen.getByText('none is open')).toBeTruthy();
+    it('asks when no editor is open', async () => {
+      const open = vi.spyOn(window, 'open').mockReturnValue(null);
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(''));
+      const world = createWorld();
+      world.spawn(Tracked);
+      render(<Devtools world={world} />);
+      refresh();
+      await openSource();
+      expect(open).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText('VS Code'));
+      expect(open).toHaveBeenLastCalledWith('vscode://file/src/traits.ts:4:24', '_self');
+    });
   });
 });
