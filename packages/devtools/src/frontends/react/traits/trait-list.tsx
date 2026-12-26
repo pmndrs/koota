@@ -8,22 +8,29 @@ import {
 } from '../../../traits/trait-info';
 import { useTraitCounts } from '../use-app-data';
 import { useAppWorld } from '../use-app-world';
-import { Button } from '../ui/button';
-import { FilterIcon } from '../ui/icons';
+import { Filter, FilterOption } from '../ui/filter';
+import { EntityIcon } from '../ui/icons';
 import { PageBody, PageHeader } from '../ui/page';
 import { Empty, RowCount } from '../ui/row';
 import { TextInput } from '../ui/text-input';
-import { Toolbar } from '../ui/toolbar';
 import { useKeptState } from '../ui/use-kept-state';
 import { TraitRow } from './trait-row';
+import { TraitTypeBadge } from './trait-type-badge';
 
-const TRAIT_TYPES: TraitType[] = ['tag', 'soa', 'aos', 'rel', 'id', 'fsm'];
+/** What the badges stand for. */
+const TRAIT_TYPES: [TraitType, string][] = [
+  ['tag', 'tag'],
+  ['soa', 'struct of arrays'],
+  ['aos', 'array of structs'],
+  ['rel', 'relation'],
+  ['id', 'identifier'],
+  ['fsm', 'machine'],
+];
 
 export function TraitList({ traits }: { traits: Trait[] }) {
   const world = useAppWorld();
   const counts = useTraitCounts(world);
   const [text, setText] = useKeptState('search', '');
-  const [showFilters, setShowFilters] = useKeptState('filters', false);
   // Each filter narrows the list, so with none picked every trait shows.
   const [types, setTypes] = useKeptState('types', new Set<TraitType>());
   const [onlyUsed, setOnlyUsed] = useKeptState('used', false);
@@ -52,34 +59,27 @@ export function TraitList({ traits }: { traits: Trait[] }) {
     <>
       <PageHeader>
         <TextInput value={text} onChange={setText} placeholder="Search traits" />
-        <Button
-          icon
-          active={showFilters || types.size > 0 || onlyUsed}
-          tooltip="Filter traits"
-          aria-expanded={showFilters}
-          onClick={() => setShowFilters(!showFilters)}
-        >
-          <FilterIcon />
-        </Button>
+        <Filter tooltip="Filter traits" active={types.size > 0 || onlyUsed}>
+          {TRAIT_TYPES.map(([type, name]) => (
+            <FilterOption
+              key={type}
+              icon={<TraitTypeBadge type={type} />}
+              picked={types.has(type)}
+              onClick={() => toggleType(type)}
+            >
+              {name}
+            </FilterOption>
+          ))}
+          <FilterOption
+            icon={<EntityIcon />}
+            picked={onlyUsed}
+            onClick={() => setOnlyUsed(!onlyUsed)}
+          >
+            in use
+          </FilterOption>
+        </Filter>
       </PageHeader>
       <PageBody>
-        {showFilters && (
-          <Toolbar>
-            {TRAIT_TYPES.map((type) => (
-              <Button key={type} active={types.has(type)} onClick={() => toggleType(type)}>
-                {type}
-              </Button>
-            ))}
-            <Button
-              active={onlyUsed}
-              title="Only traits that an entity has"
-              onClick={() => setOnlyUsed(!onlyUsed)}
-            >
-              used
-            </Button>
-          </Toolbar>
-        )}
-
         {visibleTraits.length === 0 && <Empty>No traits</Empty>}
 
         {visibleTraits.map((trait) => (

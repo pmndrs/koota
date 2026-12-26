@@ -130,8 +130,7 @@ describe('navigation', () => {
 
     devtools.showTab('queries');
     devtools.openQuery(query);
-    // The list it came from is behind its tab.
-    expect(devtools.backName()).toBeNull();
+    expect(devtools.backName()).toBe('Queries');
     devtools.openTrait(Position);
     expect(devtools.backName()).toBe(getQueryName(app, query));
     devtools.openQuery(query);

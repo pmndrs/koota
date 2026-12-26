@@ -142,6 +142,10 @@ export function FilterIcon(props: IconProps) {
   return <Lines {...props} d="M2.5 3.5h11L9.5 8.4v4.4l-3-1.4v-3z" />;
 }
 
+export function CheckIcon(props: IconProps) {
+  return <Lines {...props} d="M3.5 8.5l3 3 6-7" />;
+}
+
 export function FitIcon(props: IconProps) {
   return (
     <Lines {...props} d="M2.5 5.8V2.5h3.3M10.2 2.5h3.3v3.3M13.5 10.2v3.3h-3.3M5.8 13.5H2.5v-3.3" />

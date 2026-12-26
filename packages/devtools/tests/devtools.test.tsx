@@ -155,6 +155,21 @@ describe('Devtools', () => {
     expect(screen.getByLabelText('Filter traits')).toBeTruthy();
   });
 
+  it('filters traits from a sheet that stays open while values are picked', () => {
+    const world = createWorld();
+    world.spawn(Health, IsPlayer);
+    render(<Devtools world={world} />);
+    openTab('Traits');
+
+    fireEvent.click(screen.getByLabelText('Filter traits'));
+    fireEvent.click(screen.getByRole('button', { name: /^tag/, pressed: false }));
+    expect(screen.queryByText(getTraitName(Health))).toBeNull();
+    expect(screen.getByText(getTraitName(IsPlayer))).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /struct of arrays/, pressed: false }));
+    expect(screen.getByText(getTraitName(Health))).toBeTruthy();
+  });
+
   it('names an entity by its identifier and finds it by name or id', () => {
     const world = createWorld();
     const kris = world.spawn(WireId(123), Name('kris'));
@@ -321,7 +336,6 @@ describe('Devtools', () => {
     const name = `${getTraitName(Health)}, ${getTraitName(IsPlayer)}`;
     refresh();
     fireEvent.click(screen.getByText(name));
-    expect(screen.queryByLabelText(/^Back/)).toBeNull();
     fireEvent.click(screen.getByText('Archetypes'));
     expect(screen.queryByTitle(name)).toBeNull();
     fireEvent.click(screen.getByText(getTraitName(Health)));
@@ -330,6 +344,8 @@ describe('Devtools', () => {
     fireEvent.click(screen.getByLabelText(`Back to ${name}`));
     expect(screen.getByText('Terms')).toBeTruthy();
     expect(screen.queryByTitle(name)).toBeNull();
+    fireEvent.click(screen.getByLabelText('Back to Queries'));
+    expect(screen.getByPlaceholderText('Search by trait')).toBeTruthy();
     expect(screen.queryByLabelText(/^Back/)).toBeNull();
   });
 

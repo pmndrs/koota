@@ -17,7 +17,7 @@ interface ButtonProps extends HTMLAttributes<HTMLElement> {
   href?: string;
 }
 
-/** The one quiet control. Tabs, toggles, filters and actions all use it. */
+/** The one quiet control. Tabs, toggles and actions all use it. */
 export function Button({ active, danger, tooltip, hotkey, icon, href, ...props }: ButtonProps) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [isFocused, setIsFocused] = useState(false);

@@ -9,12 +9,13 @@ import { navigationActions } from '../../../navigation/actions';
 import { useAppWorld } from '../use-app-world';
 import { useWorldVersion } from '../use-app-data';
 import { Button } from '../ui/button';
-import { FilterIcon, FitIcon, GraphIcon, GroupIcon, TreeIcon } from '../ui/icons';
+import { Filter, FilterOption } from '../ui/filter';
+import { FitIcon, GraphIcon, GroupIcon, TreeIcon } from '../ui/icons';
 import { PageHeader } from '../ui/page';
 import { Empty } from '../ui/row';
 import { ScrollArea } from '../ui/scroll-area';
 import { Select } from '../ui/select';
-import { Spacer, Toolbar } from '../ui/toolbar';
+import { Spacer } from '../ui/toolbar';
 import { useKeptState } from '../ui/use-kept-state';
 import { EntityPicker } from '../entities/entity-picker';
 import { GraphCanvas, type CanvasEdge, type CanvasNode } from './graph-canvas';
@@ -40,7 +41,6 @@ export function RelationGraph({ relationTraits }: RelationGraphProps) {
   useWorldVersion(world, membershipRevision);
 
   const [mode, setMode] = useKeptState<'graph' | 'tree'>('mode', 'graph');
-  const [showFilter, setShowFilter] = useKeptState('filter', false);
   const [names, setNames] = useKeptState<ReadonlySet<string>>('names', new Set());
   const [picked, setPicked] = useKeptState<readonly Entity[]>('picked', []);
   const [openNodeId, setOpenNodeId] = useKeptState<string | null>('node', null);
@@ -109,15 +109,13 @@ export function RelationGraph({ relationTraits }: RelationGraphProps) {
               <FitIcon />
             </Button>
             {relationNames.length > 1 && (
-              <Button
-                icon
-                active={showFilter || names.size > 0}
-                tooltip="Filter relations"
-                aria-expanded={showFilter}
-                onClick={() => setShowFilter(!showFilter)}
-              >
-                <FilterIcon />
-              </Button>
+              <Filter tooltip="Filter relations" active={names.size > 0}>
+                {relationNames.map((name) => (
+                  <FilterOption key={name} picked={names.has(name)} onClick={() => toggleName(name)}>
+                    {name}
+                  </FilterOption>
+                ))}
+              </Filter>
             )}
           </>
         )}
@@ -136,16 +134,6 @@ export function RelationGraph({ relationTraits }: RelationGraphProps) {
         )}
       </PageHeader>
       <div className={styles.container}>
-        {mode === 'graph' && showFilter && (
-          <Toolbar>
-            {relationNames.map((name) => (
-              <Button key={name} active={names.has(name)} onClick={() => toggleName(name)}>
-                {name}
-              </Button>
-            ))}
-          </Toolbar>
-        )}
-
         {mode === 'graph' && (
           <GraphCanvas
             nodes={nodes}
