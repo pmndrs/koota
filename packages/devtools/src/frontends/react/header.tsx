@@ -1,4 +1,5 @@
 import { useActions, useMachine, useWorld } from '@koota/react';
+import { Fragment } from 'react';
 import { navigationActions } from '../../navigation/actions';
 import { getTab, isAtHome } from '../../navigation/screen';
 import { Screen, type Tab } from '../../navigation/traits';
@@ -9,8 +10,8 @@ import {
   ArchetypeIcon,
   EntityIcon,
   GraphIcon,
-  OptionsIcon,
   QueryIcon,
+  SettingsIcon,
   SystemIcon,
   TraitIcon,
   WorldIcon,
@@ -30,19 +31,24 @@ const TABS = [
   { tab: 'archetypes', title: 'Archetypes', Icon: ArchetypeIcon },
   { tab: 'queries', title: 'Queries', Icon: QueryIcon },
   { tab: 'relations', title: 'Relations', Icon: GraphIcon },
+  { tab: 'settings', title: 'Settings', Icon: SettingsIcon },
 ] as const;
 
 interface HeaderProps {
-  counts: Record<Tab, number>;
+  counts: Record<Exclude<Tab, 'settings'>, number>;
   isOpen: boolean;
-  onOpenOptions: () => void;
+}
+
+/** How many there are of what the tab is about. The settings are about the devtools. */
+function TabCount({ counts, tab }: Pick<HeaderProps, 'counts'> & { tab: Tab }) {
+  return tab === 'settings' ? null : <span>{formatCount(counts[tab])}</span>;
 }
 
 /**
  * The tabs used most, with a menu at the end for the others. One picked from the menu joins the row
  * while it is on screen, and the tab on screen is all that is left of the panel once minimized.
  */
-export function Header({ counts, isOpen, onOpenOptions }: HeaderProps) {
+export function Header({ counts, isOpen }: HeaderProps) {
   const world = useWorld();
   const { pickTab } = useActions(navigationActions);
   const { toggle } = useActions(panelActions);
@@ -54,7 +60,7 @@ export function Header({ counts, isOpen, onOpenOptions }: HeaderProps) {
     return (
       <Button title={`Show ${active.title} (${formatAltKey('M')})`} onClick={toggle}>
         <active.Icon />
-        <span>{formatCount(counts[active.tab])}</span>
+        <TabCount counts={counts} tab={active.tab} />
       </Button>
     );
   }
@@ -74,26 +80,22 @@ export function Header({ counts, isOpen, onOpenOptions }: HeaderProps) {
           onClick={() => pickTab(tab)}
         >
           <Icon />
-          <span>{formatCount(counts[tab])}</span>
+          <TabCount counts={counts} tab={tab} />
         </Button>
       ))}
       <Menu title="More">
         {TABS.filter((item, i) => !isInRow(item, i)).map(({ tab, title, Icon }) => (
-          <Row key={tab} onClick={() => pickTab(tab)}>
-            <RowIcon>
-              <Icon />
-            </RowIcon>
-            <RowName>{title}</RowName>
-            <RowCount>{counts[tab]}</RowCount>
-          </Row>
+          <Fragment key={tab}>
+            {tab === 'settings' && <RowDivider />}
+            <Row onClick={() => pickTab(tab)}>
+              <RowIcon>
+                <Icon />
+              </RowIcon>
+              <RowName>{title}</RowName>
+              {tab !== 'settings' && <RowCount>{counts[tab]}</RowCount>}
+            </Row>
+          </Fragment>
         ))}
-        <RowDivider />
-        <Row onClick={onOpenOptions}>
-          <RowIcon>
-            <OptionsIcon />
-          </RowIcon>
-          <RowName>Options</RowName>
-        </Row>
       </Menu>
     </div>
   );

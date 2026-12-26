@@ -738,7 +738,7 @@ describe('Devtools', () => {
 
     render(<Devtools world={world} />);
     refresh();
-    openTab('Options');
+    openTab('Settings');
     fireEvent.click(screen.getByText('Zed'));
     openTab('Traits');
     fireEvent.click(screen.getByText('Tracked'));
