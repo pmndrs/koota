@@ -6,8 +6,8 @@ import { keptSettings } from '../kept';
 import { Info, InfoTerm, InfoText } from '../ui/info';
 import type { Choice } from '../ui/pick-sheet';
 
-/** The editor to open source in. */
-export function useEditorChoice(): Choice<Editor> {
+/** The editor to open source in, and whether none was open when it was looked for. */
+export function useEditorChoice(isNoneOpen = false): Choice<Editor> {
   const opensIn = useTrait(useWorld(), OpensIn);
   const { pickEditor } = useActions(sourceActions);
 
@@ -17,15 +17,14 @@ export function useEditorChoice(): Choice<Editor> {
       <Info label="About editors">
         <InfoText>Where a trait or a system opens. This browser remembers it for the page.</InfoText>
         <InfoTerm term="running editor">
-          Vite finds it and calls its command, such as code, which has to be installed.
+          The Koota plugin for Vite looks for one that is open.
         </InfoTerm>
-        <InfoTerm term="the others">Open by a link of their own.</InfoTerm>
       </Info>
     ),
     options: (Object.keys(editors) as Editor[]).map((editor) => ({
       value: editor,
       name: editors[editor],
-      meta: editor === 'running' ? 'found by Vite' : undefined,
+      meta: editor === 'running' ? (isNoneOpen ? 'none is open' : 'found by Vite') : undefined,
     })),
     picked: opensIn?.editor,
     onPick: (editor) => {

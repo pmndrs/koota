@@ -18,7 +18,7 @@ export function isEditor(name: string | null | undefined): name is Editor {
   return name != null && Object.hasOwn(editors, name);
 }
 
-/** The link an editor opens a source by. The running editor has none, since Vite looks for it. */
+/** The link an editor opens a source by. The running editor has none, since it has to be found first. */
 export function getEditorUrl(editor: Exclude<Editor, 'running'>, source: Source): string {
   const { file, line } = source;
   // Editors count columns from one.

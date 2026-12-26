@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { Editor } from '../../../source/editors';
 import type { Source } from '../../../source/source';
 import { Button } from '../ui/button';
 import { SourceIcon } from '../ui/icons';
@@ -7,11 +8,18 @@ import { PickSheet } from '../ui/pick-sheet';
 import { openSource } from './open-source';
 import { useEditorChoice } from './use-editor-choice';
 
-/** Opens where something was declared. The first time it asks for the editor. */
+/** Opens where something was declared. It asks for the editor if there is none to open it in. */
 export function SourceAction({ source }: { source: Source }) {
-  const choice = useEditorChoice();
-  const { picked, onPick } = choice;
   const [isAsking, setIsAsking] = useState(false);
+  const [isNoneOpen, setIsNoneOpen] = useState(false);
+  const choice = useEditorChoice(isNoneOpen);
+  const { picked, onPick } = choice;
+
+  const open = async (editor: Editor) => {
+    const isOpened = await openSource(editor, source);
+    setIsNoneOpen(!isOpened);
+    setIsAsking(!isOpened);
+  };
 
   return (
     <>
@@ -19,7 +27,7 @@ export function SourceAction({ source }: { source: Source }) {
         <Button
           icon
           tooltip="Open source"
-          onClick={() => (picked ? openSource(picked, source) : setIsAsking(true))}
+          onClick={() => (picked ? open(picked) : setIsAsking(true))}
         >
           <SourceIcon />
         </Button>
@@ -29,7 +37,7 @@ export function SourceAction({ source }: { source: Source }) {
           {...choice}
           onPick={(editor) => {
             onPick(editor);
-            openSource(editor, source);
+            void open(editor);
           }}
           onClose={() => setIsAsking(false)}
         />

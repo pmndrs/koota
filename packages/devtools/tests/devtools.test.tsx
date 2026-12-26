@@ -882,4 +882,28 @@ describe('Devtools', () => {
     fireEvent.click(screen.getByLabelText('Open source'));
     expect(open).toHaveBeenLastCalledWith('zed://file/src/traits.ts:4:24', '_self');
   });
+
+  it('opens source in the editor that is open', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const reply = vi.spyOn(globalThis, 'fetch');
+    const world = createWorld();
+    const Tracked = Object.assign(trait(), {
+      meta: { name: 'Tracked', source: { file: '/src/traits.ts', line: 4, column: 23 } },
+    });
+    world.spawn(Tracked);
+    render(<Devtools world={world} editor="running" />);
+    refresh();
+    openTab('Traits');
+    fireEvent.click(screen.getByText('Tracked'));
+
+    reply.mockResolvedValue(new Response('cursor'));
+    await act(async () => fireEvent.click(screen.getByLabelText('Open source')));
+    expect(open).toHaveBeenLastCalledWith('cursor://file/src/traits.ts:4:24', '_self');
+    expect(screen.queryByText('Zed')).toBeNull();
+
+    reply.mockResolvedValue(new Response(''));
+    await act(async () => fireEvent.click(screen.getByLabelText('Open source')));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('none is open')).toBeTruthy();
+  });
 });

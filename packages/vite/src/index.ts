@@ -8,6 +8,7 @@ import MagicString from 'magic-string';
 import { parseSync, type EnvironmentModuleNode, type ESTree, type Plugin } from 'vite';
 import { kootaImports } from './imports.ts';
 import type { Optimizations, Source } from './compiler/types.ts';
+import { findRunningEditor } from './running-editor.ts';
 
 type BeforeReloadEvent = CustomEvent<{
   url: string;
@@ -94,6 +95,10 @@ export function koota({
       // Keep the reload local to the page or worker that requested it.
       server.environments.client.hot.on('koota:reload', (_, client) => {
         client.send({ type: 'full-reload', path: '*' });
+      });
+      // The devtools open source by the link of the editor that is open.
+      server.middlewares.use(`${server.config.base}__koota-editor`, async (_, res) => {
+        res.end(await findRunningEditor());
       });
     },
     resolveId(id) {
