@@ -90,6 +90,7 @@ describe('highlight', () => {
     const [a, b, c] = [app.spawn(), app.spawn(), app.spawn()];
     const devtools = openDevtools(app);
 
+    devtools.showTab('entities');
     devtools.openEntity(a);
     b.add(IsDevtoolsSelected);
     expect([...app.query(IsDevtoolsSelected)]).toEqual([b]);

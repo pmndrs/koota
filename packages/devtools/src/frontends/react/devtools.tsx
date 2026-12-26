@@ -12,16 +12,17 @@ import { type ReactElement, useLayoutEffect, useMemo, useState } from 'react';
 import { nameRevision } from '../../changes/revision';
 import { highlightActions } from '../../highlight/actions';
 import { navigationActions } from '../../navigation/actions';
+import { getTab, readTrail } from '../../navigation/screen';
 import {
   PicksEntity,
   Screen,
+  ScreenMemory,
   ShowsArchetype,
   ShowsArchetypes,
   ShowsEntity,
   ShowsEntities,
   ShowsQueries,
   ShowsQuery,
-  ShowsRelations,
   ShowsTrait,
   ShowsTraits,
   ShowsWorld,
@@ -46,9 +47,10 @@ import { WorldQueryList } from './queries/query-list';
 import { RelationGraph } from './relations/relation-graph';
 import { TraitDetail } from './traits/trait-detail';
 import { TraitList } from './traits/trait-list';
+import { PageStack } from './ui/page-stack';
 import { Panel } from './ui/panel';
-import { ScrollArea } from './ui/scroll-area';
 import { useHotkeys } from './ui/use-hotkeys';
+import { KeptState } from './ui/use-kept-state';
 import { useWorldCounts, useWorldTraits, useWorldVersion } from './use-app-data';
 import { AppWorldProvider } from './use-app-world';
 import { usePanel } from './use-panel';
@@ -176,8 +178,11 @@ function Inspected({ app, defaultPosition, editor }: Required<InspectorProps> & 
       isOpen={isOpen}
       header={<Header counts={counts} isOpen={isOpen} />}
     >
-      {/* The graph scrolls and zooms by itself. */}
-      {screen === ShowsRelations ? view : <ScrollArea key={view.key}>{view}</ScrollArea>}
+      <KeptState.Provider value={world.get(panel, ScreenMemory)!}>
+        <PageStack page={view.key!} tab={getTab(world)} depth={readTrail(world).length}>
+          {view}
+        </PageStack>
+      </KeptState.Provider>
     </Panel>
   );
 }

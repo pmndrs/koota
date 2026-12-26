@@ -10,10 +10,12 @@ import { useAppWorld } from '../use-app-world';
 import { useWorldVersion } from '../use-app-data';
 import { Button } from '../ui/button';
 import { FilterIcon, FitIcon, GraphIcon, GroupIcon, TreeIcon } from '../ui/icons';
+import { PageHeader } from '../ui/page';
 import { Empty } from '../ui/row';
 import { ScrollArea } from '../ui/scroll-area';
 import { Select } from '../ui/select';
 import { Spacer, Toolbar } from '../ui/toolbar';
+import { useKeptState } from '../ui/use-kept-state';
 import { EntityPicker } from '../entities/entity-picker';
 import { GraphCanvas, type CanvasEdge, type CanvasNode } from './graph-canvas';
 import { buildEntityGraph, resolveRelations } from '../../../relations/relation-graph';
@@ -37,12 +39,12 @@ export function RelationGraph({ relationTraits }: RelationGraphProps) {
   const hovered = useRef<Entity | undefined>(undefined);
   useWorldVersion(world, membershipRevision);
 
-  const [mode, setMode] = useState<'graph' | 'tree'>('graph');
-  const [showFilter, setShowFilter] = useState(false);
-  const [names, setNames] = useState<ReadonlySet<string>>(new Set());
-  const [picked, setPicked] = useState<readonly Entity[]>([]);
-  const [openNodeId, setOpenNodeId] = useState<string | null>(null);
-  const [treeTraitId, setTreeTraitId] = useState<number | null>(null);
+  const [mode, setMode] = useKeptState<'graph' | 'tree'>('mode', 'graph');
+  const [showFilter, setShowFilter] = useKeptState('filter', false);
+  const [names, setNames] = useKeptState<ReadonlySet<string>>('names', new Set());
+  const [picked, setPicked] = useKeptState<readonly Entity[]>('picked', []);
+  const [openNodeId, setOpenNodeId] = useKeptState<string | null>('node', null);
+  const [treeTraitId, setTreeTraitId] = useKeptState<number | null>('tree', null);
   const [fitSignal, setFitSignal] = useState(0);
 
   const relations = resolveRelations(relationTraits);
@@ -87,8 +89,8 @@ export function RelationGraph({ relationTraits }: RelationGraphProps) {
   };
 
   return (
-    <div className={styles.container}>
-      <Toolbar>
+    <>
+      <PageHeader>
         <Button icon active={mode === 'graph'} tooltip="Graph" onClick={() => setMode('graph')}>
           <GraphIcon />
         </Button>
@@ -132,58 +134,59 @@ export function RelationGraph({ relationTraits }: RelationGraphProps) {
             ))}
           </Select>
         )}
-      </Toolbar>
+      </PageHeader>
+      <div className={styles.container}>
+        {mode === 'graph' && showFilter && (
+          <Toolbar>
+            {relationNames.map((name) => (
+              <Button key={name} active={names.has(name)} onClick={() => toggleName(name)}>
+                {name}
+              </Button>
+            ))}
+          </Toolbar>
+        )}
 
-      {mode === 'graph' && showFilter && (
-        <Toolbar>
-          {relationNames.map((name) => (
-            <Button key={name} active={names.has(name)} onClick={() => toggleName(name)}>
-              {name}
-            </Button>
-          ))}
-        </Toolbar>
-      )}
+        {mode === 'graph' && (
+          <GraphCanvas
+            nodes={nodes}
+            edges={edges}
+            fitSignal={fitSignal}
+            pointedId={
+              pointed !== undefined
+                ? graph.nodes.find((n) => n.entities.includes(pointed))?.id
+                : undefined
+            }
+            onNodeClick={(node) => setOpenNodeId(node.id)}
+            onNodeHover={hoverNode}
+          >
+            <Empty>{relations.length === 0 ? 'No relations' : 'No relations in use'}</Empty>
+          </GraphCanvas>
+        )}
 
-      {mode === 'graph' && (
-        <GraphCanvas
-          nodes={nodes}
-          edges={edges}
-          fitSignal={fitSignal}
-          pointedId={
-            pointed !== undefined
-              ? graph.nodes.find((n) => n.entities.includes(pointed))?.id
-              : undefined
-          }
-          onNodeClick={(node) => setOpenNodeId(node.id)}
-          onNodeHover={hoverNode}
-        >
-          <Empty>{relations.length === 0 ? 'No relations' : 'No relations in use'}</Empty>
-        </GraphCanvas>
-      )}
+        {mode === 'tree' && (
+          <ScrollArea keptAs="scroll">
+            {treeRelation ? (
+              <RelationTree key={treeRelation.trait.id} relation={treeRelation} />
+            ) : (
+              <Empty>No relations</Empty>
+            )}
+          </ScrollArea>
+        )}
 
-      {mode === 'tree' && (
-        <ScrollArea>
-          {treeRelation ? (
-            <RelationTree key={treeRelation.trait.id} relation={treeRelation} />
-          ) : (
-            <Empty>No relations</Empty>
-          )}
-        </ScrollArea>
-      )}
-
-      {openNode && (
-        <EntityPicker
-          title={openNode.shape.fullLabel}
-          entities={openNode.entities}
-          onClose={() => setOpenNodeId(null)}
-          onSelect={(entity) => {
-            // A lone entity has no group to be pinned out of, so picking it opens its page.
-            if (openNode.entity !== null) return openEntity(entity);
-            setPicked([...picked, entity]);
-            setOpenNodeId(null);
-          }}
-        />
-      )}
-    </div>
+        {openNode && (
+          <EntityPicker
+            title={openNode.shape.fullLabel}
+            entities={openNode.entities}
+            onClose={() => setOpenNodeId(null)}
+            onSelect={(entity) => {
+              // A lone entity has no group to be pinned out of, so picking it opens its page.
+              if (openNode.entity !== null) return openEntity(entity);
+              setPicked([...picked, entity]);
+              setOpenNodeId(null);
+            }}
+          />
+        )}
+      </div>
+    </>
   );
 }

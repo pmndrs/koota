@@ -10,19 +10,19 @@ import { useAppWorld } from '../use-app-world';
 import { Button } from '../ui/button';
 import { formatSize } from '../ui/format-size';
 import { DestroyIcon } from '../ui/icons';
-import { Fact, PageActions, PageFacts, PageHeader, PageTitle, Section } from '../ui/page';
-import { EntityGlyph } from './entity-glyph';
+import { Fact, PageActions, PageBody, PageFacts, PageHeader, Section } from '../ui/page';
+import { PageTitle } from '../page-title';
 import { EntityTraits } from './entity-traits';
 import { AddTrait } from './trait-picker';
 
 export function EntityDetail({ entity }: { entity: Entity }) {
   const world = useAppWorld();
-  const { close } = useActions(navigationActions);
+  const { goBack } = useActions(navigationActions);
   const info = getEntityInfo(world, entity);
 
   const destroy = () => {
     destroyEntity(world, entity);
-    close();
+    goBack();
   };
 
   const archetype = world.has(entity) ? getEntityArchetype(world, entity) : null;
@@ -31,7 +31,6 @@ export function EntityDetail({ entity }: { entity: Entity }) {
   return (
     <>
       <PageHeader>
-        <EntityGlyph isWorld={info.isWorld} />
         <PageTitle>{info.label}</PageTitle>
         <PageActions>
           <Button icon danger tooltip="Destroy entity" onClick={destroy}>
@@ -40,23 +39,25 @@ export function EntityDetail({ entity }: { entity: Entity }) {
           <AddTrait entity={entity} />
         </PageActions>
       </PageHeader>
-      <PageFacts>
-        <Fact label="id" title={`Handle ${entity} in world ${info.worldId}`}>
-          {info.id}
-        </Fact>
-        <Fact label="gen">{info.generation}</Fact>
-        {size && size.bytes > 0 && (
-          <Fact label="size" title="Its row in the table, without sparse traits and objects">
-            {formatSize(size)}
+      <PageBody>
+        <PageFacts>
+          <Fact label="id" title={`Handle ${entity} in world ${info.worldId}`}>
+            {info.id}
           </Fact>
+          <Fact label="gen">{info.generation}</Fact>
+          {size && size.bytes > 0 && (
+            <Fact label="size" title="Its row in the table, without sparse traits and objects">
+              {formatSize(size)}
+            </Fact>
+          )}
+        </PageFacts>
+        {archetype && (
+          <Section label="Archetype">
+            <ArchetypeList archetypes={[archetype]} />
+          </Section>
         )}
-      </PageFacts>
-      {archetype && (
-        <Section label="Archetype">
-          <ArchetypeList archetypes={[archetype]} />
-        </Section>
-      )}
-      <EntityTraits entity={entity} label="Traits" />
+        <EntityTraits entity={entity} label="Traits" />
+      </PageBody>
     </>
   );
 }

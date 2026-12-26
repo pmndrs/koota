@@ -1,8 +1,9 @@
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
 import type { ReactNode } from 'react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Empty } from './row';
 import { useScrollRef } from './scroll-area';
+import { KeptState } from './use-kept-state';
 
 /** Offset of an element inside a scroll viewport, unaffected by transforms. */
 function offsetWithin(element: HTMLElement, viewport: HTMLElement): number {
@@ -21,7 +22,7 @@ interface VirtualListProps<T> {
   /** Renders one Row. */
   renderRow: (item: T) => ReactNode;
   emptyMessage: string;
-  /** Whether some rows take several lines, so each has to be measured. */
+  /** Whether some rows take several lines, so each has to be measured. A screen has one such list. */
   isUneven?: boolean;
   /** The item to bring into view, each time it is another one. */
   activeKey?: string | number | null;
@@ -42,6 +43,7 @@ export function VirtualList<T>({
   const scrollRef = useScrollRef();
   const listRef = useRef<HTMLDivElement>(null);
   const [scrollMargin, setScrollMargin] = useState(0);
+  const kept = useContext(KeptState);
 
   useLayoutEffect(() => {
     if (listRef.current) setScrollMargin(offsetWithin(listRef.current, scrollRef.current!));
@@ -53,10 +55,21 @@ export function VirtualList<T>({
     // The height of a row in the theme.
     estimateSize: () => 23,
     // A measured height belongs to its item, wherever others that come and go move it.
-    ...(isUneven && { getItemKey: (index: number) => keyOf(items[index], index) }),
+    ...(isUneven && {
+      getItemKey: (index: number) => keyOf(items[index], index),
+      // A screen can only be as far down as it was while its rows are as tall.
+      initialMeasurementsCache: kept?.get('rows') as VirtualItem[] | undefined,
+    }),
     overscan: 10,
     scrollMargin,
   });
+
+  useLayoutEffect(() => {
+    if (!isUneven) return;
+    return () => {
+      kept?.set('rows', virtualizer.takeSnapshot());
+    };
+  }, [isUneven, kept, virtualizer]);
 
   useEffect(() => {
     if (activeKey === null) return;

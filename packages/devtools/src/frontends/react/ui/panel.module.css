@@ -20,6 +20,7 @@
 
 .panel {
   position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   width: var(--panel-width);
@@ -27,6 +28,19 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
+}
+
+/* The tabs and the line below them are on one bar, which blends in until a page has scrolled */
+.panel::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: calc(var(--header-height) + var(--title-height));
+  border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
+  background: var(--bg-header);
+  opacity: var(--scrolled, 0);
+  transition: opacity 0.15s;
 }
 
 .closed {

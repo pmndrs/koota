@@ -1,4 +1,4 @@
-import { type Entity, machine, required, type Trait, trait } from '@koota/core';
+import { type Entity, machine, ordered, relation, required, type Trait, trait } from '@koota/core';
 import type { Archetype } from '../archetypes/archetypes';
 import type { Query } from '../queries/queries';
 
@@ -19,7 +19,7 @@ export const ShowsQueries = trait();
 export const ShowsQuery = trait({ query: required<Query>() });
 export const ShowsRelations = trait();
 
-/** The screens of each tab. */
+/** The screens of each tab: its list, and the pages of what is in it. */
 export const tabs = {
   worlds: [ShowsWorlds, ShowsWorld],
   entities: [ShowsEntities, PicksEntity, ShowsEntity],
@@ -44,6 +44,9 @@ const anywhere = [
   ShowsRelations,
 ];
 
+/** A page can lead to any other, by what it lists or on the way back. */
+const fromPage = [...anywhere, ShowsTrait, ShowsArchetype, ShowsQuery];
+
 /** The screen of the panel, and the screens each one can lead to. */
 export const Screen = machine({
   states: {
@@ -63,18 +66,26 @@ export const Screen = machine({
   initial: ShowsWorlds,
   transitions: {
     worlds: anywhere,
-    world: [...anywhere, ShowsTrait, ShowsArchetype],
+    world: fromPage,
     entities: anywhere,
     picker: anywhere,
-    entity: [...anywhere, ShowsTrait, ShowsArchetype],
+    entity: fromPage,
     traits: [...anywhere, ShowsTrait],
-    trait: [...anywhere, ShowsArchetype],
+    trait: fromPage,
     archetypes: [...anywhere, ShowsArchetype],
-    archetype: [...anywhere, ShowsTrait],
+    archetype: fromPage,
     queries: [...anywhere, ShowsQuery],
-    query: [...anywhere, ShowsTrait, ShowsArchetype],
+    query: fromPage,
     relations: anywhere,
   },
 });
 
 export type ScreenState = (typeof Screen.states)[keyof typeof Screen.states];
+
+/** What a frontend wants back when the panel returns to a screen, such as how far down it was. */
+export const ScreenMemory = trait(() => new Map<string, unknown>());
+
+/** From a screen that was left, which is an entity in that state of `Screen`, to the panel. */
+export const LeftBy = relation({ exclusive: true });
+/** The screens that led to the one on screen, the last of them at the end. */
+export const Trail = ordered(LeftBy);

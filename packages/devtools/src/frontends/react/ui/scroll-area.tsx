@@ -1,6 +1,7 @@
 import type { PointerEvent, ReactNode, RefObject } from 'react';
 import { createContext, useContext, useLayoutEffect, useRef } from 'react';
 import styles from './scroll-area.module.css';
+import { KeptState } from './use-kept-state';
 
 const ScrollContext = createContext<RefObject<HTMLDivElement | null> | null>(null);
 
@@ -11,12 +12,28 @@ export function useScrollRef() {
   return ref;
 }
 
+interface ScrollAreaProps {
+  /** Tells it from others on its screen, to be as far down when the panel goes back there. */
+  keptAs?: string;
+  children: ReactNode;
+}
+
 /** Scrolls its content under a slim thumb that shows on hover and takes no space. */
-export function ScrollArea({ children }: { children: ReactNode }) {
+export function ScrollArea({ keptAs, children }: ScrollAreaProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const thumbRef = useRef<HTMLDivElement>(null);
   const grab = useRef({ y: 0, scrollTop: 0 });
+  const kept = useContext(KeptState);
+
+  useLayoutEffect(() => {
+    if (!kept || keptAs === undefined) return;
+    const viewport = viewportRef.current!;
+    if (kept.has(keptAs)) viewport.scrollTop = kept.get(keptAs) as number;
+    return () => {
+      kept.set(keptAs, viewport.scrollTop);
+    };
+  }, [kept, keptAs]);
 
   useLayoutEffect(() => {
     const viewport = viewportRef.current!;

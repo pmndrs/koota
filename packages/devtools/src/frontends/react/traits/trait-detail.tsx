@@ -11,6 +11,7 @@ import {
   getTraitSource,
   getTraitStorage,
   getTraitType,
+  type TraitType,
 } from '../../../traits/trait-info';
 import { getQueryTerms } from '../../../queries/queries';
 import { previewValue } from '../entities/value-preview';
@@ -19,19 +20,29 @@ import { useAppWorld } from '../use-app-world';
 import { Button } from '../ui/button';
 import { formatPercent } from '../ui/format-count';
 import { SourceIcon } from '../ui/icons';
-import { Fact, PageActions, PageFacts, PageHeader, PageTitle, Section } from '../ui/page';
+import { Fact, PageActions, PageBody, PageFacts, PageHeader, Section } from '../ui/page';
 import { Row, RowIcon } from '../ui/row';
+import { PageTitle } from '../page-title';
 import { ArchetypeList } from '../archetypes/archetype-list';
 import { EntityList } from '../entities/entity-list';
 import { FieldList, FieldText } from '../entities/fields';
 import { QueryList } from '../queries/query-list';
 import { ChurnInfo, ChurnSigns } from './trait-churn';
-import { TraitTypeBadge } from './trait-type-badge';
 
 interface TraitDetailProps {
   trait: Trait;
   editor: Editor;
 }
+
+/** The types in full, which a badge has no room for. */
+const TYPE_NAMES: Record<TraitType, string> = {
+  tag: 'tag',
+  soa: 'SoA',
+  aos: 'AoS',
+  rel: 'relation',
+  id: 'identifier',
+  fsm: 'machine',
+};
 
 /** A field is declared by its default, by a function that makes one, or by a descriptor of its kind. */
 function formatDefault(value: unknown): string {
@@ -68,7 +79,6 @@ export function TraitDetail({ trait, editor }: TraitDetailProps) {
   return (
     <>
       <PageHeader>
-        <TraitTypeBadge type={getTraitType(trait)} />
         <PageTitle title={source && formatSourceTitle(source)}>{getTraitName(trait)}</PageTitle>
         {source && (
           <PageActions>
@@ -78,58 +88,61 @@ export function TraitDetail({ trait, editor }: TraitDetailProps) {
           </PageActions>
         )}
       </PageHeader>
-      <PageFacts>
-        <Fact label="id">{trait.id}</Fact>
-        <Fact label="storage">{storage}</Fact>
-      </PageFacts>
+      <PageBody>
+        <PageFacts>
+          <Fact label="id">{trait.id}</Fact>
+          <Fact label="type">{TYPE_NAMES[getTraitType(trait)]}</Fact>
+          <Fact label="storage">{storage}</Fact>
+        </PageFacts>
 
-      {schemaKeys.length > 0 && (
-        <Section label="Schema">
-          <FieldList>
-            {schemaKeys.map((key) => (
-              <Row key={key}>
-                <RowIcon />
-                <FieldText name={key}>
-                  {formatDefault((trait.schema as Record<string, unknown>)[key])}
-                </FieldText>
-              </Row>
-            ))}
-          </FieldList>
+        {schemaKeys.length > 0 && (
+          <Section label="Schema">
+            <FieldList>
+              {schemaKeys.map((key) => (
+                <Row key={key}>
+                  <RowIcon />
+                  <FieldText name={key}>
+                    {formatDefault((trait.schema as Record<string, unknown>)[key])}
+                  </FieldText>
+                </Row>
+              ))}
+            </FieldList>
+          </Section>
+        )}
+
+        {churn && (
+          <Section
+            label="Churn"
+            meta={formatPercent(churn.level)}
+            info={<ChurnInfo />}
+            defaultOpen={churn.level > 0}
+          >
+            <ChurnSigns churn={churn} />
+          </Section>
+        )}
+
+        {relation && (
+          <Section label="Targets" meta={targets.length}>
+            <EntityList entities={targets} />
+          </Section>
+        )}
+
+        {archetypes.length > 0 && (
+          <Section label="Archetypes" meta={archetypes.length} defaultOpen={false}>
+            <ArchetypeList archetypes={archetypes} sparse={storage === 'table' ? undefined : trait} />
+          </Section>
+        )}
+
+        {queries.length > 0 && (
+          <Section label="Queries" meta={queries.length} defaultOpen={false}>
+            <QueryList queries={queries} />
+          </Section>
+        )}
+
+        <Section label="Entities" meta={entities.length}>
+          <EntityList entities={entities} />
         </Section>
-      )}
-
-      {churn && (
-        <Section
-          label="Churn"
-          meta={formatPercent(churn.level)}
-          info={<ChurnInfo />}
-          defaultOpen={churn.level > 0}
-        >
-          <ChurnSigns churn={churn} />
-        </Section>
-      )}
-
-      {relation && (
-        <Section label="Targets" meta={targets.length}>
-          <EntityList entities={targets} />
-        </Section>
-      )}
-
-      {archetypes.length > 0 && (
-        <Section label="Archetypes" meta={archetypes.length} defaultOpen={false}>
-          <ArchetypeList archetypes={archetypes} sparse={storage === 'table' ? undefined : trait} />
-        </Section>
-      )}
-
-      {queries.length > 0 && (
-        <Section label="Queries" meta={queries.length} defaultOpen={false}>
-          <QueryList queries={queries} />
-        </Section>
-      )}
-
-      <Section label="Entities" meta={entities.length}>
-        <EntityList entities={entities} />
-      </Section>
+      </PageBody>
     </>
   );
 }

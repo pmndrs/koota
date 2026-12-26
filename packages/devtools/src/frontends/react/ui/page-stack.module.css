@@ -1,0 +1,21 @@
+.stack {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px);
+}
+
+/* What is below the header covers a page that it slides over */
+.page > :last-child {
+  background: var(--bg-panel);
+}
+
+.left {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+}
+
+.under {
+  z-index: -1;
+}

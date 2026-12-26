@@ -1,6 +1,6 @@
 import type { Entity } from '@koota/core';
 import { useActions } from '@koota/react';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { searchEntities } from '../../../entities/entity-info';
 import { getWorldEntity } from '../../../worlds/world-info';
 import { usePointed } from '../use-panel';
@@ -9,9 +9,10 @@ import { useWorldEntities } from '../use-app-data';
 import { useAppWorld } from '../use-app-world';
 import { Button } from '../ui/button';
 import { AddIcon } from '../ui/icons';
+import { PageBody, PageHeader } from '../ui/page';
 import { TextInput } from '../ui/text-input';
-import { Toolbar } from '../ui/toolbar';
 import { formatAltKey } from '../ui/use-hotkeys';
+import { useKeptState } from '../ui/use-kept-state';
 import { VirtualList } from '../ui/virtual-list';
 import { EntityRow } from './entity-row';
 
@@ -40,7 +41,7 @@ export function WorldEntityList({ isInspecting }: { isInspecting: boolean }) {
   const { openEntity } = useActions(navigationActions);
   const entities = useWorldEntities(world);
   const pointed = usePointed();
-  const [text, setText] = useState('');
+  const [text, setText] = useKeptState('search', '');
 
   // Whatever the mouse can point at has to be in the list.
   useEffect(() => {
@@ -49,7 +50,7 @@ export function WorldEntityList({ isInspecting }: { isInspecting: boolean }) {
 
   return (
     <>
-      <Toolbar>
+      <PageHeader>
         <TextInput
           value={text}
           onChange={setText}
@@ -63,8 +64,10 @@ export function WorldEntityList({ isInspecting }: { isInspecting: boolean }) {
             <AddIcon />
           </Button>
         )}
-      </Toolbar>
-      <EntityList entities={searchEntities(world, entities, text)} active={pointed} />
+      </PageHeader>
+      <PageBody>
+        <EntityList entities={searchEntities(world, entities, text)} active={pointed} />
+      </PageBody>
     </>
   );
 }
