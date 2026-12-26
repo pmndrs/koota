@@ -200,7 +200,7 @@ For order derived from trait values, use a [sorted query](../query/introduction.
 
 ## Querying relations
 
-Relations can be queried with specific targets and wildcard targets using `*`. Use `targetsFor` to read the targets of one entity.
+Relations can be queried with specific targets and wildcard targets using `*`. A query always names one of them, also inside a modifier such as `Not`. Use `targetsFor` to read the targets of one entity.
 
 ```js
 const gold = world.spawn()
@@ -272,13 +272,13 @@ const Changed = createChanged()
 const ChildOf = relation({ store: { priority: 0 } })
 
 // Track when any entity adds the ChildOf relation
-const newChildren = world.query(Added(ChildOf))
+const newChildren = world.query(Added(ChildOf('*')))
 
 // Track relation additions and data writes
-const updated = world.query(Changed(ChildOf))
+const updated = world.query(Changed(ChildOf('*')))
 ```
 
-Pass a pair to track one target. `Added(ChildOf(parent))` reports the entities that gained that pair. `Changed(ChildOf(parent))` reports the entities whose pair was added or had its store data written.
+Pass a target in place of the wildcard to track one pair. `Added(ChildOf(parent))` reports the entities that gained that pair. `Changed(ChildOf(parent))` reports the entities whose pair was added or had its store data written.
 
 ```js
 const parent = world.spawn()
@@ -292,7 +292,7 @@ const newPlayerChildren = world.query(Added(ChildOf(IsPlayer, IsActive)))
 ```
 
 > [!IMPORTANT]
-> `Changed(ChildOf), ChildOf(parent)` is a different query. It tracks a change to any `ChildOf` pair of an entity and then filters by the entities that have `parent` as a target.
+> `Changed(ChildOf('*')), ChildOf(parent)` is a different query. It tracks a change to any `ChildOf` pair of an entity and then filters by the entities that have `parent` as a target.
 
 ## Relation events
 

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  createAdded,
   createChanged,
   createQuery,
   createWorld,
@@ -327,6 +328,21 @@ describe('Relation', () => {
     expect(relations).toContain(shop);
   });
 
+  it('needs a target or the wildcard in a query and in its modifiers', () => {
+    const Contains = relation();
+
+    // @ts-expect-error the relation is not called
+    expect(() => world.query(Contains)).toThrow();
+    // @ts-expect-error the relation is not called
+    Not(Contains);
+    // @ts-expect-error the relation is not called
+    Or(Contains);
+    // @ts-expect-error the relation is not called
+    createAdded()(Contains);
+    // @ts-expect-error the relation is not called
+    createChanged()(Contains);
+  });
+
   it('should query a specific relation targeting an entity', () => {
     const ChildOf = relation();
 
@@ -641,7 +657,7 @@ describe('Relation', () => {
     );
     // Other queries on the same relation keep their own results.
     expect(world.query(Unit, ChildOf(player)).toArray()).toEqual([ofPlayer]);
-    expect(world.query(Unit, Not(ChildOf)).toArray()).toEqual([orphan]);
+    expect(world.query(Unit, Not(ChildOf('*'))).toArray()).toEqual([orphan]);
     expect(world.query(Unit, Not(ChildOf('*'))).toArray()).toEqual([orphan]);
 
     // Membership follows the pair as it is added and removed.
@@ -885,10 +901,10 @@ describe('Relation', () => {
       const entity = world.spawn();
       const Changed = createChanged();
       const Filtered = createChanged();
-      world.query(Changed(Link));
-      world.query(Filtered(Link), Link(second));
+      world.query(Changed(Link('*')));
+      world.query(Filtered(Link('*')), Link(second));
       const entered = vi.fn();
-      world.onEnter([Changed(Link)], entered);
+      world.onEnter([Changed(Link('*'))], entered);
       const changes = vi.fn();
       const filtered = vi.fn();
       world.onChange(Link, (source, target) => changes(source, target, source.get(Link(target))));
@@ -897,22 +913,22 @@ describe('Relation', () => {
       entity.add(Link(first, { weight: 1 }));
       expect(entered).toHaveBeenCalledExactlyOnceWith(entity);
       expect(changes).toHaveBeenLastCalledWith(entity, first, { weight: 1 });
-      expect(world.query(Changed(Link)).toArray()).toEqual([entity]);
-      expect(world.query(Filtered(Link), Link(second)).length).toBe(0);
+      expect(world.query(Changed(Link('*'))).toArray()).toEqual([entity]);
+      expect(world.query(Filtered(Link('*')), Link(second)).length).toBe(0);
       expect(filtered).not.toHaveBeenCalled();
 
       entity.add(Link(second, { weight: 2 }));
       expect(entered).toHaveBeenCalledTimes(2);
       expect(changes).toHaveBeenLastCalledWith(entity, second, { weight: 2 });
-      expect(world.query(Changed(Link)).toArray()).toEqual([entity]);
-      expect(world.query(Filtered(Link), Link(second)).toArray()).toEqual([entity]);
+      expect(world.query(Changed(Link('*'))).toArray()).toEqual([entity]);
+      expect(world.query(Filtered(Link('*')), Link(second)).toArray()).toEqual([entity]);
       expect(filtered).toHaveBeenCalledExactlyOnceWith(entity, second);
 
       entity.add(Link(second, { weight: 99 }));
       entity.remove(Link(second));
       expect(changes).toHaveBeenCalledTimes(2);
       expect(filtered).toHaveBeenCalledTimes(1);
-      expect(world.query(Changed(Link)).length).toBe(0);
+      expect(world.query(Changed(Link('*'))).length).toBe(0);
     }
   );
 

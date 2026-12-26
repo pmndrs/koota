@@ -369,11 +369,11 @@ describe('Scoped identifiers', () => {
     const second = world.spawn();
     const motor = world.spawn(ChildOf(first), Name('motor'));
     world.query(Added(ChildOf(second)));
-    world.query(Changed(ChildOf));
+    world.query(Changed(ChildOf('*')));
     world.query(Changed(Name));
     motor.add(ChildOf(second));
     expect(world.query(Added(ChildOf(second))).toArray()).toEqual([motor]);
-    expect(world.query(Changed(ChildOf)).toArray()).toEqual([motor]);
+    expect(world.query(Changed(ChildOf('*'))).toArray()).toEqual([motor]);
     expect(world.query(Changed(Name)).toArray()).toEqual([]);
   });
 
@@ -384,7 +384,7 @@ describe('Scoped identifiers', () => {
     const third = world.spawn();
     const motor = world.spawn(ChildOf(first), Name('motor'));
     const secondView = world.query(createQuery(Name('motor'), ChildOf(second)));
-    world.query(Changed(ChildOf));
+    world.query(Changed(ChildOf('*')));
     const stop = motor.onRemove(ChildOf(first), () => motor.add(ChildOf(third)));
     motor.add(ChildOf(second));
     stop();
@@ -393,7 +393,7 @@ describe('Scoped identifiers', () => {
     expect(world.lookup(second, Name('motor'))).toBeUndefined();
     expect(world.lookup(third, Name('motor'))).toBe(motor);
     expect(secondView).toHaveLength(0);
-    expect(world.query(Changed(ChildOf)).toArray()).toEqual([motor]);
+    expect(world.query(Changed(ChildOf('*'))).toArray()).toEqual([motor]);
   });
 
   it('tracks a replacement parent added by a query-removal callback', () => {
@@ -401,14 +401,14 @@ describe('Scoped identifiers', () => {
     const first = world.spawn();
     const second = world.spawn();
     const motor = world.spawn(ChildOf(first), Name('motor'));
-    world.query(Changed(ChildOf));
+    world.query(Changed(ChildOf('*')));
     const stop = world.onExit([ChildOf(first)], (entity) => entity.add(ChildOf(second)));
     motor.remove(ChildOf(first));
     stop();
     expect(motor.targetFor(ChildOf)).toBe(second);
     expect(world.lookup(Name('motor'))).toBeUndefined();
     expect(world.lookup(second, Name('motor'))).toBe(motor);
-    expect(world.query(Changed(ChildOf)).toArray()).toEqual([motor]);
+    expect(world.query(Changed(ChildOf('*'))).toArray()).toEqual([motor]);
   });
 
   it('finds or creates each level of a path once inside a deferred scope', () => {
