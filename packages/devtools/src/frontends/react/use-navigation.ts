@@ -4,9 +4,16 @@ import { createContext, useContext } from 'react';
 import { listActions, navigationActions } from '../../navigation/actions';
 import { getBackName, getPicked, getStart } from '../../navigation/screen';
 import { getPanel } from '../../panel/panel';
+import { useIsSplit } from './ui/pane';
 
 /** Whether something is on the list that pages start from, which is beside them when there is room. */
 export const InList = createContext(false);
+
+/** Whether it is the list with a page beside it, so it has less room and tells less. */
+export function useIsBesidePage(): boolean {
+  const isSplit = useIsSplit();
+  return useContext(InList) && isSplit;
+}
 
 /** Where rows lead. */
 export function useNavigation() {

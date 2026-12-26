@@ -7,6 +7,7 @@
 }
 
 .pane {
+  container: pane / inline-size;
   position: relative;
   isolation: isolate;
   display: flex;
@@ -31,9 +32,10 @@
   border-left: 1px solid var(--border);
 }
 
-/* The page is what there is to read, and its list only needs room for names */
+/* The page is what there is to read, so it never has less than in the smallest panel. Its list only
+   needs room for names. */
 .half {
-  flex: 0 0 min(60%, 100% - 190px);
+  flex: 0 0 max(260px, min(60%, 100% - 188px));
 }
 
 .part {

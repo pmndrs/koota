@@ -34,6 +34,14 @@ const openTab = (tab: string) => {
   fireEvent.click(screen.queryByLabelText(tab) ?? screen.getByText(tab));
 };
 
+/** Drags the corner of the panel, which has no size of its own in jsdom. */
+function resizeTo(width: number) {
+  Object.assign(Element.prototype, { hasPointerCapture: () => true });
+  fireEvent.pointerDown(screen.getByLabelText('Resize'), { button: 0, clientX: 0, clientY: 0 });
+  fireEvent.pointerMove(window, { clientX: width, clientY: 0 });
+  fireEvent.pointerUp(window);
+}
+
 /** The block under the title with this label. */
 const getFact = (label: string) => screen.getByText(label).parentElement!;
 
@@ -182,6 +190,22 @@ describe('Devtools', () => {
     expect(screen.queryByText(getTraitName(Health))).toBeNull();
     fireEvent.click(screen.getByText('clear'));
     expect(screen.getByText(getTraitName(Health))).toBeTruthy();
+  });
+
+  it('opens a filter at its button in a larger panel, where a click outside closes it', () => {
+    const world = createWorld();
+    world.spawn(IsPlayer);
+    render(<Devtools world={world} />);
+    openTab('Traits');
+    resizeTo(400);
+
+    fireEvent.click(screen.getByLabelText('Filter traits'));
+    const tag = screen.getByRole('button', { name: /^tag/, pressed: false });
+    fireEvent.pointerDown(tag);
+    fireEvent.click(tag);
+    expect(screen.getByText('clear')).toBeTruthy();
+    fireEvent.pointerDown(screen.getByText(getTraitName(IsPlayer)));
+    expect(screen.queryByText('clear')).toBeNull();
   });
 
   it('names an entity by its identifier and finds it by name or id', () => {
@@ -416,19 +440,19 @@ describe('Devtools', () => {
     );
     const listed = () => screen.getAllByRole('button').map((row) => row.textContent);
     // The first table lists its traits and the others what they add to the one above.
-    const added = [`2${loot}`, `1${shield}`];
-    expect(listed()).toEqual(expect.arrayContaining([`3${enemy}, ${health}, ${position}`, ...added]));
-    expect(listed()).toContain(`1${getTraitName(IsPlayer)}, ${health}`);
+    const added = [`${loot}2`, `${shield}1`];
+    expect(listed()).toEqual(expect.arrayContaining([`${enemy} ${health} ${position}3`, ...added]));
+    expect(listed()).toContain(`${getTraitName(IsPlayer)} ${health}1`);
     // The world's own entity is in an archetype like any other.
-    expect(listed()).toContain('1IsExcluded');
+    expect(listed()).toContain('IsExcluded1');
     expect(screen.getByLabelText(`${enemy}, ${health}, ${position}, 3 rows, 1 spare`)).toBeTruthy();
 
     fireEvent.click(screen.getByText('show empty'));
     expect(listed()).toEqual(
-      expect.arrayContaining([`0${enemy}, ${health}`, `3${position}`, ...added])
+      expect.arrayContaining([`${enemy} ${health} ${position}3`, ...added, `${enemy} ${health}0`])
     );
     fireEvent.click(screen.getByText('hide empty'));
-    expect(listed()).not.toContain(`0${enemy}, ${health}`);
+    expect(listed()).not.toContain(`${enemy} ${health}0`);
 
     fireEvent.click(screen.getByText(shield));
     expect(screen.getByText(/^Archetype \d+$/)).toBeTruthy();
@@ -845,7 +869,6 @@ describe('Devtools', () => {
   it('shows a page beside its list once it is dragged wide enough', () => {
     // Lists only render the rows in view, and jsdom has no layout.
     vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(500);
-    Object.assign(Element.prototype, { hasPointerCapture: () => true });
     const world = createWorld();
     const [first, second] = [world.spawn(Health), world.spawn(IsPlayer)];
     const { unmount } = render(<Devtools world={world} />);
@@ -857,10 +880,17 @@ describe('Devtools', () => {
     open(first);
     expect(isListShown()).toBe(false);
 
-    const corner = screen.getByLabelText('Resize');
-    fireEvent.pointerDown(corner, { button: 0, clientX: 0, clientY: 0 });
-    fireEvent.pointerMove(window, { clientX: 500, clientY: 400 });
-    fireEvent.pointerUp(window);
+    // With some more room the list is beside its page, and still has all of it without one.
+    resizeTo(400);
+    expect(isListShown()).toBe(true);
+    expect(within(getFact('id')).getByText(getEntityId(first))).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Back to Entities'));
+    expect(isListShown()).toBe(true);
+    expect(screen.queryByText('Pick an entity')).toBeNull();
+    refresh();
+    open(first);
+
+    resizeTo(500);
     expect(isListShown()).toBe(true);
     expect(within(getFact('id')).getByText(getEntityId(first))).toBeTruthy();
     refresh();

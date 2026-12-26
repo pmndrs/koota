@@ -49,7 +49,7 @@ import {
   tabs,
 } from '../../navigation/traits';
 import { panelActions } from '../../panel/actions';
-import { IsOpen, IsWide, Scale, Size } from '../../panel/traits';
+import { IsRoomy, IsOpen, IsWide, Scale, Size } from '../../panel/traits';
 import { runSchedule } from '../../schedule';
 import { type Editor, isEditor } from '../../source/editors';
 import { countSystems, readQueriesInUse } from '../../systems/system-info';
@@ -77,6 +77,7 @@ import { PagePrompt } from './ui/page';
 import { PageStack } from './ui/page-stack';
 import { Split } from './ui/pane';
 import { Panel } from './ui/panel';
+import { PopsOver } from './ui/picker';
 import { useHotkeys } from './ui/use-hotkeys';
 import { KeptState } from './ui/use-kept-state';
 import { useWorldCounts, useWorldTraits, useWorldVersion } from './use-app-data';
@@ -217,6 +218,7 @@ function Inspected({ app, defaultPosition }: Required<InspectorProps> & { app: W
   const world = useWorld();
   useMachine(panel, Screen);
   const isWide = useHas(panel, IsWide);
+  const isRoomy = useHas(panel, IsRoomy);
   useHas(panel, SplitsGraphs);
   const start = getStart(world);
   useTrait(start, ShowsArchetypes);
@@ -226,7 +228,10 @@ function Inspected({ app, defaultPosition }: Required<InspectorProps> & { app: W
 
   // A graph that has all of the room makes way for its rows once a page is open.
   const isDrawing = isGraph(world, start) && (start === panel || staysBeside(world, start));
-  const isSplit = isWide && (!isDrawing || staysBeside(world, start));
+  // With less room a list has it all as well, and only its names stay beside a page.
+  const isList = !isDrawing && getScreen(world, start) !== ShowsWorld;
+  const hasNamesBeside = isRoomy && isList && start !== panel;
+  const isSplit = isDrawing ? staysBeside(world, start) : isWide || hasNamesBeside;
 
   /** The key tells the pages of one kind apart, so each starts at its top. */
   const renderScreen = (on: Entity): ReactElement => {
@@ -307,13 +312,15 @@ function Inspected({ app, defaultPosition }: Required<InspectorProps> & { app: W
 
   return (
     <Frame defaultPosition={defaultPosition} header={<Header counts={counts} isOpen={isOpen} />}>
-      {isSplit ? (
-        <Split aside={renderAside()} isDrawing={isDrawing}>
-          <InList.Provider value>{show(start)}</InList.Provider>
-        </Split>
-      ) : (
-        <InList.Provider value={start === panel}>{renderPages(tab)}</InList.Provider>
-      )}
+      <PopsOver.Provider value={isRoomy}>
+        {isSplit ? (
+          <Split aside={renderAside()} isDrawing={isDrawing}>
+            <InList.Provider value>{show(start)}</InList.Provider>
+          </Split>
+        ) : (
+          <InList.Provider value={start === panel}>{renderPages(tab)}</InList.Provider>
+        )}
+      </PopsOver.Provider>
     </Frame>
   );
 }

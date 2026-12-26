@@ -12,14 +12,14 @@ import { readTableSize } from '../../../storage/memory';
 import { findHolders } from '../../../storage/storage';
 import { getTraitName } from '../../../traits/trait-info';
 import { ShowsArchetype } from '../../../navigation/traits';
-import { useNavigation, usePicked } from '../use-navigation';
+import { useIsBesidePage, useNavigation, usePicked } from '../use-navigation';
 import { useAppWorld } from '../use-app-world';
 import { Bar, Marks } from '../ui/bar';
 import { Branch } from '../ui/branch';
 import { Chip } from '../ui/chip';
 import { formatAmount, formatCount } from '../ui/format-count';
 import { withSize } from '../ui/format-size';
-import { Chevron, UnfoldIcon } from '../ui/icons';
+import { UnfoldIcon } from '../ui/icons';
 import { Row, RowCount, RowIcon, RowKey, RowName, RowStack } from '../ui/row';
 import { useKeptState } from '../ui/use-kept-state';
 import { VirtualList } from '../ui/virtual-list';
@@ -27,10 +27,8 @@ import { useSeenArchetypes } from './use-seen-archetypes';
 
 type Item =
   | { type: 'archetype'; node: ArchetypeNode; place: Place | null }
-  /** Shows more rows among those above it. */
-  | { type: 'toggle'; id: string; label: string; count: number; isOpen: boolean }
-  /** Opens to the rows below it. */
-  | { type: 'fold'; id: string; label: string; count: number; isOpen: boolean }
+  /** Shows more of the list. */
+  | { type: 'toggle'; id: string; label: string; count: number }
   | { type: 'gap'; id: string };
 
 /** Where a row hangs in the tree above it. See `Branch`. The first of a path has none. */
@@ -69,22 +67,24 @@ interface ArchetypeListProps {
   archetypes: Archetype[];
   /** A sparse trait to show the entities of, in place of how full the tables are. */
   sparse?: Trait;
+  /** Shows all of the traits of each, over as many lines as they take. */
+  whole?: boolean;
 }
 
 /**
  * Archetypes by the kind of entity they hold, each with how full its table is and how large next
- * to the others. The first of a path lists its traits and every step down names those it adds.
- * Tables that nothing is in are folded away below the others of their kind.
+ * to the others. The bars that show this are left out while a page is beside the list. The first of
+ * a path lists its traits and every step down names those it adds. Those that nothing is in come
+ * last, once they are asked for.
  */
-export function ArchetypeList({ archetypes, sparse }: ArchetypeListProps) {
+export function ArchetypeList({ archetypes, sparse, whole }: ArchetypeListProps) {
   const { openArchetype } = useNavigation();
   const picked = usePicked(ShowsArchetype)?.archetype;
+  const isPlain = useIsBesidePage();
   const world = useAppWorld();
   const { stored, unused } = readArchetypeGroups(world);
   const [open, setOpen] = useKeptState<ReadonlySet<string>>('archetypes', new Set());
   const largest = Math.max(...archetypes.map(({ capacity }) => capacity));
-
-  const seen = useSeenArchetypes(archetypes);
 
   const toggle = (id: string) => {
     const next = new Set(open);
@@ -92,36 +92,29 @@ export function ArchetypeList({ archetypes, sparse }: ArchetypeListProps) {
     setOpen(next);
   };
 
-  const listGroup = (group: ArchetypeGroup, isShown: (archetype: Archetype) => boolean): Item[] => {
-    const empty = group.archetypes.filter((archetype) => !isShown(archetype)).length;
-    const [emptyId, smallId] = [`empty:${group.id}`, `small:${group.id}`];
-    const shown = open.has(emptyId) ? group.archetypes : group.archetypes.filter(isShown);
+  const listGroup = (group: ArchetypeGroup): Item[] => {
+    const { archetypes } = group;
+    const id = `smaller:${archetypes[0].id}`;
     // A kind that is split over many starts with the largest of them.
-    const small = shown.length > 10 ? shown.length - 8 : 0;
-    const listed = open.has(smallId) ? shown : shown.slice(0, shown.length - small);
-
-    const listToggle = (id: string, label: string, count: number): Item[] =>
-      count > 0 ? [{ type: 'toggle', id, label, count, isOpen: open.has(id) }] : [];
-    return [
-      ...listPaths(nestArchetypes({ ...group, archetypes: listed })),
-      ...listToggle(smallId, 'smaller', small),
-      ...listToggle(emptyId, 'empty', empty),
-      { type: 'gap', id: `gap:${group.id}` },
-    ];
+    const smaller = archetypes.length > 10 ? archetypes.length - 8 : 0;
+    const isOpen = smaller === 0 || open.has(id);
+    const listed = isOpen ? archetypes : archetypes.slice(0, 8);
+    const paths = listPaths(nestArchetypes({ ...group, archetypes: listed }));
+    if (smaller === 0) return paths;
+    return [...paths, { type: 'toggle', id, label: 'smaller', count: smaller }];
   };
 
-  const listRest = (id: string, label: string, groups: ArchetypeGroup[]): Item[] => {
-    if (groups.length === 0) return [];
-    const isOpen = open.has(id);
-    const count = groups.flatMap(({ archetypes }) => archetypes).length;
-    const fold: Item = { type: 'fold', id, label, count, isOpen };
-    return isOpen ? [fold, ...groups.flatMap((group) => listGroup(group, () => true))] : [fold];
-  };
-
-  const groups = pickArchetypeGroups(stored, archetypes);
-  const inUse = groups.filter((group) => group.archetypes.some((a) => seen.has(a)));
-  const empty = groups.filter((group) => !inUse.includes(group));
-  const never = pickArchetypeGroups(unused, archetypes);
+  const seen = useSeenArchetypes(archetypes);
+  const inUse = archetypes.filter((archetype) => seen.has(archetype));
+  const empty = archetypes.filter((archetype) => !seen.has(archetype));
+  const items = pickArchetypeGroups(stored, inUse).flatMap(listGroup);
+  if (empty.length > 0) {
+    if (items.length > 0) items.push({ type: 'gap', id: 'gap' });
+    items.push({ type: 'toggle', id: 'empty', label: 'empty', count: empty.length });
+    if (open.has('empty')) {
+      items.push(...pickArchetypeGroups([...stored, ...unused], empty).flatMap(listGroup));
+    }
+  }
 
   const isHolder = sparse && createSparseTest(world, [sparse]);
   const renderTable = ({ archetype, names, children }: ArchetypeNode, place: Place | null) => {
@@ -140,6 +133,8 @@ export function ArchetypeList({ archetypes, sparse }: ArchetypeListProps) {
     ) : (
       <Bar used={entities.length} capacity={capacity} />
     );
+
+    const total = <RowCount title={title}>{count}</RowCount>;
     return (
       <Row
         tall
@@ -154,11 +149,12 @@ export function ArchetypeList({ archetypes, sparse }: ArchetypeListProps) {
           isFilled={count > 0}
           isSparse={sparse !== undefined}
         />
-        <RowStack bar={capacity > 0 && bar} length={length} title={title}>
-          <RowName soft quiet={count === 0} added={place !== null}>
-            <RowCount title={title}>{count}</RowCount>
-            {names.join(', ') || 'No table traits'}
+        <RowStack bar={!isPlain && capacity > 0 && bar} length={length} title={title}>
+          <RowName soft wraps={whole} quiet={count === 0} added={place !== null}>
+            {whole && total}
+            {names.join(' ') || 'No table traits'}
           </RowName>
+          {!whole && total}
         </RowStack>
       </Row>
     );
@@ -167,14 +163,15 @@ export function ArchetypeList({ archetypes, sparse }: ArchetypeListProps) {
   const renderRow = (item: Item) => {
     if (item.type === 'gap') return <div style={{ height: 6 }} />;
     if (item.type === 'archetype') return renderTable(item.node, item.place);
-    const { type, id, label, count, isOpen } = item;
+    const { id, label, count } = item;
+    const isOpen = open.has(id);
     return (
       <Row aria-expanded={isOpen} onClick={() => toggle(id)}>
         <RowIcon>
-          {type === 'fold' ? <Chevron nested open={isOpen} /> : <UnfoldIcon open={isOpen} />}
+          <UnfoldIcon open={isOpen} />
         </RowIcon>
         <RowKey>
-          {type === 'toggle' && (isOpen ? 'hide ' : 'show ')}
+          {isOpen ? 'hide ' : 'show '}
           {label}
         </RowKey>
         <Chip>{count}</Chip>
@@ -185,14 +182,11 @@ export function ArchetypeList({ archetypes, sparse }: ArchetypeListProps) {
   return (
     <VirtualList
       isUneven
-      items={[
-        ...inUse.flatMap((group) => listGroup(group, (archetype) => seen.has(archetype))),
-        ...listRest('empty', 'more empty', empty),
-        ...listRest('unused', 'never used', never),
-      ]}
+      items={items}
       keyOf={(item) => (item.type === 'archetype' ? item.node.archetype.id : item.id)}
       renderRow={renderRow}
       emptyMessage="No archetypes"
+      activeKey={picked?.id}
     />
   );
 }

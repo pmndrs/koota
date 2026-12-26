@@ -1,19 +1,13 @@
 import type { CSSProperties, PointerEvent, ReactNode } from 'react';
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Button } from './button';
 import { cx } from './cx';
-import { BackIcon } from './icons';
 import { PaneContext } from './pane';
-import { RowName } from './row';
 import styles from './sheet.module.css';
-import { Spacer, Toolbar } from './toolbar';
 import { trackDrag } from './track-drag';
+import { useEscape } from './use-escape';
 
 interface SheetProps {
-  title?: string;
-  /** Icons at the right edge of the title. */
-  actions?: ReactNode;
   /** Returns to the step before this one. */
   onBack?: () => void;
   onClose: () => void;
@@ -25,7 +19,7 @@ interface SheetProps {
  * or a drag past its middle closes it. Escape goes back a step or closes it. It plays its exit
  * before reporting the close so the parent can unmount it.
  */
-export function Sheet({ title, actions, onBack, onClose, children }: SheetProps) {
+export function Sheet({ onBack, onClose, children }: SheetProps) {
   const pane = useContext(PaneContext);
   const ref = useRef<HTMLDivElement>(null);
   /** How far down it is dragged, as a part of its height. Null while it is not. */
@@ -70,14 +64,10 @@ export function Sheet({ title, actions, onBack, onClose, children }: SheetProps)
     }
   }, []);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || isClosing) return;
-      if (onBack) onBack();
-      else close();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
+  useEscape(() => {
+    if (isClosing) return;
+    if (onBack) onBack();
+    else close();
   });
 
   if (!pane) return null;
@@ -96,18 +86,6 @@ export function Sheet({ title, actions, onBack, onClose, children }: SheetProps)
         onPointerDown={startDrag}
       >
         <div className={styles.handle} />
-        {title && (
-          <Toolbar>
-            {onBack && (
-              <Button icon onClick={onBack} tooltip="Back">
-                <BackIcon />
-              </Button>
-            )}
-            <RowName>{title}</RowName>
-            <Spacer />
-            {actions}
-          </Toolbar>
-        )}
         {children}
       </div>
     </div>,

@@ -16,7 +16,7 @@ interface OptionProps {
   children: ReactNode;
 }
 
-/** A row of a sheet with a check while it is picked. */
+/** A row to pick, with a check while it is picked. */
 export function Option({ picked, quiet, icon, meta, count, onClick, children }: OptionProps) {
   return (
     <Row aria-pressed={picked} onClick={onClick}>

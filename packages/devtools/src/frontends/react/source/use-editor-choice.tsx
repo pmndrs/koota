@@ -4,7 +4,7 @@ import { type Editor, editors } from '../../../source/editors';
 import { OpensIn } from '../../../source/traits';
 import { keptSettings } from '../kept';
 import { Info, InfoTerm, InfoText } from '../ui/info';
-import type { Choice } from '../ui/pick-sheet';
+import type { Choice } from '../ui/option-picker';
 
 /** The editor to open source in, and whether none was open when it was looked for. */
 export function useEditorChoice(isNoneOpen = false): Choice<Editor> {

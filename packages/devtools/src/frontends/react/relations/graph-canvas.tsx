@@ -53,7 +53,7 @@ interface GraphCanvasProps {
   pointedId?: string;
   /** The node with its page or list beside the drawing. */
   pickedId?: string;
-  onNodeClick?: (node: CanvasNode) => void;
+  onNodeClick?: (node: CanvasNode, element: Element) => void;
   onNodeHover?: (node: CanvasNode | null) => void;
   /** Shown when there are no nodes. */
   children?: ReactNode;
@@ -488,7 +488,7 @@ export function GraphCanvas({
                 m.node.ghost && styles.ghost
               )}
               style={{ transform: `translate(${box.x}px, ${box.y}px)` }}
-              onClick={() => onNodeClick?.(m.node)}
+              onClick={(e) => onNodeClick?.(m.node, e.currentTarget)}
               onMouseEnter={() => hoverNode(m.node)}
               onMouseLeave={() => hoverNode(null)}
             >

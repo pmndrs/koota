@@ -53,7 +53,7 @@ export function EntityDetail({ entity }: { entity: Entity }) {
         </PageFacts>
         {archetype && (
           <Section label="Archetype">
-            <ArchetypeList archetypes={[archetype]} />
+            <ArchetypeList whole archetypes={[archetype]} />
           </Section>
         )}
         <EntityTraits entity={entity} label="Traits" />

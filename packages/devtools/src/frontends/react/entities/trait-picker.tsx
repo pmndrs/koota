@@ -13,9 +13,9 @@ import { useWorldEntities, useWorldTraits } from '../use-app-data';
 import { useAppWorld } from '../use-app-world';
 import { Button } from '../ui/button';
 import { AddIcon } from '../ui/icons';
+import { Picker } from '../ui/picker';
 import { Empty, Row, RowMeta, RowName } from '../ui/row';
 import { ScrollArea } from '../ui/scroll-area';
-import { Sheet } from '../ui/sheet';
 import { TextInput } from '../ui/text-input';
 import { Toolbar } from '../ui/toolbar';
 import { TraitRow } from '../traits/trait-row';
@@ -25,24 +25,31 @@ import { EntityPicker } from './entity-picker';
 /** The button that adds a trait to an entity, with the picker it opens. */
 export function AddTrait({ entity }: { entity: Entity }) {
   const world = useAppWorld();
-  const [isOpen, setIsOpen] = useState(false);
+  const [anchor, setAnchor] = useState<Element | null>(null);
+  const close = () => setAnchor(null);
 
   const add = (config: ConfigurableTrait) => {
     addTrait(world, entity, config);
-    setIsOpen(false);
+    close();
   };
 
   return (
     <>
-      <Button icon tooltip="Add trait" aria-expanded={isOpen} onClick={() => setIsOpen(true)}>
+      <Button
+        icon
+        tooltip="Add trait"
+        aria-expanded={anchor !== null}
+        onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}
+      >
         <AddIcon />
       </Button>
-      {isOpen && <TraitPicker entity={entity} onSelect={add} onClose={() => setIsOpen(false)} />}
+      {anchor && <TraitPicker anchor={anchor} entity={entity} onSelect={add} onClose={close} />}
     </>
   );
 }
 
 interface TraitPickerProps {
+  anchor: Element;
   entity: Entity;
   onSelect: (config: ConfigurableTrait) => void;
   onClose: () => void;
@@ -52,7 +59,7 @@ interface TraitPickerProps {
  * Picking a plain trait finishes in one step. A relation takes a second one to pick its target and
  * an identifier to type its key.
  */
-function TraitPicker({ entity, onSelect, onClose }: TraitPickerProps) {
+function TraitPicker({ anchor, entity, onSelect, onClose }: TraitPickerProps) {
   const world = useAppWorld();
   const traits = useWorldTraits(world);
   const entities = useWorldEntities(world);
@@ -61,7 +68,8 @@ function TraitPicker({ entity, onSelect, onClose }: TraitPickerProps) {
 
   if (picked) {
     const { relation, identifier } = picked[$internal];
-    const step = { title: getTraitName(picked), onBack: () => setPicked(null), onClose };
+    const onBack = () => setPicked(null);
+    const step = { anchor, title: getTraitName(picked), onBack, onClose };
     if (relation) {
       return (
         <EntityPicker
@@ -79,7 +87,7 @@ function TraitPicker({ entity, onSelect, onClose }: TraitPickerProps) {
   const matches = traits.filter((trait) => matchesTraitFilter(trait, text)).sort(compareTraitNames);
 
   return (
-    <Sheet onClose={onClose}>
+    <Picker anchor={anchor} onClose={onClose}>
       <Toolbar>
         <TextInput value={text} onChange={setText} placeholder="Search traits" />
       </Toolbar>
@@ -107,22 +115,23 @@ function TraitPicker({ entity, onSelect, onClose }: TraitPickerProps) {
           );
         })}
       </ScrollArea>
-    </Sheet>
+    </Picker>
   );
 }
 
 interface KeyPickerProps {
+  anchor: Element;
   title: string;
   onSelect: (key: string) => void;
   onBack: () => void;
   onClose: () => void;
 }
 
-function KeyPicker({ title, onSelect, onBack, onClose }: KeyPickerProps) {
+function KeyPicker({ onSelect, ...step }: KeyPickerProps) {
   const [key, setKey] = useState('');
 
   return (
-    <Sheet title={title} onBack={onBack} onClose={onClose}>
+    <Picker {...step}>
       <Toolbar>
         <TextInput value={key} onChange={setKey} placeholder="Key" />
       </Toolbar>
@@ -134,6 +143,6 @@ function KeyPicker({ title, onSelect, onBack, onClose }: KeyPickerProps) {
           </Row>
         </ScrollArea>
       )}
-    </Sheet>
+    </Picker>
   );
 }

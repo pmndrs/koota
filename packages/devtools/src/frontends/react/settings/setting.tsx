@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useState } from 'react';
-import { type Choice, PickSheet } from '../ui/pick-sheet';
+import { type Choice, OptionPicker } from '../ui/option-picker';
 import { Row, RowName, RowValue } from '../ui/row';
 import { Switch } from '../ui/switch';
 import { ValueInput } from '../ui/value-input';
@@ -11,18 +11,18 @@ interface PickSettingProps<T> extends Choice<T> {
   unset?: string;
 }
 
-/** A row with what is picked, which opens a sheet with the options. */
+/** A row with what is picked, which opens the options. */
 export function PickSetting<T>({ unset, ...choice }: PickSettingProps<T>) {
-  const [isPicking, setIsPicking] = useState(false);
+  const [anchor, setAnchor] = useState<Element | null>(null);
   const { label, options, picked } = choice;
 
   return (
     <>
-      <Row onClick={() => setIsPicking(true)}>
+      <Row onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}>
         <RowName>{label}</RowName>
         <RowValue>{options.find(({ value }) => value === picked)?.name ?? unset}</RowValue>
       </Row>
-      {isPicking && <PickSheet {...choice} onClose={() => setIsPicking(false)} />}
+      {anchor && <OptionPicker {...choice} anchor={anchor} onClose={() => setAnchor(null)} />}
     </>
   );
 }

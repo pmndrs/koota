@@ -111,6 +111,9 @@
 .line .name {
   flex: 1;
   line-height: 14px;
+}
+
+.line .wraps {
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -124,13 +127,8 @@
   line-height: 14px;
 }
 
-/* Goes on in the lines of the name */
-.name > .key {
-  white-space: inherit;
-}
-
 /* The text goes on below it */
-.name > .count {
+.wraps > .count {
   float: right;
   margin-left: 10px;
   text-indent: 0;
@@ -203,6 +201,14 @@
 .row:hover .actions,
 .actions:focus-within {
   opacity: 1;
+}
+
+/* A list beside a page can have room for names only */
+@container pane (width < 188px) {
+  .row:has(> .name) > :not(.name),
+  .line > .count {
+    display: none;
+  }
 }
 
 /* For something with nothing in it */

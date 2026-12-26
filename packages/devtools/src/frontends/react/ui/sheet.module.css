@@ -1,7 +1,6 @@
 .backdrop {
   position: absolute;
   inset: 0;
-  container-type: inline-size;
   z-index: 1000;
   overflow: hidden;
   border-radius: inherit;
@@ -53,14 +52,6 @@
   transition: translate 400ms cubic-bezier(0.32, 0.72, 0, 1);
   animation: sheetSlideIn 750ms cubic-bezier(0.16, 1, 0.3, 1);
   animation-fill-mode: both;
-}
-
-/* Over a wide drawing its rows still read across */
-@container (min-width: 430px) {
-  .sheet {
-    max-width: 320px;
-    margin-inline: auto;
-  }
 }
 
 @supports (animation-timing-function: linear(0, 1)) {

@@ -13,9 +13,15 @@ interface PartProps {
   title?: string;
 }
 
+interface PageHeaderProps {
+  /** Goes with a `PageBody` that is. */
+  narrow?: boolean;
+  children: ReactNode;
+}
+
 /** The line of a page that stays below the tabs: a title or a search, and actions. */
-export function PageHeader({ children }: { children: ReactNode }) {
-  return <div className={styles.header}>{children}</div>;
+export function PageHeader({ narrow, children }: PageHeaderProps) {
+  return <div className={cx(styles.header, narrow && styles.narrow)}>{children}</div>;
 }
 
 /** Says what to do where a page will be. */
@@ -48,7 +54,7 @@ function HeaderShade() {
 interface PageBodyProps {
   /** Tells it from the one beside it, when both are of one screen. */
   keptAs?: string;
-  /** For a page that has all of the room, but rows that are read across. */
+  /** Keeps it in the middle, for a page that has all of the room but rows that are read across. */
   narrow?: boolean;
   children: ReactNode;
 }

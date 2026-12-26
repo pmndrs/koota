@@ -18,6 +18,7 @@ import {
   isInspecting,
   readScreen,
   readTrail,
+  staysBeside,
 } from './screen';
 import {
   LeftBy,
@@ -112,11 +113,11 @@ const createNavigation = (isInList: boolean) =>
         else showTab(tab);
       },
 
-      /** Shows what pages start from as a graph or as rows. A graph with all of the room has no page. */
+      /** Shows what pages start from as a graph or as rows. A graph that needs all of the room has no page. */
       showGraph: (isGraph: boolean) => {
         const start = getStart(world);
         world.set(start, getScreen(world, start), { isGraph });
-        if (isGraph && !world.has(getPanel(world), SplitsGraphs)) closePages();
+        if (isGraph && !staysBeside(world, start)) closePages();
       },
 
       /** Has a graph share the panel with what is picked in it, or gives it all of the room. */

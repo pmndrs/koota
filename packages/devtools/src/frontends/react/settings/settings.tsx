@@ -18,7 +18,7 @@ export function Settings() {
 
   return (
     <>
-      <PageHeader>
+      <PageHeader narrow>
         <PageTitle>Settings</PageTitle>
       </PageHeader>
       <PageBody narrow>

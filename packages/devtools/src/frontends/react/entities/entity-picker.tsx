@@ -7,13 +7,14 @@ import { CutText } from '../ui/cut-text';
 import { ClearIcon } from '../ui/icons';
 import { PageActions, PageBody, PageHeader } from '../ui/page';
 import { Aside, useIsSplit } from '../ui/pane';
+import { Picker } from '../ui/picker';
 import { ScrollArea } from '../ui/scroll-area';
-import { Sheet } from '../ui/sheet';
 import { TextInput } from '../ui/text-input';
 import { Toolbar } from '../ui/toolbar';
 import { EntityList } from './entity-list';
 
 interface EntityPickerProps {
+  anchor: Element;
   title: string;
   /** Icons at the right edge of the title. */
   actions?: ReactNode;
@@ -21,12 +22,12 @@ interface EntityPickerProps {
   onSelect: (entity: Entity) => void;
   onBack?: () => void;
   onClose: () => void;
-  /** Shows it beside the page when there is room, for what a drawing leads to. */
+  /** For what a drawing leads to, which is beside the drawing when there is room. */
   isAside?: boolean;
 }
 
-/** A sheet to pick one of many entities. */
-export function EntityPicker({ entities, onSelect, isAside, ...sheet }: EntityPickerProps) {
+/** Picks one of many entities. */
+export function EntityPicker({ entities, onSelect, isAside, ...picker }: EntityPickerProps) {
   const world = useAppWorld();
   const isSplit = useIsSplit();
   const [text, setText] = useState('');
@@ -42,10 +43,10 @@ export function EntityPicker({ entities, onSelect, isAside, ...sheet }: EntityPi
     return (
       <Aside>
         <PageHeader>
-          <CutText>{sheet.title}</CutText>
+          <CutText>{picker.title}</CutText>
           <PageActions>
-            {sheet.actions}
-            <Button icon tooltip="Close" onClick={sheet.onClose}>
+            {picker.actions}
+            <Button icon tooltip="Close" onClick={picker.onClose}>
               <ClearIcon />
             </Button>
           </PageActions>
@@ -56,9 +57,9 @@ export function EntityPicker({ entities, onSelect, isAside, ...sheet }: EntityPi
     );
   }
   return (
-    <Sheet {...sheet}>
+    <Picker {...picker} isCentered={isAside}>
       {search}
       <ScrollArea>{list}</ScrollArea>
-    </Sheet>
+    </Picker>
   );
 }

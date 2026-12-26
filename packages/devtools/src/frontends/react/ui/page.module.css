@@ -31,8 +31,11 @@
   padding-top: 5px;
 }
 
+/* In the middle of a panel that is wider */
 .narrow {
+  width: 100%;
   max-width: 320px;
+  margin-inline: auto;
 }
 
 .actions {

@@ -21,6 +21,9 @@
   --border: #262626;
   --guide: #383838;
   --backdrop: rgba(0, 0, 0, 0.4);
+  /* What lies over the panel, with an edge that stands out from the rows around it */
+  --bg-raised: #232323;
+  --border-raised: #3b3b3b;
 
   --text: #d6d6dd;
   /* For a lot of names at once, which are too bright in the color of text */
@@ -64,4 +67,5 @@
   /* A short window gets a shorter panel, with the same margin below it as above */
   --content-height: min(var(--own-height) - 34px, 100vh / var(--scale) - 66px);
   --shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+  --shadow-raised: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 10px 30px rgba(0, 0, 0, 0.6);
 }

@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 import { Option } from './option';
 import { SectionLabel } from './page';
+import { Picker } from './picker';
 import { RowMeta } from './row';
 import { ScrollArea } from './scroll-area';
-import { Sheet } from './sheet';
 import { Spacer, Toolbar } from './toolbar';
 
 export interface Choice<T> {
@@ -16,12 +16,14 @@ export interface Choice<T> {
   onPick: (value: T) => void;
 }
 
+type OptionPickerProps<T> = Choice<T> & { anchor: Element; onClose: () => void };
+
 /** Picks one of a few options, and closes with that. */
-export function PickSheet<T>(props: Choice<T> & { onClose: () => void }) {
-  const { label, info, options, picked, onPick, onClose } = props;
+export function OptionPicker<T>(props: OptionPickerProps<T>) {
+  const { anchor, label, info, options, picked, onPick, onClose } = props;
 
   return (
-    <Sheet onClose={onClose}>
+    <Picker anchor={anchor} onClose={onClose}>
       <Toolbar>
         <SectionLabel>{label}</SectionLabel>
         <Spacer />
@@ -42,6 +44,6 @@ export function PickSheet<T>(props: Choice<T> & { onClose: () => void }) {
           </Option>
         ))}
       </ScrollArea>
-    </Sheet>
+    </Picker>
   );
 }

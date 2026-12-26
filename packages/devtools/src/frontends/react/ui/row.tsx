@@ -60,16 +60,19 @@ interface PartProps {
 interface RowNameProps extends PartProps {
   /** For a list of names, of which none stands out. */
   soft?: boolean;
+  /** Goes on over several lines, below a count in front of it. Only in a `RowStack`. */
+  wraps?: boolean;
   /** For something with nothing in it. */
   quiet?: boolean;
   /** Marks the name as what the row adds to the one above it. */
   added?: boolean;
 }
 
-export function RowName({ soft, quiet, added, ...props }: RowNameProps) {
+export function RowName({ soft, wraps, quiet, added, ...props }: RowNameProps) {
   const className = cx(
     styles.name,
     soft && styles.soft,
+    wraps && styles.wraps,
     quiet && styles.quiet,
     added && styles.added
   );
@@ -156,10 +159,7 @@ interface RowStackProps extends PartProps {
   title?: string;
 }
 
-/**
- * The text of a row with a bar below it. The text can take several lines, and all but the first
- * run below a count in front of it.
- */
+/** The text of a row with a bar below it. */
 export function RowStack({ bar, length = 1, title, children }: RowStackProps) {
   return (
     <span className={styles.stack}>

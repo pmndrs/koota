@@ -50,7 +50,7 @@ export function RelationGraph({ relationTraits, isGraph }: RelationGraphProps) {
 
   const [names, setNames] = useKeptState<ReadonlySet<string>>('names', new Set());
   const [picked, setPicked] = useKeptState<readonly Entity[]>('picked', []);
-  const [openNodeId, setOpenNodeId] = useState<string | null>(null);
+  const [open, setOpen] = useState<{ id: string; anchor: Element } | null>(null);
   const [treeTraitId, setTreeTraitId] = useKeptState<number | null>('tree', null);
   const [fitSignal, setFitSignal] = useState(0);
 
@@ -65,7 +65,7 @@ export function RelationGraph({ relationTraits, isGraph }: RelationGraphProps) {
   const pinned = new Set(picked.filter((entity) => world.has(entity)));
   const shown = relations.filter(({ name }) => names.size === 0 || names.has(name));
   const graph = buildEntityGraph(world, isGraph ? shown : [], pinned);
-  const openNode = graph.nodes.find((node) => node.id === openNodeId);
+  const openNode = graph.nodes.find((node) => node.id === open?.id);
 
   const nodes = graph.nodes.map((node): CanvasNode => {
     const { id, archetype, traits, entities, entity, pinned } = node;
@@ -99,15 +99,15 @@ export function RelationGraph({ relationTraits, isGraph }: RelationGraphProps) {
 
   /** The graph stays when the page is beside it, and has nothing open itself then. */
   const leaveFor = (openPage: () => void) => {
-    setOpenNodeId(null);
+    setOpen(null);
     openPage();
   };
 
-  const openNodeOf = ({ id, entity }: CanvasNode) => {
-    // There is room to show an entity itself, where a sheet over the graph asks first.
+  const openNodeOf = ({ id, entity }: CanvasNode, anchor: Element) => {
+    // There is room to show an entity itself, where a list over the graph asks first.
     if (isSplit && entity !== undefined) return leaveFor(() => openEntity(entity));
     closePages();
-    setOpenNodeId(id);
+    setOpen({ id, anchor });
   };
 
   const findNodeId = (entity: Entity | undefined) =>
@@ -200,9 +200,10 @@ export function RelationGraph({ relationTraits, isGraph }: RelationGraphProps) {
           </ScrollArea>
         )}
 
-        {openNode && (
+        {open && openNode && (
           <EntityPicker
             isAside
+            anchor={open.anchor}
             key={openNode.id}
             title={getArchetypeName(openNode.archetype)}
             actions={
@@ -215,13 +216,13 @@ export function RelationGraph({ relationTraits, isGraph }: RelationGraphProps) {
               </Button>
             }
             entities={openNode.entities}
-            onClose={() => setOpenNodeId(null)}
+            onClose={() => setOpen(null)}
             onSelect={(entity) => {
               // One out of a group becomes a node of its own, and shows its page if that fits beside.
               const isLone = openNode.entity !== null;
               if (!isLone) setPicked([...picked, entity]);
               if (isLone || isSplit) return leaveFor(() => openEntity(entity));
-              setOpenNodeId(null);
+              setOpen(null);
             }}
           />
         )}

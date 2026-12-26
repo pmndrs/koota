@@ -4,21 +4,22 @@ import type { Source } from '../../../source/source';
 import { Button } from '../ui/button';
 import { SourceIcon } from '../ui/icons';
 import { PageActions } from '../ui/page';
-import { PickSheet } from '../ui/pick-sheet';
+import { OptionPicker } from '../ui/option-picker';
 import { openSource } from './open-source';
 import { useEditorChoice } from './use-editor-choice';
 
 /** Opens where something was declared. It asks for the editor if there is none to open it in. */
 export function SourceAction({ source }: { source: Source }) {
-  const [isAsking, setIsAsking] = useState(false);
+  /** The button while it asks for an editor. */
+  const [anchor, setAnchor] = useState<Element | null>(null);
   const [isNoneOpen, setIsNoneOpen] = useState(false);
   const choice = useEditorChoice(isNoneOpen);
   const { picked, onPick } = choice;
 
-  const open = async (editor: Editor) => {
+  const open = async (editor: Editor, button: Element) => {
     const isOpened = await openSource(editor, source);
     setIsNoneOpen(!isOpened);
-    setIsAsking(!isOpened);
+    setAnchor(isOpened ? null : button);
   };
 
   return (
@@ -27,19 +28,25 @@ export function SourceAction({ source }: { source: Source }) {
         <Button
           icon
           tooltip="Open source"
-          onClick={() => (picked ? open(picked) : setIsAsking(true))}
+          aria-expanded={anchor !== null}
+          onClick={({ currentTarget }) => {
+            if (anchor) setAnchor(null);
+            else if (picked) void open(picked, currentTarget);
+            else setAnchor(currentTarget);
+          }}
         >
           <SourceIcon />
         </Button>
       </PageActions>
-      {isAsking && (
-        <PickSheet
+      {anchor && (
+        <OptionPicker
           {...choice}
+          anchor={anchor}
           onPick={(editor) => {
             onPick(editor);
-            void open(editor);
+            void open(editor, anchor);
           }}
-          onClose={() => setIsAsking(false)}
+          onClose={() => setAnchor(null)}
         />
       )}
     </>
