@@ -1094,7 +1094,8 @@ it('leaves the rows of a kernel for a command that ends a row', async () => {
   for (const enabled of [false, true]) {
     const { app, code } = await compile(source, undefined, enabled);
     // A walk with a command in both branches stays in its loop, and so does one whose branch returns.
-    if (enabled) expect(code.match(/break \w+rows;/g)).toHaveLength(2);
+    // The filtered walk leaves its rows in two places, in a stretch of them and at a mark.
+    if (enabled) expect(code.match(/break \w+rows;/g)).toHaveLength(3);
     const world = core.createWorld();
     const events: unknown[] = [];
     world.onRemove(app.Life, (entity) => events.push(['life', entity.id()]));
