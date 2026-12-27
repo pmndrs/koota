@@ -613,12 +613,13 @@ export type TargetShape = {
   /** The relation whose lists of sources the views read. */
   relation: TraitInstance;
   /**
-   * Whether each archetype is one of the query's, by archetype id. It is kept for the list of
-   * archetypes the query had and for how many of them and of the world's were counted.
+   * Whether each archetype is one of the query's, by archetype id. The flags are for the list
+   * of archetypes the query had when they were made, as far into it and into the world's list
+   * as the two numbers say.
    */
   members: Uint8Array;
-  counting: readonly unknown[] | null;
-  counted: number;
+  flaggedFrom: readonly unknown[] | null;
+  flagged: number;
   seen: number;
   /**
    * The archetype of a source says whether it passes the query, which is so when the query

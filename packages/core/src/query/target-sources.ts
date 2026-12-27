@@ -29,34 +29,34 @@ export function readTargetSources(
 }
 
 /**
- * Brings a shape's table of archetypes up to date when the query or the world has archetypes it
- * has not counted. Every read asks, so the test is all there is here.
+ * Brings a shape's flags of archetypes up to date when the query or the world has archetypes it
+ * has not looked at. Every read asks, so the test is all there is here.
  */
-function readMembers(ctx: WorldContext, shape: TargetShape) {
+function ensureMembers(ctx: WorldContext, shape: TargetShape) {
   const nodes = shape.query.nodes!;
   if (
-    shape.counting !== nodes ||
-    shape.counted !== nodes.length ||
+    shape.flaggedFrom !== nodes ||
+    shape.flagged !== nodes.length ||
     shape.seen !== ctx.archetypes.nodes.length
   ) {
-    countMembers(ctx, shape);
+    flagMembers(ctx, shape);
   }
 }
 
 /**
- * Counts the archetypes a shape has not seen. An archetype of the query is flagged by its id,
+ * Looks at the archetypes a shape has not seen. An archetype of the query is flagged by its id,
  * and one that is not is listed. The query's list only grows until it is made again, which it
- * is whenever the world's list loses an archetype, so only what is new is counted.
+ * is whenever the world's list loses an archetype, so only what is new is looked at.
  */
-function countMembers(ctx: WorldContext, shape: TargetShape) {
+function flagMembers(ctx: WorldContext, shape: TargetShape) {
   const query = shape.query;
   const graph = ctx.archetypes;
   const nodes = query.nodes!;
   const all = graph.nodes;
-  if (shape.counting !== nodes) {
+  if (shape.flaggedFrom !== nodes) {
     shape.members = new Uint8Array(graph.byId.length);
-    shape.counting = nodes;
-    shape.counted = 0;
+    shape.flaggedFrom = nodes;
+    shape.flagged = 0;
     shape.seen = 0;
     shape.outside = [];
   }
@@ -66,8 +66,8 @@ function countMembers(ctx: WorldContext, shape: TargetShape) {
     shape.members = grown;
   }
   const members = shape.members;
-  for (let i = shape.counted; i < nodes.length; i++) members[nodes[i].id] = 1;
-  shape.counted = nodes.length;
+  for (let i = shape.flagged; i < nodes.length; i++) members[nodes[i].id] = 1;
+  shape.flagged = nodes.length;
   // A relation is stored by entity id, so it is a term of the query that an archetype cannot
   // answer, and every source holds it. An archetype answers for a source when it is the only one.
   shape.byArchetype = query.sparseTerms.length === 1;
@@ -97,7 +97,7 @@ function passes(ctx: WorldContext, shape: TargetShape, entity: Entity): boolean 
  * then the shorter way to the same answer.
  */
 export function takesEvery(ctx: WorldContext, shape: TargetShape, bucket: RelationSources): boolean {
-  readMembers(ctx, shape);
+  ensureMembers(ctx, shape);
   if (!shape.byArchetype || ctx.archetypes.leaving !== undefined) return false;
   const outside = shape.outside;
   if (outside.length > bucket.length) return false;
@@ -120,7 +120,7 @@ export function findFirstPassing(
   shape: TargetShape,
   bucket: RelationSources
 ): Entity | undefined {
-  readMembers(ctx, shape);
+  ensureMembers(ctx, shape);
   for (let i = 0; i < bucket.length; i++) if (passes(ctx, shape, bucket[i])) return bucket[i];
   return undefined;
 }
@@ -132,7 +132,7 @@ export function gatherPassing(
   bucket: RelationSources,
   into: Entity[]
 ): Entity[] {
-  readMembers(ctx, shape);
+  ensureMembers(ctx, shape);
   let length = 0;
   for (let i = 0; i < bucket.length; i++) {
     if (passes(ctx, shape, bucket[i])) into[length++] = bucket[i];

@@ -488,6 +488,8 @@ class TargetView extends View {
     const bucket = this.sources();
     if (bucket.length === 0) return this;
     const buffers = takeIterationBuffers(this.pool, binding);
+    // The sources that pass are gathered into a list of the walk's buffers, which a walk of one
+    // list of entities leaves unused.
     const entities = takesEvery(ctx, shape, bucket)
       ? bucket
       : gatherPassing(ctx, shape, bucket, (buffers.lists[0] ??= []) as Entity[]);
