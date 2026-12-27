@@ -23,25 +23,28 @@ function isNear(a: Archetype, b: Archetype): boolean {
 }
 
 /**
- * The first of the archetypes on every way that koota has gone from here one trait at a time,
- * either only with fewer or only with more. What it went past is not among them.
+ * The first of the shown archetypes on every way that koota has gone from each one, a trait at a
+ * time and either only with fewer or only with more. What it went past is not among them.
  */
-function findNext(start: Archetype, among: Set<Archetype>, step: 'fewer' | 'more'): Archetype[] {
-  const found = new Set<Archetype>();
-  const passed = new Set([start]);
-  for (const archetype of passed) {
+function findNearest(world: World, shown: Set<Archetype>, step: 'fewer' | 'more') {
+  const nearest = new Map<Archetype, Archetype[]>();
+  const compare = (a: Archetype, b: Archetype) =>
+    (a.instances.length - b.instances.length) * (step === 'fewer' ? 1 : -1);
+  // Whatever one leads to comes before it.
+  for (const archetype of [...world[$internal].archetypes.nodes].sort(compare)) {
+    const found = new Set<Archetype>();
     for (const next of archetype.edges) {
-      if (next === undefined) continue;
-      const hasFewer = next.instances.length < archetype.instances.length;
-      if (hasFewer === (step === 'fewer')) (among.has(next) ? found : passed).add(next);
+      if (next === undefined || compare(next, archetype) >= 0) continue;
+      for (const other of shown.has(next) ? [next] : (nearest.get(next) ?? [])) found.add(other);
     }
+    nearest.set(archetype, [...found].sort(compareTables));
   }
-  return [...found];
+  return nearest;
 }
 
 /** The tables that an archetype adds traits to, without those that lead to another of them. */
-function findParents(archetype: Archetype, shown: Set<Archetype>): Archetype[] {
-  const near = findNext(archetype, shown, 'fewer').filter((other) => isNear(archetype, other));
+function findParents(archetype: Archetype, shown: Set<Archetype>, fewer: Archetype[]): Archetype[] {
+  const near = fewer.filter((other) => isNear(archetype, other));
   const parents = near.filter((a) => !near.some((b) => extendsArchetype(b, a)));
   if (parents.length > 0) return parents;
 
@@ -83,13 +86,16 @@ export function linkArchetypes(world: World, archetypes: Archetype[]): LinkedArc
     for (const archetype of partOf.get(to)!) partOf.set(archetype, part.add(archetype));
   };
 
+  const fewer = findNearest(world, shown, 'fewer');
+  const more = findNearest(world, shown, 'more');
   for (const archetype of shown) {
-    for (const parent of findParents(archetype, shown)) link(parent, archetype);
+    for (const parent of findParents(archetype, shown, fewer.get(archetype)!))
+      link(parent, archetype);
   }
 
   for (const table of world[$internal].archetypes.nodes) {
     if (table.capacity === 0 || shown.has(table)) continue;
-    const around = [...findNext(table, shown, 'fewer'), ...findNext(table, shown, 'more')]
+    const around = [...fewer.get(table)!, ...more.get(table)!]
       .filter((archetype) => isNear(archetype, table))
       .sort(compareTables);
     const [largest, ...others] = around;

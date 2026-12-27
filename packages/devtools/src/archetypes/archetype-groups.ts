@@ -27,20 +27,13 @@ export interface ArchetypeNode {
   children: ArchetypeNode[];
 }
 
-function countBits(word: number): number {
-  let count = 0;
-  for (let rest = word; rest !== 0; rest &= rest - 1) count++;
-  return count;
-}
-
 /** How many more traits two archetypes share than they differ in, which is below zero if fewer. */
 export function compareArchetypes(a: Archetype, b: Archetype): number {
-  let balance = 0;
-  for (let i = 0; i < Math.max(a.words.length, b.words.length); i++) {
-    const [x, y] = [a.words[i] ?? 0, b.words[i] ?? 0];
-    balance += countBits(x & y) - countBits(x ^ y);
-  }
-  return balance;
+  if (a.instances.length > b.instances.length) return compareArchetypes(b, a);
+  let shared = 0;
+  for (const instance of a.instances) if (holds(b, instance)) shared++;
+  // Each of the two differs in what it does not share.
+  return 3 * shared - a.instances.length - b.instances.length;
 }
 
 /** Whether the archetype holds every trait of the other and more. */
