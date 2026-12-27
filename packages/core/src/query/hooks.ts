@@ -8,8 +8,13 @@ import { isEntityAllocated } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import { createSlotPage, setPage } from '../entity/page-table';
 import { flagTarget } from '../relation/targets';
-import type { RelationPair } from '../relation/types';
-import { ensureInlineQuery, ensureQueryInstance, findTargetShape, watchQuery } from './registry';
+import {
+  ensureInlineQuery,
+  ensureQueryInstance,
+  findTargetShape,
+  readNamedTarget,
+  watchQuery,
+} from './registry';
 import type {
   Query,
   QueryInstance,
@@ -205,7 +210,7 @@ function subscribeQuery(
   const shaped = isQuery(args) ? null : findTargetShape(ctx, args);
   if (shaped !== null) {
     const shape = shaped.shape!;
-    const target = ((args as QueryParameter[])[shaped.pairIndex] as RelationPair).target as Entity;
+    const target = readNamedTarget(shaped, args as QueryParameter[]);
     return subscribeHook(ctx, callback, (listener) =>
       subscribeTarget(ctx, shape, target, added, listener)
     );

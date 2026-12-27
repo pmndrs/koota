@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createWorld, Not, relation, Self, trait, type Entity } from '../../src';
+import { createWorld, identifier, Not, Or, relation, Self, trait, type Entity } from '../../src';
 import { members } from '../utils/members';
 
 describe('queries that name a relation target', () => {
@@ -53,13 +53,82 @@ describe('queries that name a relation target', () => {
     expect(world.query(ChildOf(parent), Position).length).toBe(0);
   });
 
+  it('walks a tree down from its root', () => {
+    const world = createWorld();
+    const root = world.spawn(Position);
+    const branches = [world.spawn(ChildOf(root), Position), world.spawn(ChildOf(root), Position)];
+    const leaves = branches.map((branch) => world.spawn(ChildOf(branch), Position));
+    const visit = (parent: Entity, depth: number) => {
+      world.query(ChildOf(parent), Position, Self).each((position, child) => {
+        position.x = depth;
+        visit(child, depth + 1);
+      });
+    };
+
+    visit(root, 1);
+    expect(branches.map((branch) => branch.get(Position)!.x)).toEqual([1, 1]);
+    expect(leaves.map((leaf) => leaf.get(Position)!.x)).toEqual([2, 2]);
+  });
+
+  it('changes only the sources of its target through the view', () => {
+    const world = createWorld();
+    const first = world.spawn();
+    const second = world.spawn();
+    const placed = world.spawn(ChildOf(first), Position);
+    const bare = world.spawn(ChildOf(first));
+    const other = world.spawn(ChildOf(second), Position);
+
+    world.query(ChildOf(first), Position).add(Hidden);
+    expect([placed, bare, other].map((entity) => entity.has(Hidden))).toEqual([true, false, false]);
+
+    world.query(ChildOf(first), Position).destroyAll();
+    expect([placed, bare, other].map((entity) => entity.isAlive())).toEqual([false, true, true]);
+  });
+
+  it('selects and sorts the sources of its target', () => {
+    const world = createWorld();
+    const parent = world.spawn();
+    world.spawn(ChildOf(world.spawn()), Position({ x: 0 }));
+    const far = world.spawn(ChildOf(parent), Position({ x: 3 }));
+    const near = world.spawn(ChildOf(parent), Position({ x: 1 }));
+
+    const sorted = world.query(ChildOf(parent), Position).sortBy(Position, (position) => position.x);
+    expect(sorted.toArray()).toEqual([near, far]);
+    const between = world.spawn(ChildOf(parent), Position({ x: 2 }));
+    expect(sorted.toArray()).toEqual([near, between, far]);
+
+    const seen: number[] = [];
+    world
+      .query(ChildOf(parent))
+      .select(Position)
+      .each((position) => seen.push(position.x));
+    expect(seen.sort((a, b) => a - b)).toEqual([1, 2, 3]);
+  });
+
+  it('keeps the terms of a target apart from a bare relation and from an identifier key', () => {
+    const NetId = identifier<number>();
+    const world = createWorld();
+    const first = world.spawn();
+    const second = world.spawn();
+    world.spawn(ChildOf(first), Position, NetId(7));
+    // The key of this one is the handle of the first target.
+    const keyed = world.spawn(ChildOf(second), Position, NetId(first));
+
+    expect(world.query(ChildOf(first), Or(Position, Hidden), NetId)).toHaveLength(1);
+    expect(world.query(ChildOf(second), Or(Position, Hidden), NetId(first)).toArray()).toEqual([
+      keyed,
+    ]);
+    // @ts-expect-error - a relation is no term until it is called
+    expect(() => world.query(ChildOf, Position)).toThrow('RELATION_TARGET');
+  });
+
   it('tells a listener when a source gains or loses the pair or another term', () => {
     const world = createWorld();
     const parent = world.spawn();
     const other = world.spawn();
     const child = world.spawn(Position);
     const events: string[] = [];
-    world.onEnter([ChildOf(parent), Position], () => events.push('enter'));
+    const stop = world.onEnter([ChildOf(parent), Position], () => events.push('enter'));
     world.onExit([ChildOf(parent), Position], () => events.push('exit'));
 
     child.add(ChildOf(parent));
@@ -74,6 +143,10 @@ describe('queries that name a relation target', () => {
     expect(events.splice(0)).toEqual(['enter']);
     child.destroy();
     expect(events.splice(0)).toEqual(['exit']);
+
+    stop();
+    world.spawn(ChildOf(parent), Position);
+    expect(events).toEqual([]);
   });
 
   it('tells only the target a source ends on when one write names two', () => {

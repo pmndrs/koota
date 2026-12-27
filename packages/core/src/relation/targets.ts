@@ -74,7 +74,8 @@ export const EMPTY_ENTITY_ARRAY: readonly Entity[] = Object.freeze([]) as readon
  * Sets a bit of an id's target flags. Bit 1 marks an id that a relation has pointed at. Destroy
  * releases sources only for an id that carries it, so an entity nothing ever pointed at skips that
  * work. It stays with the id, so a later entity on it only pays a check that finds nothing. Bit 4
- * marks an entity whose queries as a target have subscribers, which go when it is destroyed.
+ * marks an entity whose queries as a target have subscribers. They go when it is destroyed, so
+ * it is destroyed on its own and not among the rows nobody is told about.
  */
 export function flagTarget(ctx: WorldContext, id: number, bit: 1 | 4) {
   const flags =

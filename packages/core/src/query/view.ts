@@ -56,6 +56,7 @@ import {
   findInlineQuery,
   findInlineTargets,
   findTargetShape,
+  readNamedTarget,
   rememberInlineQuery,
   rememberTargetQuery,
 } from './registry';
@@ -410,10 +411,8 @@ class WorldView extends RowView {
 }
 
 /**
- * The view of a query that names one target of a relation. The relation lists the sources of
- * each target, so the query keeps no list and the world builds nothing for a target. The view's
- * entities are the sources of its target that pass its query, which is the same terms with any
- * target. They are read from the relation's list each time. A walk with a callback holds
+ * The view of one target of a target shape. Its entities are the target's sources that pass the
+ * shape's query, read from the relation's list each time. A walk with a callback holds
  * structural changes back, so it reads that list in place when every source passes. Any other
  * read takes a list of the sources that pass.
  */
@@ -451,14 +450,13 @@ class TargetView extends View {
     );
   }
 
-  /** Moves when a source of the target comes or goes and when a source may pass another term. */
+  /**
+   * Moves when a source of the target comes or goes and when a source may pass another term. A
+   * target with no list of its own has no sources, whatever the query's stamp has come to.
+   */
   getRevision(): number {
-    return this.sources().revision + stampMembership(this.query);
-  }
-
-  getSource(): EntitySource {
-    const dense = this.gather();
-    return { dense, length: dense.length };
+    const bucket = this.sources();
+    return bucket.target === undefined ? -1 : bucket.revision + stampMembership(this.query);
   }
 
   gather(into: Entity[] = []): Entity[] {
@@ -493,7 +491,9 @@ class TargetView extends View {
     const entities = takesEvery(ctx, shape, bucket)
       ? bucket
       : gatherPassing(ctx, shape, bucket, (buffers.lists[0] ??= []) as Entity[]);
-    // A round ends when a walk comes round again, which is asked of this view alone.
+    // A round ends when a walk comes round again, which is asked of this view alone. The binding
+    // is handed back as it was, since this walk may be inside one of another target.
+    const outer = binding.round;
     binding.round = this.round;
     beginDefer(ctx);
     if (binding.untracked === ctx.trackingRevision) {
@@ -504,6 +504,7 @@ class TargetView extends View {
       walkDetecting(ctx, binding, entities, entities.length, callback, buffers);
     }
     this.round = binding.round;
+    binding.round = outer;
     return this;
   }
 
@@ -514,11 +515,11 @@ class TargetView extends View {
   /** A selection keeps one view for each target. Another entity on a target's id gets a new one. */
   rebind(binding: ViewBinding): QueryView<any> {
     const { ctx, shape, target } = this;
-    return findTargetView(ctx, shape, binding, target);
+    return ensureTargetView(ctx, shape, binding, target);
   }
 }
 
-function findTargetView(
+function ensureTargetView(
   ctx: WorldContext,
   shape: TargetShape,
   binding: ViewBinding,
@@ -541,7 +542,7 @@ function runTargetView(
   params: QueryParameter[],
   target: Entity
 ): QueryView<any> {
-  return findTargetView(ctx, shape, bindKeptParameters(ctx, shape, params, ctx.system), target);
+  return ensureTargetView(ctx, shape, bindKeptParameters(ctx, shape, params, ctx.system), target);
 }
 
 function findFirstOfTarget(ctx: WorldContext, shape: TargetShape, target: Entity) {
@@ -605,7 +606,7 @@ export function runQuery<T extends QueryParameter[]>(
 /** Inline and compiled queries share the live view for their membership and projection. */
 function runInlineQuery(ctx: WorldContext, params: QueryParameter[]) {
   const node = findInlineQuery(ctx, params);
-  if (node === null || node.query === null) return runTargetedQuery(ctx, node, params);
+  if (node === null || node.query === null) return runInlineQuerySlow(ctx, node, params);
   return runQueryInstance(ctx, node.query, node.params!);
 }
 
@@ -614,28 +615,23 @@ function runInlineQuery(ctx: WorldContext, params: QueryParameter[]) {
  * A target shape is one query for every target, which is read from the terms given. Any other
  * terms that name targets have a query for each. Out of line so the usual hit stays small.
  */
-function runTargetedQuery(
+function runInlineQuerySlow(
   ctx: WorldContext,
   node: InlineQueryNode | null,
   params: QueryParameter[]
 ): QueryView<any> {
   if (node !== null) {
     if (node.shape !== null) {
-      return runTargetView(ctx, node.shape, node.params!, readTarget(node, params));
+      return runTargetView(ctx, node.shape, node.params!, readNamedTarget(node, params));
     }
     const kept = findInlineTargets(node, params);
     if (kept !== null) return runQueryInstance(ctx, kept.query!, kept.params!);
   }
   const shaped = findTargetShape(ctx, params);
-  if (shaped !== null) return runTargetedQuery(ctx, shaped, params);
+  if (shaped !== null) return runInlineQuerySlow(ctx, shaped, params);
   const query = ensureInlineQuery(ctx, params);
   rememberInlineQuery(ctx, params, query);
   return runQueryInstance(ctx, query, params);
-}
-
-/** The target that terms of a target shape name. */
-function readTarget(node: InlineQueryNode, params: QueryParameter[]): Entity {
-  return (params[node.pairIndex] as RelationPair).target as Entity;
 }
 
 export function query(this: World, ...args: any[]) {
@@ -649,7 +645,7 @@ export function queryFirst(this: World, ...args: [Query<QueryParameter[]>] | Que
   if (args.length === 1) {
     const arg = args[0];
     if (isQuery(arg)) return runQueryFirst(ensureQueryInstance(ctx, arg));
-    if (isRelationPair(arg) && typeof arg.target === 'number' && !isTargetQueried(ctx, arg.target)) {
+    if (isRelationPair(arg) && typeof arg.target === 'number') {
       return getFirstRelationSource(ctx, arg.relation as Relation<Trait>, arg.target);
     }
   }
@@ -658,12 +654,6 @@ export function queryFirst(this: World, ...args: [Query<QueryParameter[]>] | Que
   if (node !== null && node.query !== null) return runQueryFirst(node.query);
 
   return queryFirstSlow(ctx, node, args as QueryParameter[]);
-}
-
-/** An existing query may have reordered its members as sources entered or left. */
-function isTargetQueried(ctx: WorldContext, target: Entity): boolean {
-  const id = getEntityId(target);
-  return !!ctx.targetQueries[id >>> 10]?.[id & 1023]?.length;
 }
 
 /** Finds the query of terms the Vite plugin compiled by the relation target they are given. */
@@ -689,9 +679,7 @@ export function runTargetQueryFirst(
   target: Entity,
   relation: Relation<Trait> | undefined
 ) {
-  if (relation !== undefined && !isTargetQueried(ctx, target)) {
-    return getFirstRelationSource(ctx, relation, target);
-  }
+  if (relation !== undefined) return getFirstRelationSource(ctx, relation, target);
   const node = findTargetQuery(ctx, terms, target) ?? rememberTargetQuery(ctx, terms, target);
   if (node.shape !== null) return findFirstOfTarget(ctx, node.shape, target);
   return runQueryFirst(node.query!);
@@ -707,7 +695,9 @@ function queryFirstSlow(
   params: QueryParameter[]
 ): Entity | undefined {
   if (node !== null) {
-    if (node.shape !== null) return findFirstOfTarget(ctx, node.shape, readTarget(node, params));
+    if (node.shape !== null) {
+      return findFirstOfTarget(ctx, node.shape, readNamedTarget(node, params));
+    }
     const kept = findInlineTargets(node, params);
     if (kept !== null) return runQueryFirst(kept.query!);
   }
@@ -715,7 +705,9 @@ function queryFirstSlow(
   if (identified !== null) return identified;
 
   const shaped = findTargetShape(ctx, params);
-  if (shaped !== null) return findFirstOfTarget(ctx, shaped.shape!, readTarget(shaped, params));
+  if (shaped !== null) {
+    return findFirstOfTarget(ctx, shaped.shape!, readNamedTarget(shaped, params));
+  }
   const query = ensureInlineQuery(ctx, params);
   rememberInlineQuery(ctx, params, query);
   return runQueryFirst(query);

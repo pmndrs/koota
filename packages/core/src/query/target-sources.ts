@@ -7,6 +7,14 @@ import type { WorldContext } from '../world/types';
 import { holdsEntity } from './sources';
 import type { TargetShape } from './types';
 
+/**
+ * A query that names one target of a relation keeps no list. The relation lists the sources of
+ * every target, so the query's entities are the target's sources that pass the same terms with
+ * any target, read from that list each time. One shape serves every target. All that is kept
+ * for a target is what was asked of it by name: a view somebody read and the subscribers of its
+ * hooks.
+ */
+
 /** What is read for a target nothing points at. Nothing writes it. */
 const NO_SOURCES: RelationSources = Object.assign([], { revision: 0 });
 
@@ -37,15 +45,15 @@ function readMembers(ctx: WorldContext, shape: TargetShape) {
 
 /**
  * Counts the archetypes a shape has not seen. An archetype of the query is flagged by its id,
- * and one that is not and can hold a source is listed. The query's list only grows until it is
- * made again, and so does the world's, so only what is new is counted.
+ * and one that is not is listed. The query's list only grows until it is made again, which it
+ * is whenever the world's list loses an archetype, so only what is new is counted.
  */
 function countMembers(ctx: WorldContext, shape: TargetShape) {
-  const { query, relation } = shape;
+  const query = shape.query;
   const graph = ctx.archetypes;
   const nodes = query.nodes!;
   const all = graph.nodes;
-  if (shape.counting !== nodes || nodes.length < shape.counted || all.length < shape.seen) {
+  if (shape.counting !== nodes) {
     shape.members = new Uint8Array(graph.byId.length);
     shape.counting = nodes;
     shape.counted = 0;
@@ -60,17 +68,11 @@ function countMembers(ctx: WorldContext, shape: TargetShape) {
   const members = shape.members;
   for (let i = shape.counted; i < nodes.length; i++) members[nodes[i].id] = 1;
   shape.counted = nodes.length;
-  // A relation stored by entity id is the one term of the query that an archetype cannot answer,
-  // and every source holds it. Its sources can be in any archetype of the world.
-  const filter = query.rowFilter;
-  const sparse = query.sparseTerms;
-  shape.byArchetype =
-    filter === null ||
-    (sparse.length === 1 && sparse[0] === relation && filter.forbidden.length === 0);
-  const held = relation.inArchetype;
+  // A relation is stored by entity id, so it is a term of the query that an archetype cannot
+  // answer, and every source holds it. An archetype answers for a source when it is the only one.
+  shape.byArchetype = query.sparseTerms.length === 1;
   for (let i = shape.seen; i < all.length; i++) {
-    const { id } = all[i];
-    if (members[id] !== 1 && (filter !== null || held[id] === true)) shape.outside.push(all[i]);
+    if (members[all[i].id] !== 1) shape.outside.push(all[i]);
   }
   shape.seen = all.length;
 }
@@ -90,16 +92,14 @@ function passes(ctx: WorldContext, shape: TargetShape, entity: Entity): boolean 
 
 /**
  * Whether every source of a target passes, so its list is the answer as it stands. It is when
- * no archetype outside the query has an entity of the relation, which the marks of a relation
- * stored by entity id count. Asking them is left when they are more than the sources, since
- * testing the sources is then the shorter way to the same answer.
+ * no archetype outside the query has an entity of the relation, which the relation's marks
+ * count. Asking them is left when they are more than the sources, since testing the sources is
+ * then the shorter way to the same answer.
  */
 export function takesEvery(ctx: WorldContext, shape: TargetShape, bucket: RelationSources): boolean {
   readMembers(ctx, shape);
   if (!shape.byArchetype || ctx.archetypes.leaving !== undefined) return false;
   const outside = shape.outside;
-  // A relation stored in tables has no entity outside the archetypes that hold it.
-  if (shape.query.rowFilter === null) return outside.length === 0;
   if (outside.length > bucket.length) return false;
   const slot = shape.relation.marks!.slot;
   for (let i = 0; i < outside.length; i++) if (outside[i].markCounts[slot] !== 0) return false;

@@ -38,7 +38,7 @@ import { createQueryStore } from '../query/store';
 import { IsExcluded } from '../query/terms';
 import type { Query, QueryParameter, QueryUnsubscriber } from '../query/types';
 import { dropPairNotes, dropQueryEvents } from '../query/updates';
-import { createInlineRoot } from '../query/registry';
+import { createInlineNode } from '../query/registry';
 import { query, queryFirst, runTargetQuery, runTargetQueryFirst } from '../query/view';
 import { getRelationPairRecord, setRelationPairRecord } from '../relation/pairs';
 import { releaseWorldTargetPages } from '../relation/target-pages';
@@ -114,7 +114,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     traits: new Set<Trait>(),
     relations: [],
     queriesHashMap: new Map(),
-    inlineQueries: createInlineRoot(),
+    inlineQueries: createInlineNode(),
     queryInstances: [],
     walkBuffers: [],
     walkDepth: 0,
@@ -612,7 +612,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
       ctx.archetypes.onReview = () => requestGraphFragmentationReview(ctx);
       ctx.archetypes.onLayoutChange = () => clearSpawnPlans(ctx.spawnPlans);
       ctx.writeBatch = createWriteBatch();
-      ctx.inlineQueries = createInlineRoot();
+      ctx.inlineQueries = createInlineNode();
     } else {
       // A destroyed world keeps no archetype id another world could use. Clear in place to avoid
       // allocating a fresh graph only to release it immediately.

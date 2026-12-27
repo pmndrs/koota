@@ -1,4 +1,4 @@
-import type { $stable } from '../internal';
+import type { $internal, $stable } from '../internal';
 import type { DefinitionMeta } from '../meta';
 import type { SparseSet } from '@koota/collections';
 import type { Entity } from '../entity/types';
@@ -584,9 +584,10 @@ export type ReadonlyColumns<T extends Trait> = StorePage<ReadonlyStore<ExtractSt
 export type PageStoresFromParameters<T extends QueryParameter[]> = StoreArguments<T, true>;
 
 /**
- * A step in the tree of resolved inline parameter lists. The list ending here holds its query. A
- * concrete relation or identifier pair takes two steps, its definition and then its target. A query
- * the Vite plugin compiled is found in two as well, by its terms and then its target.
+ * A step in the tree of resolved inline parameter lists. The list ending here holds its query.
+ * An identifier pair takes two steps, its definition and then its key. A relation pair that names
+ * a target takes one, its relation, and the target follows the terms. A query the Vite plugin
+ * compiled is found by its terms and then its target.
  */
 export type InlineQueryNode = {
   next: Map<InlineQueryKey, InlineQueryNode> | null;
@@ -604,12 +605,9 @@ export type InlineQueryNode = {
 };
 
 /**
- * What a query that names one target of a relation is made of. The relation keeps the sources
- * of every target, so the query keeps no list and the world builds nothing for a target. One
- * shape serves every target. The entities of a target are its sources that pass the shape's
- * query, which is the same terms with any target.
- *
- * A shape is the scope of its views. Their sequence is a plain list, so it has no nodes.
+ * What the queries that name one target of a relation share, whatever the target. How they are
+ * read is told in target-sources. A shape is the scope of its views. Their sequence is a plain
+ * list, so it has no nodes.
  */
 export type TargetShape = {
   isTracking: false;
@@ -636,15 +634,14 @@ export type TargetShape = {
    */
   byArchetype: boolean;
   /**
-   * The archetypes that can hold a source and are not the query's. While none of them has an
-   * entity of the relation, every source passes.
+   * The archetypes that are not the query's. While none of them has an entity of the relation,
+   * every source passes.
    */
   outside: Archetype[];
   /**
    * The subscribers of each target, by the page and offset of its id, and how many targets have
-   * any. Nothing is kept of who is in the query of a target. An entity is in it when it holds
-   * the pair and passes the shape's query. A write that changes a trait changes that query, and
-   * a write that changes a pair notes the target it took and the one it gave.
+   * any. They hear from the write itself. One that changes a trait changes the shape's query,
+   * and one that changes a pair notes the target it took and the one it gave.
    */
   subscriptions: ((TargetSubscriptions | undefined)[] | undefined)[] | null;
   subscribed: number;
@@ -657,7 +654,8 @@ export type TargetSubscriptions = {
   remove: QuerySubscriptions | null;
 };
 
-export type InlineQueryKey = QueryParameter | Relation<Trait> | IdentifierKey | TargetTerms;
+export type InlineQueryKey =
+  QueryParameter | Relation<Trait>[typeof $internal] | IdentifierKey | TargetTerms;
 
 /** The terms of a query in the source of the app, for the relation target given. */
 export type TargetTerms = (target: Entity) => QueryParameter[];
