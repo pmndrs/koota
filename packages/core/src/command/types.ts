@@ -13,11 +13,16 @@ export type RestWork = (ctx: WorldContext) => boolean | void;
 
 /** Shared by subscriptions using one wrapper in one world. */
 export type SettledCallback = {
+  ctx: WorldContext;
   update: () => void;
   version: number;
   pending: number;
   /** The round that owns the queue entry, or -1 when idle. */
   round: number;
+  /** The subscriptions whose unsubscribe function is yet to be called. */
+  subscriptions: number;
+  /** The wrapper's record in another world. */
+  next: SettledCallback | undefined;
 };
 
 /** Work held for later. It takes the world and the entity ahead of its own inputs. */

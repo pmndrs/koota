@@ -167,7 +167,6 @@ export type WorldContext = {
   scopeDepth: number;
   /** What a write of several traits holds for its reconcile and notify phases. */
   writeBatch: WriteBatch;
-  settledCallbacks: WeakMap<() => void, SettledCallback> | undefined;
   settledQueue: (SettledCallback | undefined)[];
   settledCount: number;
   settledRound: number;

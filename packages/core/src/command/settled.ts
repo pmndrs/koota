@@ -2,13 +2,34 @@ import type { WorldContext } from '../world/types';
 import type { SettledCallback } from './types';
 
 const $whenSettled = Symbol.for('koota.whenSettled');
-const settledListeners = new WeakMap<object, { settled: SettledCallback; version: number }>();
+const $records = Symbol('records');
+const $settled = Symbol('settled');
+const $version = Symbol('version');
+
+/**
+ * What whenSettled returns. It keeps one record for each world it is subscribed in, so the
+ * subscriptions it has there share one delivery and another world has its own.
+ */
+type SettledWrapper = (() => void) & {
+  [$whenSettled]: () => void;
+  [$records]: SettledCallback | undefined;
+};
+
+/**
+ * The listener of one subscription. Its state is on the function itself, so whoever holds the
+ * listener can ask about it and the function needs no scope of its own. The version is that of
+ * the delivery it has a notification in, or -1.
+ */
+type SettledListener = (() => void) & {
+  [$settled]: SettledCallback | undefined;
+  [$version]: number;
+};
 
 /** Whether any listener in the list still needs a notification in the current round. */
 export function needsNotification(listeners: Iterable<object>): boolean {
   for (const listener of listeners) {
-    const entry = settledListeners.get(listener);
-    if (entry === undefined || entry.version !== entry.settled.version) return true;
+    const { [$settled]: settled, [$version]: version } = listener as Partial<SettledListener>;
+    if (settled === undefined || settled.version !== version) return true;
   }
   return false;
 }
@@ -18,8 +39,9 @@ export function needsNotification(listeners: Iterable<object>): boolean {
  * Reuse the same wrapper across subscriptions to coalesce their notifications per world.
  */
 export function whenSettled(update: () => void): () => void {
-  const callback = () => update();
+  const callback = (() => update()) as SettledWrapper;
   callback[$whenSettled] = update;
+  callback[$records] = undefined;
   return callback;
 }
 
@@ -35,36 +57,70 @@ export function independentListener<Args extends unknown[]>(callback: (...args: 
  */
 export function createSettledListener(ctx: WorldContext, callback: object): (() => void) | undefined {
   if (!($whenSettled in callback)) return undefined;
-  const update = callback[$whenSettled] as () => void;
-  const callbacks = (ctx.settledCallbacks ??= new WeakMap());
-  let settled = callbacks.get(callback as () => void);
-  if (settled === undefined) {
-    settled = { update, version: 0, pending: 0, round: -1 };
-    callbacks.set(callback as () => void, settled);
-  }
-  // Each listener can contribute and withdraw one notification per delivery.
-  const entry = { settled, version: -1 };
-  const listener = () => {
-    if (ctx.deferDepth === 0) return update();
-    if (entry.version === settled.version) return;
-    entry.version = settled.version;
+  const settled = ensureSettledCallback(ctx, callback as SettledWrapper);
+  settled.subscriptions++;
+  const listener = createListenerFunction();
+  listener[$settled] = settled;
+  listener[$version] = -1;
+  return listener;
+}
+
+/** Each listener can contribute and withdraw one notification per delivery. */
+function createListenerFunction() {
+  return function listener() {
+    const self = listener as SettledListener;
+    const settled = self[$settled];
+    // An ended subscription has let go of its record.
+    if (settled === undefined) return;
+    const ctx = settled.ctx;
+    if (ctx.deferDepth === 0) return settled.update();
+    if (self[$version] === settled.version) return;
+    self[$version] = settled.version;
     if (settled.pending++ === 0 && settled.round !== ctx.settledRound) {
       settled.round = ctx.settledRound;
       ctx.settledQueue[ctx.settledCount++] = settled;
       ctx.unsettled = true;
     }
-  };
-  settledListeners.set(listener, entry);
-  return listener;
+  } as SettledListener;
 }
 
-/** Takes back the notification a listener has pending, as its subscription ends. */
-export function withdrawSettledListener(listener: () => void) {
-  const entry = settledListeners.get(listener)!;
-  if (entry.version === entry.settled.version) {
-    entry.settled.pending--;
-    entry.version = -1;
+/** The record of a wrapper in a world, which its first subscription there makes. */
+function ensureSettledCallback(ctx: WorldContext, wrapper: SettledWrapper): SettledCallback {
+  for (let settled = wrapper[$records]; settled !== undefined; settled = settled.next) {
+    if (settled.ctx === ctx) return settled;
+    // A destroyed world ended its subscriptions without a call to their unsubscribe functions.
+    if (settled.ctx.destroyed) dropSettledCallback(wrapper, settled);
   }
+  return (wrapper[$records] = {
+    ctx,
+    update: wrapper[$whenSettled],
+    version: 0,
+    pending: 0,
+    round: -1,
+    subscriptions: 0,
+    next: wrapper[$records],
+  });
+}
+
+/** Takes a record out of its wrapper's list. The record keeps its link for a walk that stands on it. */
+function dropSettledCallback(wrapper: SettledWrapper, settled: SettledCallback) {
+  if (wrapper[$records] === settled) wrapper[$records] = settled.next;
+  for (let record = wrapper[$records]; record !== undefined; record = record.next) {
+    if (record.next === settled) record.next = settled.next;
+  }
+}
+
+/**
+ * Ends the subscription of a listener, once. The listener lets go of its record and takes back
+ * the notification it has pending, and the wrapper lets go of a record with no subscription left.
+ */
+export function endSettledListener(callback: object, listener: () => void) {
+  const self = listener as SettledListener;
+  const settled = self[$settled];
+  if (settled === undefined) return;
+  self[$settled] = undefined;
+  if (self[$version] === settled.version) settled.pending--;
+  if (--settled.subscriptions === 0) dropSettledCallback(callback as SettledWrapper, settled);
 }
 
 /** Release the slot before calling user code so the callback can queue another round. */

@@ -1,4 +1,4 @@
-import { createSettledListener, withdrawSettledListener } from '../command/settled';
+import { createSettledListener, endSettledListener } from '../command/settled';
 import { isEntityAllocated } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import { createSlotPage, setPage } from '../entity/page-table';
@@ -22,37 +22,22 @@ export function hasSubscribers(hook: Hook): boolean {
   return hook.count !== 0;
 }
 
-/** Registers a world subscriber and returns the function that removes it. */
-export function subscribeAll(hook: Hook, callback: Subscriber<any>): () => void {
-  if (!hook.all.has(callback)) {
+/**
+ * Adds a subscriber to a hook, for one entity or for every entity. A hook holds a subscriber
+ * once for each, however many times it is added.
+ */
+export function addSubscriber(hook: Hook, entity: Entity | undefined, callback: Subscriber<any>) {
+  if (entity === undefined) {
+    if (hook.all.has(callback)) return;
     hook.all.add(callback);
     hook.count++;
     listeners.revision++;
+    return;
   }
-  return () => {
-    if (hook.all.delete(callback)) {
-      hook.count--;
-      listeners.revision++;
-    }
-  };
-}
-
-/**
- * Registers a subscriber for one entity. The index is the world's own, which tells the returned
- * function whether the entity still lives.
- */
-export function subscribeEntity(
-  hook: Hook,
-  index: EntityIndex,
-  entity: Entity,
-  callback: Subscriber<any>
-): () => void {
   const eid = getEntityId(entity);
   const pageId = eid >>> 10;
   const offset = eid & 1023;
-
   const page = hook.byEntity[pageId] ?? setPage(hook.byEntity, pageId, createSlotPage<Slot>());
-
   const slot = page[offset];
   if (slot === undefined) {
     page[offset] = callback;
@@ -60,30 +45,41 @@ export function subscribeEntity(
     hook.count++;
     listeners.revision++;
   } else if (typeof slot === 'function') {
-    if (slot !== callback) {
-      page[offset] = new Set([slot, callback]);
-    }
+    if (slot !== callback) page[offset] = new Set([slot, callback]);
   } else {
     slot.add(callback);
   }
+}
 
-  return () => {
-    // A dead entity was cleared on destroy and its id may now belong to another entity.
-    if (!isEntityAllocated(index, entity)) return;
-    const current = page[offset];
-    if (current === undefined) return;
-    if (current === callback) {
-      page[offset] = undefined;
-      hook.entityCount--;
-      hook.count--;
-      listeners.revision++;
-    } else if (typeof current !== 'function' && current.delete(callback) && current.size === 0) {
-      page[offset] = undefined;
-      hook.entityCount--;
-      hook.count--;
-      listeners.revision++;
-    }
-  };
+/**
+ * Takes a subscriber out of a hook. The index is the world's own, which tells whether the entity
+ * it was added for still lives.
+ */
+export function removeSubscriber(
+  hook: Hook,
+  index: EntityIndex,
+  entity: Entity | undefined,
+  callback: Subscriber<any>
+) {
+  if (entity === undefined) {
+    if (!hook.all.delete(callback)) return;
+    hook.count--;
+    listeners.revision++;
+    return;
+  }
+  // A dead entity was cleared on destroy and its id may now belong to another entity.
+  if (!isEntityAllocated(index, entity)) return;
+  const eid = getEntityId(entity);
+  const page = hook.byEntity[eid >>> 10];
+  const current = page?.[eid & 1023];
+  if (current === undefined) return;
+  if (current !== callback) {
+    if (typeof current === 'function' || !current.delete(callback) || current.size !== 0) return;
+  }
+  page![eid & 1023] = undefined;
+  hook.entityCount--;
+  hook.count--;
+  listeners.revision++;
 }
 
 /** Drop every entity subscriber for an entity so a recycled id never inherits them. */
@@ -147,21 +143,34 @@ function getSlot(hook: Hook, entity: Entity): Slot | undefined {
 }
 
 /**
- * Attaches a callback through the function that stores it. A callback wrapped by whenSettled is
- * stored as its settled listener, so it waits for the world to settle. Any other is stored as it
- * is and keeps its direct dispatch and arguments.
+ * What a subscription stores for its callback. A callback wrapped by whenSettled is stored as a
+ * settled listener of its own, so it waits for the world to settle. Any other is stored as it is
+ * and keeps its direct dispatch and arguments.
  */
+export function createListener<Args extends unknown[]>(
+  ctx: WorldContext,
+  callback: (...args: Args) => void
+): (...args: Args) => void {
+  return createSettledListener(ctx, callback) ?? callback;
+}
+
+/** Ends the listener of a subscription, once it is out of what stored it. */
+export function endListener(callback: object, listener: object) {
+  if (listener !== callback) endSettledListener(callback, listener as () => void);
+}
+
+/** Attaches a callback through the function that stores its listener. */
 export function subscribeHook<Args extends unknown[]>(
   ctx: WorldContext,
   callback: (...args: Args) => void,
   subscribe: (listener: (...args: Args) => void) => () => void
 ): () => void {
-  const listener = createSettledListener(ctx, callback);
-  if (listener === undefined) return subscribe(callback);
+  const listener = createListener(ctx, callback);
   const unsubscribe = subscribe(listener);
+  if (listener === callback) return unsubscribe;
   return () => {
     unsubscribe();
-    withdrawSettledListener(listener);
+    endListener(callback, listener);
   };
 }
 

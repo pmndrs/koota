@@ -163,7 +163,6 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     scopeDepth: 0,
     writeBatch: createWriteBatch(),
     spawnPlans: createSpawnPlans(),
-    settledCallbacks: undefined,
     settledQueue: [],
     settledCount: 0,
     settledRound: 0,
@@ -545,7 +544,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.reservedKeyCount = 0;
     ctx.pendingScopes = [];
     if (!canBatchDestroy(ctx)) {
-      let checkSettled = ctx.settledCallbacks !== undefined;
+      let checkSettled = true;
       const worldEntity = ctx.worldEntity!;
       for (const entity of getAliveEntities(ctx.entityIndex)) {
         if (entity === worldEntity) continue;
