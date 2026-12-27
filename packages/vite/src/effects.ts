@@ -61,10 +61,16 @@ export function reportEffects(
 ) {
   const ast = program as unknown as Program;
   const variables = new WeakMap<object, Variable>();
+  /** Names that stand for another value later on, which would be told of in place of this one. */
+  const reassigned = new Set<object>();
   for (const { variables: declared } of analyze(ast, { ecmaVersion: 2025, sourceType: 'module' })
     .scopes)
     for (const variable of declared)
-      for (const { identifier } of variable.references) variables.set(identifier, variable);
+      for (const reference of variable.references) {
+        variables.set(reference.identifier, variable);
+        if (reference.isWrite() && !reference.init)
+          for (const name of variable.identifiers) reassigned.add(name);
+      }
 
   /** The value of a const, or the pattern that takes it apart. */
   const declarator = (node: Node) => {
@@ -190,7 +196,8 @@ export function reportEffects(
     if (kind === 'createActions' && run) return commandsOf(run);
   }
 
-  const key = 'Symbol.for("koota.effects")';
+  // An app can have a trait named Symbol or Object.
+  const key = 'globalThis.Symbol.for("koota.effects")';
   const reports: string[] = [];
   for (const statement of ast.body) {
     const isDefault = statement.type === 'ExportDefaultDeclaration';
@@ -201,7 +208,7 @@ export function reportEffects(
       const { start, end } = node as Call & { start: number; end: number };
       const report = reportOf(node);
       if (!report) continue;
-      output.prependLeft(start, 'Object.assign(');
+      output.prependLeft(start, 'globalThis.Object.assign(');
       output.appendRight(end, `, { [${key}]: ${report} })`);
     }
     const made =
@@ -211,12 +218,13 @@ export function reportEffects(
           ? [{ id: node.id, value: node }]
           : [];
     for (const { id, value } of made) {
-      const report = id?.type === 'Identifier' && reportOf(value);
+      const report = id?.type === 'Identifier' && !reassigned.has(id) && reportOf(value);
       if (report) reports.push(`[${id.name}, ${report}]`);
     }
   }
+  // A frozen function takes nothing. What it does is then unknown to a tool.
   if (reports.length > 0)
     output.append(
-      `\n;[${reports.join(', ')}].forEach(([made, effects]) => Object.assign(made, { [${key}]: effects }));\n`
+      `\n;[${reports.join(', ')}].forEach(([made, effects]) => globalThis.Object.isExtensible(made) && globalThis.Object.assign(made, { [${key}]: effects }));\n`
     );
 }

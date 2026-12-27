@@ -47,6 +47,15 @@ it('has the systems of a dev server tell what their code does to traits', async 
         spawn(world.entity)
       })
     `,
+    'odd.ts': `
+      import { trait } from 'koota'
+      const Symbol = trait()
+      let stop = (entity) => entity.remove(Symbol)
+      stop = undefined
+      export const start = Object.freeze((entity) => entity.add(Symbol))
+      export function toggle(entity) { entity.remove(Symbol) }
+      Object.freeze(toggle)
+    `,
   };
   for (const [name, code] of Object.entries(files)) writeFileSync(join(root, name), code);
   const server = await createServer({
@@ -97,6 +106,8 @@ it('has the systems of a dev server tell what their code does to traits', async 
     expect(tell(systems.fill)()).toEqual({ calls: [enemyActions, [enemyActions, 'spawn']] });
     expect(tell(enemyActions).spawn()).toMatchObject({ adds: [Shield, Targeting] });
     expect(tell(enemyActions).calm()).toMatchObject({ removes: [Targeting] });
+    // A module loads whatever becomes of its functions.
+    expect(await runner.import('/odd.ts')).toHaveProperty('toggle');
   } finally {
     await server.close();
     rmSync(root, { recursive: true, force: true });
