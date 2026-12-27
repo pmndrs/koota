@@ -65,6 +65,17 @@ function resizeTo(width: number) {
 /** The block under the title with this label. */
 const getFact = (label: string) => screen.getByText(label).parentElement!;
 
+/** A field and its values share a row, which has inputs only while it is edited. */
+const row = (name: string) => screen.getByText(name).parentElement!;
+const edit = (clicked: HTMLElement, label: string, value: string, key: string) => {
+  fireEvent.click(clicked);
+  const input = screen.getByLabelText<HTMLInputElement>(label);
+  expect(document.activeElement).toBe(input);
+  fireEvent.change(input, { target: { value } });
+  fireEvent.keyDown(input, { key });
+  expect(screen.queryByLabelText(label)).toBeNull();
+};
+
 const pressAlt = (code: string) => fireEvent.keyDown(window, { code, altKey: true });
 
 /** Lets the panel catch up with the world. */
@@ -261,16 +272,6 @@ describe('Devtools', () => {
     render(<Devtools world={world} />);
     fireEvent.click(screen.getByText(getTraitName(Ship), { selector: '[aria-expanded] *' }));
 
-    // A name and its values share a row, which has inputs only while it is edited.
-    const row = (name: string) => screen.getByText(name).parentElement!;
-    const edit = (clicked: HTMLElement, label: string, value: string, key: string) => {
-      fireEvent.click(clicked);
-      const input = screen.getByLabelText<HTMLInputElement>(label);
-      expect(document.activeElement).toBe(input);
-      fireEvent.change(input, { target: { value } });
-      fireEvent.keyDown(input, { key });
-      expect(screen.queryByLabelText(label)).toBeNull();
-    };
     edit(row('speed'), 'speed', '2.5', 'Enter');
     edit(row('speed'), 'speed', '9', 'Escape');
     edit(row('speed'), 'speed', 'fast', 'Enter');
@@ -282,6 +283,24 @@ describe('Devtools', () => {
     ship.set(Ship, { speed: 7 });
     refresh();
     expect(within(row('speed')).getByText('7')).toBeTruthy();
+  });
+
+  it('edits the key of an identifier, which stays as it was when another entity has the new one', () => {
+    const world = createWorld();
+    const kris = world.spawn(Name('kris'), IsDevtoolsSelected);
+    const sam = world.spawn(Name('sam'));
+    const { container } = render(<Devtools world={world} />);
+    const name = getTraitName(Name[$internal].trait);
+    fireEvent.click(screen.getByText(name, { selector: '[aria-expanded] *' }));
+
+    edit(row('key'), 'key', 'ada', 'Enter');
+    expect(world.lookup(Name('ada'))).toBe(kris);
+    refresh();
+    expect(container.textContent).not.toContain('kris');
+
+    edit(row('key'), 'key', 'sam', 'Enter');
+    expect(world.lookup(Name('sam'))).toBe(sam);
+    expect(world.lookup(Name('ada'))).toBe(kris);
   });
 
   it('keeps what is typed in the panel from the app', () => {

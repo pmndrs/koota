@@ -1,4 +1,11 @@
-import { $internal, type ConfigurableTrait, type Entity, type Trait, type World } from '@koota/core';
+import {
+  $internal,
+  type ConfigurableTrait,
+  type Entity,
+  type IdentifierKey,
+  type Trait,
+  type World,
+} from '@koota/core';
 
 /**
  * What can be changed on an entity of the app. Every edit goes through the world, so systems and
@@ -20,6 +27,21 @@ export function removeTrait(world: World, entity: Entity, trait: Trait) {
   const { relation, identifier } = trait[$internal];
   if (relation !== null) world.remove(entity, relation('*'));
   else world.remove(entity, identifier ?? trait);
+}
+
+/**
+ * Gives an entity another key of an identifier it has. A key stays as it was when the new one is
+ * empty or belongs to another entity where the entity is looked up.
+ */
+export function writeKey(world: World, entity: Entity, trait: Trait, key: IdentifierKey) {
+  const identifier = trait[$internal].identifier!;
+  if (key === '' || !world.has(entity) || world.targetFor(entity, identifier) === undefined) return;
+  const { exclusive, scope } = identifier[$internal];
+  const parent = scope && world.targetFor(entity, scope);
+  const pair = identifier(key);
+  const owner = parent === undefined ? world.lookup(pair) : world.lookup(parent, pair);
+  if (exclusive && owner !== undefined && owner !== entity) return;
+  world.add(entity, pair);
 }
 
 /** Keys that lead from the value of a trait to something in it. */

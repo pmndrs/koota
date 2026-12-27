@@ -24,14 +24,18 @@ export function readLinkedEntities(world: World, entity: Entity, trait: Trait): 
   return [];
 }
 
+/** The key an identifier gives the entity. */
+export function readKey(world: World, entity: Entity, trait: Trait): IdentifierKey | undefined {
+  const { identifier } = trait[$internal];
+  if (identifier === undefined || !world.has(entity)) return undefined;
+  return world.targetFor(entity, identifier);
+}
+
 /** The key an identifier gives the entity, or the state its machine is in. */
 export function readTerm(world: World, entity: Entity, trait: Trait): string | undefined {
   if (!world.has(entity)) return undefined;
   const { identifier, machine } = trait[$internal];
-  if (identifier !== undefined) {
-    const key: IdentifierKey | undefined = world.targetFor(entity, identifier);
-    return key === undefined ? undefined : String(key);
-  }
+  if (identifier !== undefined) return readKey(world, entity, trait)?.toString();
   if (machine?.trait !== trait) return undefined;
   const state = (trait as unknown as Machine).current(world, entity);
   return state && getStateName(state);
