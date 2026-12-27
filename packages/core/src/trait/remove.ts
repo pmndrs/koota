@@ -432,6 +432,7 @@ function applyDetachTrait(ctx: WorldContext, entity: Entity, trait: Trait) {
       if (word === 0) archetype.markHeads[markSlot][w >>> 5] &= ~(1 << w);
       archetype.markCounts[markSlot]--;
       archetype.markCount--;
+      marks.changes++;
     }
     instance.version++;
     return;

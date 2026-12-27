@@ -29,6 +29,21 @@ describe('queries that name a relation target', () => {
     expect(members(world.query(ChildOf(parent), Position))).toEqual([bare]);
   });
 
+  it('follows a source that gains or loses the pair while it lacks another term', () => {
+    const world = createWorld();
+    const parent = world.spawn();
+    const placed = [1, 2, 3, 4].map(() => world.spawn(ChildOf(parent), Position));
+    const bare = world.spawn();
+    expect(world.query(ChildOf(parent), Position).length).toBe(4);
+
+    bare.add(ChildOf(parent));
+    expect(world.query(ChildOf(parent), Position).length).toBe(4);
+    expect(members(world.query(ChildOf(parent), Position))).toEqual(placed);
+
+    bare.remove(ChildOf(parent));
+    expect(world.query(ChildOf(parent), Position).length).toBe(4);
+  });
+
   it('visits each source once while the loop takes them from the target', () => {
     const world = createWorld();
     const parent = world.spawn();

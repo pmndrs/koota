@@ -770,6 +770,8 @@ export function findTargetShape(ctx: WorldContext, params: QueryParameter[]): In
       seen: 0,
       byArchetype: false,
       outside: [],
+      every: false,
+      everyAt: -1,
       subscriptions: null,
       subscribed: 0,
     };

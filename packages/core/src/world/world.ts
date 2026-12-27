@@ -616,7 +616,6 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
       ctx.archetypes.onReview = () => requestGraphFragmentationReview(ctx);
       ctx.archetypes.onLayoutChange = () => clearSpawnPlans(ctx.spawnPlans);
       ctx.writeBatch = createWriteBatch();
-      ctx.inlineQueries = createInlineNode();
     } else {
       // A destroyed world keeps no archetype id another world could use. Clear in place to avoid
       // allocating a fresh graph only to release it immediately.
@@ -635,11 +634,9 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
       batch.hooks.length = 0;
       batch.lentTraits = undefined;
       batch.lentValues = undefined;
-      const inline = ctx.inlineQueries;
-      inline.next = null;
-      inline.params = null;
-      inline.query = null;
     }
+    // A place in the code that kept a query of this world knows the world by this node.
+    ctx.inlineQueries = createInlineNode();
     ctx.traits.clear();
     ctx.relations.length = 0;
 

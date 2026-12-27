@@ -20,6 +20,10 @@ import type { Archetype, ArchetypeGraph, MarkedRows, MarkReaders, MarkTest, RowM
  * The entity's mask stays the record of what it holds. The marks are an index over it in row
  * order, which follows every change of the trait and every row that moves. A bit past the last
  * row is always zero.
+ *
+ * An archetype's count of marks changes with a row, which advances the graph's revision, or on
+ * a row that stays, which advances the trait's count of changes. A reader keeps what it worked
+ * out of the counts under the two.
  */
 
 /**
@@ -70,7 +74,7 @@ export function ensureMarks(graph: ArchetypeGraph, instance: TraitInstance): num
     node.markCounts.push(count);
     node.markCount += count;
   }
-  instance.marks = { slot, rows: graph.rows, byId: graph.byId };
+  instance.marks = { slot, changes: 0, rows: graph.rows, byId: graph.byId };
   return slot;
 }
 
@@ -141,6 +145,7 @@ export function markRow(marks: RowMarks, eid: number) {
   if (word === 0) archetype.markHeads[markSlot][w >>> 5] |= 1 << w;
   archetype.markCounts[markSlot]++;
   archetype.markCount++;
+  marks.changes++;
 }
 
 /** Clears the mark on the row of an entity that lost the trait. */
@@ -157,6 +162,7 @@ export function unmarkRow(marks: RowMarks, eid: number) {
   if (word === 0) archetype.markHeads[markSlot][w >>> 5] &= ~(1 << w);
   archetype.markCounts[markSlot]--;
   archetype.markCount--;
+  marks.changes++;
 }
 
 /**
