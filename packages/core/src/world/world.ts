@@ -37,7 +37,8 @@ import { relocateQueries } from '../query/sources';
 import { createQueryStore } from '../query/store';
 import { IsExcluded } from '../query/terms';
 import type { Query, QueryParameter, QueryUnsubscriber } from '../query/types';
-import { dropQueryEvents } from '../query/updates';
+import { dropPairNotes, dropQueryEvents } from '../query/updates';
+import { createInlineNode } from '../query/registry';
 import { query, queryFirst, runTargetQuery, runTargetQueryFirst } from '../query/view';
 import { getRelationPairRecord, setRelationPairRecord } from '../relation/pairs';
 import { releaseWorldTargetPages } from '../relation/target-pages';
@@ -113,7 +114,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     traits: new Set<Trait>(),
     relations: [],
     queriesHashMap: new Map(),
-    inlineQueries: { next: null, params: null, query: null, parent: null, key: null },
+    inlineQueries: createInlineNode(),
     queryInstances: [],
     walkBuffers: [],
     walkDepth: 0,
@@ -140,6 +141,8 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     trackingRevision: 0,
     reads: 1,
     targetQueries: [],
+    pendingShapes: [],
+    pairNotes: [],
     commands: [],
     commandCount: 0,
     reservedKeys: [],
@@ -609,7 +612,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
       ctx.archetypes.onReview = () => requestGraphFragmentationReview(ctx);
       ctx.archetypes.onLayoutChange = () => clearSpawnPlans(ctx.spawnPlans);
       ctx.writeBatch = createWriteBatch();
-      ctx.inlineQueries = { next: null, params: null, query: null, parent: null, key: null };
+      ctx.inlineQueries = createInlineNode();
     } else {
       // A destroyed world keeps no archetype id another world could use. Clear in place to avoid
       // allocating a fresh graph only to release it immediately.
@@ -646,6 +649,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.unlistedQueries.length = 0;
     ctx.tableHandles.length = 0;
     ctx.targetQueries.length = 0;
+    dropPairNotes(ctx);
     ctx.targetFlags.length = 0;
 
     // Every hook goes with what it was subscribed to, so the world is as a new one.

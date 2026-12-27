@@ -1,5 +1,5 @@
 import { assertsEnabled } from '../build-flags';
-import { holdReconcile, notifyWrite, publishBatch, reconcileWrite } from '../command/batch';
+import { holdReconcile, notifyWrite, publishBatch } from '../command/batch';
 import type { WriteBatch } from '../command/types';
 import { assertEntityAllocated, isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
@@ -14,6 +14,7 @@ import { $internal } from '../internal';
 import {
   reconcileBatch,
   reconcileDyingTraitQueries,
+  reconcileHeldRelationMove,
   reconcileRelationMove,
 } from '../query/reconciliation';
 import { notifyTraitAdded, notifyReplacedTarget, notifyPairChanged } from '../trait/hooks';
@@ -462,18 +463,21 @@ function reconcilePair(
   if (batch !== undefined && !kept) {
     batch.traits[batch.traitCount++] = instance;
     // Its anchored queries are matched with the trait. A call is held only for the queries that
-    // read the pair itself, and for the anchored queries of a target the entity no longer lists.
+    // read the pair itself, for the shapes with subscribers, and for the anchored queries of a
+    // target the entity no longer lists.
     if (
       instance.relationQueries.length !== 0 ||
       instance.trackingQueries.length !== 0 ||
       instance.relationQueryIdentifiers !== undefined ||
+      instance.subscribedShapes.length !== 0 ||
       (previous !== undefined && instance.anchorRelations.length !== 0)
     ) {
-      holdReconcile(batch, reconcileRelationMove, instance, previous, target, true);
+      holdReconcile(batch, reconcileHeldRelationMove, instance, previous, target, true);
     }
     return;
   }
-  reconcileWrite(ctx, entity, batch, reconcileRelationMove, instance, previous, target, kept);
+  if (batch === undefined) reconcileRelationMove(ctx, entity, instance, previous, target, kept);
+  else holdReconcile(batch, reconcileHeldRelationMove, instance, previous, target, kept);
 }
 
 export function getRelationPairRecord(

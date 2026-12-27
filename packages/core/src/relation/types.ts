@@ -164,7 +164,10 @@ export interface PairRecordAccessors {
   clear(store: any, eid: number): void;
 }
 
-/** The sources of one target, tagged with the handle of that target. */
-export type RelationSources = Entity[] & { target?: Entity };
+/**
+ * The sources of one target, tagged with the handle of that target. The revision advances
+ * whenever a source comes or goes.
+ */
+export type RelationSources = Entity[] & { target?: Entity; revision: number };
 /** The sources of every target, by the page and the offset of the target's id. */
 export type RelationSourcePages = ((RelationSources | undefined)[] | undefined)[];

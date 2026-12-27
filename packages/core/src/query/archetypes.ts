@@ -1,6 +1,7 @@
 import { getArchetype } from '../archetype/rows';
 import type { Archetype } from '../archetype/types';
 import type { TraitInstance } from '../trait/types';
+import type { LookupView, ViewBinding } from '../view/types';
 import type { WorldContext } from '../world/types';
 import type { QueryInstance } from './types';
 
@@ -67,16 +68,32 @@ export function releaseQueryTables(ctx: WorldContext, retired: Archetype[]) {
  */
 export function retireQueryLookups(ctx: WorldContext) {
   for (const query of ctx.queriesHashMap.values()) {
-    for (const { view, instances, stores } of query.viewBindings) {
-      if (view === null || view.lookupState === undefined) continue;
-      for (let i = 0; i < instances.length; i++) {
-        if (instances[i].store === stores[i]) continue;
-        view.lookupState.moved = true;
-        view.lookupState = undefined;
-        break;
+    for (const binding of query.viewBindings) {
+      if (binding.view !== null && readsMovedStore(binding)) retireLookup(binding.view);
+    }
+    if (query.targetShapes === null) continue;
+    // A target shape keeps a view of each selection for every target that was read.
+    for (const shape of query.targetShapes) {
+      for (const binding of shape.viewBindings) {
+        if (binding.targetViews === null || !readsMovedStore(binding)) continue;
+        for (const page of binding.targetViews) {
+          if (page === undefined) continue;
+          for (const view of page) if (view !== undefined) retireLookup(view);
+        }
       }
     }
   }
+}
+
+function readsMovedStore({ instances, stores }: ViewBinding): boolean {
+  for (let i = 0; i < instances.length; i++) if (instances[i].store !== stores[i]) return true;
+  return false;
+}
+
+function retireLookup(view: LookupView) {
+  if (view.lookupState === undefined) return;
+  view.lookupState.moved = true;
+  view.lookupState = undefined;
 }
 
 /** How many rows the archetypes have between them. */

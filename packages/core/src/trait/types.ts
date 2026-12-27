@@ -9,6 +9,7 @@ import type {
   GlobalModifier,
   QueryInstance,
   ReadModifier,
+  TargetShape,
   ValuePredicate,
   WhereModifier,
 } from '../query/types';
@@ -353,6 +354,8 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   relationQueryIdentifiers: Identifier[] | undefined;
   /** Relations whose targets lead to the anchored queries that read this trait. */
   anchorRelations: TraitInstance[];
+  /** The target shapes of this relation that have a subscriber, which hear of each pair write. */
+  subscribedShapes: TargetShape[];
   schema: S;
   changeHook: Hook;
   addHook: Hook;

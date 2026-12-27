@@ -10,8 +10,7 @@ import {
   destroyViewEntities,
   removeTraitsFromView,
 } from '../query/bulk';
-import { getQueryTables } from '../query/tables';
-import type { QueryInstance, QueryParameter, QueryView } from '../query/types';
+import type { QueryParameter, QueryView } from '../query/types';
 import { ensureTraitInstance } from '../trait/registry';
 import type { RelationPair } from '../relation/types';
 import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
@@ -153,12 +152,15 @@ export class ListView extends EntityView {
 
 class SortedView extends ListView implements OrderedView<any> {
   declare source: SortedSource;
+  /**
+   * Only a query sorts, so the base is a query view. The query view with this selection has the
+   * get and the tables.
+   */
+  selected: QueryView<any>;
 
   constructor(ctx: WorldContext, source: SortedSource, binding: ViewBinding) {
     super(ctx, source, binding);
-    // Only a query sorts, so the base is a query view. The query view with this selection has
-    // the get, so it is made with the sorted one.
-    if (binding.view === null) (source.base as unknown as QueryView).select(...binding.params);
+    this.selected = (source.base as unknown as QueryView).select(...binding.params);
   }
 
   get entities(): readonly Entity[] {
@@ -202,12 +204,12 @@ class SortedView extends ListView implements OrderedView<any> {
    * order has no say, and the query view is the one a change of storage gives a new lookup.
    */
   get get(): Lookup {
-    return this.binding.view!.get;
+    return this.selected.get as Lookup;
   }
 
   /** Tables are visited whole and as they are stored, so the order has no say here. */
   tables() {
-    return getQueryTables(this.binding.scope as QueryInstance, this.binding);
+    return this.selected.tables();
   }
 
   invalidate() {

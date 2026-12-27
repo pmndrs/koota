@@ -212,6 +212,11 @@ export type ViewBinding = {
   /** The live view a supplier keeps for this selection, created on first use. */
   view: LiveView | null;
   /**
+   * The views of a target shape for this selection, by the page and offset of the target's id.
+   * A view stays until another entity on its target's id is read.
+   */
+  targetViews: ((TargetedView | undefined)[] | undefined)[] | null;
+  /**
    * The iterators its walks run. A cached binding compiles its own on first use, so its callback
    * site stays monomorphic. Any other shares the set for its projection.
    */
@@ -302,6 +307,9 @@ export type ViewScope = {
    */
   rowFilter: MarkTest | null;
 };
+
+/** A view of a target shape, which is kept for the target it reads. */
+export type TargetedView = LookupView & { readonly target: Entity };
 
 /** The live prefix of an entity sequence. Storage stays indexed by entity id. */
 export type EntitySource = {

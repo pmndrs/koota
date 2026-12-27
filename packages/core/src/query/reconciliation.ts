@@ -5,12 +5,19 @@ import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import type { IdentifierKey, IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
+import { hasTargetInPages } from '../relation/target-pages';
 import { getRelationSources, getStoredRelationTargets } from '../relation/targets';
 import { holdsTrait, stampTrait } from '../trait/membership';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { matchesArchetype } from './archetypes';
-import { batchQueryUpdates, notifyQuerySubscribers, queueQueryRecheck } from './updates';
+import {
+  batchQueryUpdates,
+  dropPairNotes,
+  notifyQuerySubscribers,
+  queueQueryEvent,
+  queueQueryRecheck,
+} from './updates';
 import {
   diffQueryMasks,
   matchesMaskWord,
@@ -26,7 +33,7 @@ import {
   refreshTrackingTarget,
   refreshTrackingWrite,
 } from './tracking';
-import type { EventType, QueryInstance, ResolvedRelationFilter } from './types';
+import type { EventType, QueryInstance, ResolvedRelationFilter, TargetShape } from './types';
 
 /**
  * A watched query that keeps no list has nothing to say which entities it held. Each change
@@ -59,11 +66,125 @@ function releaseDyingMatch(ctx: WorldContext, query: QueryInstance, entity: Enti
   if (matchesArchetype(query.masks, ctx.dyingHeld)) notifyTransition(query, entity, false);
 }
 
+/** Tells of an entity that entered or left a query without a list. */
 function notifyTransition(query: QueryInstance, entity: Entity, entered: boolean) {
   query.version++;
   if ((entered ? query.addSubscriptions : query.removeSubscriptions) !== null) {
     notifyQuerySubscribers(query, entity, entered);
   }
+  if (query.targetShapes !== null) tellShapes(query, entity, entered);
+}
+
+/** Tells the subscribers of the targets of a query's shapes. Out of line, as few queries have any. */
+function tellShapes(query: QueryInstance, entity: Entity, entered: boolean) {
+  const ctx = query.ctx;
+  const shapes = query.targetShapes!;
+  for (let i = 0; i < shapes.length; i++) {
+    const shape = shapes[i];
+    if (shape.subscribed === 0) continue;
+    // The write need not tell this shape again when it ends.
+    const pending = ctx.pendingShapes;
+    const at = pending.indexOf(shape);
+    if (at !== -1) {
+      const last = pending.pop()!;
+      if (at !== pending.length) pending[at] = last;
+    }
+    tellTargets(ctx, shape, entity, !entered, entered);
+  }
+}
+
+/**
+ * Notes a target that the write in progress took from its entity or gave it, for the shapes of
+ * the relation that have subscribers. Only the first note of a target is kept, since it says
+ * whether the entity held the target before the write. The first note of a relation has its
+ * shapes wait to be told when the write ends.
+ */
+function notePair(ctx: WorldContext, instance: TraitInstance, target: Entity, heldBefore: 0 | 1) {
+  const notes = ctx.pairNotes;
+  let noted = false;
+  for (let i = 0; i < notes.length; i += 3) {
+    if (notes[i] !== instance) continue;
+    if (notes[i + 1] === target) return;
+    noted = true;
+  }
+  if (!noted) {
+    const shapes = instance.subscribedShapes;
+    for (let i = 0; i < shapes.length; i++) ctx.pendingShapes.push(shapes[i]);
+  }
+  notes.push(instance, target, heldBefore);
+}
+
+/** The targets a dying entity had are no longer stored, so they are noted as a write notes them. */
+function noteDyingPairs(
+  ctx: WorldContext,
+  instance: TraitInstance,
+  targets: Entity | readonly Entity[]
+) {
+  if (typeof targets === 'number') return notePair(ctx, instance, targets, 1);
+  for (let i = 0; i < targets.length; i++) notePair(ctx, instance, targets[i], 1);
+}
+
+/**
+ * Ends the notes of a write. A shape that is still to be told has a query the write did not
+ * change, so its entity passes the other terms now as it did before.
+ */
+function tellPendingShapes(ctx: WorldContext, entity: Entity) {
+  const pending = ctx.pendingShapes;
+  while (pending.length !== 0) {
+    const shape = pending.pop()!;
+    if (matchesQuery(ctx, shape.query, entity)) tellTargets(ctx, shape, entity, true, true);
+  }
+  dropPairNotes(ctx);
+}
+
+/**
+ * Tells the subscribers of each target what a write did to an entity, from whether the entity
+ * passed the shape's query before the write and whether it passes now. A note says whether the
+ * entity held its target before, and the relation says which targets it holds now. A target
+ * without a note was held before and is held now. Exits are told before enters, as a new target
+ * takes the place of the last.
+ */
+function tellTargets(
+  ctx: WorldContext,
+  shape: TargetShape,
+  entity: Entity,
+  was: boolean,
+  is: boolean
+) {
+  const relation = shape.relation;
+  const notes = ctx.pairNotes;
+  const pages = relation.relationTargets;
+  const exclusive = relation.context.relation![$internal].exclusive;
+  const held = getStoredRelationTargets(relation, entity);
+  const count = typeof held === 'number' ? 1 : held.length;
+  for (let pass = 0; pass < 2; pass++) {
+    const entering = pass === 1;
+    for (let i = 0; i < notes.length; i += 3) {
+      if (notes[i] !== relation) continue;
+      const target = notes[i + 1] as Entity;
+      const before = was && notes[i + 2] === 1;
+      const after = is && hasTargetInPages(pages, entity, target, exclusive);
+      if (before !== after && after === entering) tellTarget(shape, target, entity, entering);
+    }
+    if (was === is || is !== entering) continue;
+    for (let i = 0; i < count; i++) {
+      const target = typeof held === 'number' ? held : held[i];
+      let noted = false;
+      for (let n = 0; n < notes.length; n += 3) {
+        if (notes[n] === relation && notes[n + 1] === target) noted = true;
+      }
+      if (!noted) tellTarget(shape, target, entity, entering);
+    }
+  }
+}
+
+function tellTarget(shape: TargetShape, target: Entity, entity: Entity, entered: boolean) {
+  const id = getEntityId(target);
+  const subscriptions = shape.subscriptions![id >>> 10]?.[id & 1023];
+  // A pair can outlive its target within one destroy, when the id may have a new entity.
+  if (subscriptions === undefined || subscriptions.target !== target) return;
+  const subs = entered ? subscriptions.add : subscriptions.remove;
+  if (subs !== null) queueQueryEvent(shape.query.ctx, subs, entity);
 }
 
 /**
@@ -699,7 +820,11 @@ function exitDyingQueries(
   instance: TraitInstance,
   targets: Entity | readonly Entity[] | undefined
 ) {
+  const noted = targets !== undefined && instance.subscribedShapes.length !== 0;
+  if (noted) noteDyingPairs(ctx, instance, targets);
   exitStaticQueries(ctx, entity, instance.queries);
+  // A shape that was not told left with an earlier trait or never held the entity.
+  if (noted) dropPairNotes(ctx);
   if (targets !== undefined) exitStaticQueries(ctx, entity, instance.relationQueries);
   if (instance.anchorRelations.length !== 0) exitAnchoredQueries(ctx, entity, instance, targets);
   if (instance.trackingQueries.length !== 0) exitTrackingQueries(entity, instance);
@@ -905,11 +1030,13 @@ function reconcileBatchWrites(
       seen
     );
   }
+  if (ctx.pairNotes.length !== 0) tellPendingShapes(ctx, entity);
 }
 
 /**
- * The reconcile phase of every pair write. The entity lost the previous target, gained the new
- * one, or both, and `kept` tells whether it held the relation before the write and still does.
+ * The reconcile phase of a pair write on its own. The entity lost the previous target, gained
+ * the new one, or both, and `kept` tells whether it held the relation before the write and still
+ * does.
  */
 export function reconcileRelationMove(
   ctx: WorldContext,
@@ -921,6 +1048,26 @@ export function reconcileRelationMove(
 ): void {
   if (instance.subscribedQueryCount && ctx.queryRoot === undefined) {
     return batchQueryUpdates(ctx, entity, reconcileRelationMove, instance, previous, target, kept);
+  }
+  reconcileHeldRelationMove(ctx, entity, instance, previous, target, kept);
+  if (ctx.pairNotes.length !== 0) tellPendingShapes(ctx, entity);
+}
+
+/**
+ * The same for a pair write of a batch. The shapes it notes for are told when the batch has
+ * been reconciled whole.
+ */
+export function reconcileHeldRelationMove(
+  ctx: WorldContext,
+  entity: Entity,
+  instance: TraitInstance,
+  previous: Entity | undefined,
+  target: Entity | undefined,
+  kept: boolean
+): void {
+  if (instance.subscribedShapes.length !== 0) {
+    if (previous !== undefined) notePair(ctx, instance, previous, 1);
+    if (target !== undefined) notePair(ctx, instance, target, 0);
   }
   const anchored = instance.anchorRelations.length !== 0;
   if (previous !== undefined) {

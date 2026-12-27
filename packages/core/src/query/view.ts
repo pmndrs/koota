@@ -1,11 +1,13 @@
 import { isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
+import { createSlotPage, setPage } from '../entity/page-table';
 import type { Entity } from '../entity/types';
 import { isIdentifierPair } from '../identifier/identifier';
 import type { Identifier, IdentifierPair } from '../identifier/types';
 import { getRootIdentifierOwners } from '../identifier/lookup';
 import { $internal } from '../internal';
 import { isRelationPair } from '../relation/relation';
+import { hasTargetInPages } from '../relation/target-pages';
 import { getRelationSources } from '../relation/targets';
 import type { Relation, RelationPair } from '../relation/types';
 import { hasTraitMembership } from '../trait/membership';
@@ -19,6 +21,7 @@ import {
   guardWalk,
   observesWalk,
   takeIterationBuffers,
+  walkDetecting,
   walkLists,
 } from '../view/iteration';
 import { createLookup } from '../view/lookup';
@@ -33,6 +36,7 @@ import type {
   LookupState,
   OrderedView,
   SortKeySelector,
+  TargetedView,
   ViewBinding,
   WalkGuard,
 } from '../view/types';
@@ -50,6 +54,9 @@ import {
   ensureInlineQuery,
   ensureQueryInstance,
   findInlineQuery,
+  findInlineTargets,
+  findTargetShape,
+  readNamedTarget,
   rememberInlineQuery,
   rememberTargetQuery,
 } from './registry';
@@ -61,15 +68,24 @@ import {
   readQueryEntities,
   stampMembership,
 } from './sources';
+import {
+  countPassing,
+  findFirstPassing,
+  gatherPassing,
+  readTargetSources,
+  takesEvery,
+} from './target-sources';
 import { IsExcluded } from './terms';
 import { consumeTrackingBatch } from './tracking';
 import { getQueryTables } from './tables';
 import type {
+  InlineQueryNode,
   Query,
   QueryInstance,
   QueryLayout,
   QueryParameter,
   QueryView,
+  TargetShape,
   TargetTerms,
 } from './types';
 
@@ -146,7 +162,12 @@ class View implements QueryView<any> {
 
   /** Views are cached per binding on the query, so selecting every frame allocates nothing. */
   select<U extends QueryParameter[]>(...params: U): QueryView<U> {
-    return ensureLiveView(this.ctx, this.query, selectViewBinding(this, params));
+    return this.rebind(selectViewBinding(this, params));
+  }
+
+  /** The view of the same entities with another selection. */
+  rebind(binding: ViewBinding): QueryView<any> {
+    return ensureLiveView(this.ctx, this.query, binding);
   }
 }
 
@@ -184,12 +205,8 @@ function eachLists(
 
 /** The selection of a view by a list from createOwnParameters, which inherits scope as select does. */
 export function selectOwn(view: View, parameters: QueryParameter[]): QueryView<any> {
-  const { ctx, query, binding } = view;
-  return ensureLiveView(
-    ctx,
-    query,
-    bindKeptParameters(ctx, binding.scope!, parameters, binding.system)
-  );
+  const { ctx, binding } = view;
+  return view.rebind(bindKeptParameters(ctx, binding.scope!, parameters, binding.system));
 }
 
 /**
@@ -393,6 +410,147 @@ class WorldView extends RowView {
   }
 }
 
+/**
+ * The view of one target of a target shape. Its entities are the target's sources that pass the
+ * shape's query, read from the relation's list each time. A walk with a callback holds
+ * structural changes back, so it reads that list in place when every source passes. Any other
+ * read takes a list of the sources that pass.
+ */
+class TargetView extends View {
+  shape: TargetShape;
+  target: Entity;
+  /** The round of this view's last walk. The binding is shared by the views of every target. */
+  round: number;
+
+  constructor(ctx: WorldContext, shape: TargetShape, binding: ViewBinding, target: Entity) {
+    super(ctx, shape.query, binding);
+    this.shape = shape;
+    this.target = target;
+    this.round = -1;
+  }
+
+  sources() {
+    return readTargetSources(this.ctx, this.shape, this.target);
+  }
+
+  get length() {
+    return countPassing(this.ctx, this.shape, this.sources());
+  }
+
+  get first(): Entity | undefined {
+    return findFirstPassing(this.ctx, this.shape, this.sources());
+  }
+
+  has(entity: Entity) {
+    const relation = this.shape.relation;
+    const exclusive = relation.context.relation![$internal].exclusive;
+    return (
+      hasTargetInPages(relation.relationTargets, entity, this.target, exclusive) &&
+      holdsEntity(this.ctx, this.query, entity)
+    );
+  }
+
+  /**
+   * Moves when a source of the target comes or goes and when a source may pass another term. A
+   * target with no list of its own has no sources, whatever the query's stamp has come to.
+   */
+  getRevision(): number {
+    const bucket = this.sources();
+    return bucket.target === undefined ? -1 : bucket.revision + stampMembership(this.query);
+  }
+
+  gather(into: Entity[] = []): Entity[] {
+    return gatherPassing(this.ctx, this.shape, this.sources(), into);
+  }
+
+  toArray(): Entity[] {
+    return this.gather();
+  }
+
+  [Symbol.iterator](): IterableIterator<Entity> {
+    return this.gather()[Symbol.iterator]();
+  }
+
+  forEach(callback: (entity: Entity, index: number) => void) {
+    const { ctx, shape } = this;
+    const bucket = this.sources();
+    const entities = takesEvery(ctx, shape, bucket) ? bucket : this.gather();
+    beginDefer(ctx);
+    try {
+      for (let i = 0; i < entities.length; i++) callback(entities[i], i);
+    } finally {
+      endDefer(ctx);
+    }
+  }
+
+  each(callback: Callback) {
+    const { ctx, shape, binding } = this;
+    const bucket = this.sources();
+    if (bucket.length === 0) return this;
+    const buffers = takeIterationBuffers(this.pool, binding);
+    // The sources that pass are gathered into a list of the walk's buffers, which a walk of one
+    // list of entities leaves unused.
+    const entities = takesEvery(ctx, shape, bucket)
+      ? bucket
+      : gatherPassing(ctx, shape, bucket, (buffers.lists[0] ??= []) as Entity[]);
+    // A round ends when a walk comes round again, which is asked of this view alone. The binding
+    // is handed back as it was, since this walk may be inside one of another target.
+    const outer = binding.round;
+    binding.round = this.round;
+    beginDefer(ctx);
+    if (binding.untracked === ctx.trackingRevision) {
+      // The untracked walk ends itself when the callback throws.
+      buffers.iterators!.each(ctx, entities, entities.length, callback, buffers, binding.stores);
+      endEach(ctx, buffers);
+    } else {
+      walkDetecting(ctx, binding, entities, entities.length, callback, buffers);
+    }
+    this.round = binding.round;
+    binding.round = outer;
+    return this;
+  }
+
+  tables(): never {
+    throw new Error('Koota: tables() requires whole tables. Use each() when only some rows match.');
+  }
+
+  /** A selection keeps one view for each target. Another entity on a target's id gets a new one. */
+  rebind(binding: ViewBinding): QueryView<any> {
+    const { ctx, shape, target } = this;
+    return ensureTargetView(ctx, shape, binding, target);
+  }
+}
+
+function ensureTargetView(
+  ctx: WorldContext,
+  shape: TargetShape,
+  binding: ViewBinding,
+  target: Entity
+): QueryView<any> {
+  const id = getEntityId(target);
+  const pages = (binding.targetViews ??= []);
+  const page = pages[id >>> 10] ?? setPage(pages, id >>> 10, createSlotPage<TargetedView>());
+  let view = page[id & 1023];
+  if (view === undefined || view.target !== target) {
+    view = page[id & 1023] = new TargetView(ctx, shape, binding, target);
+  }
+  return view as unknown as QueryView<any>;
+}
+
+/** A target shape is one query for every target. The target is read from the terms given. */
+function runTargetView(
+  ctx: WorldContext,
+  shape: TargetShape,
+  params: QueryParameter[],
+  target: Entity
+): QueryView<any> {
+  return ensureTargetView(ctx, shape, bindKeptParameters(ctx, shape, params, ctx.system), target);
+}
+
+function findFirstOfTarget(ctx: WorldContext, shape: TargetShape, target: Entity) {
+  return findFirstPassing(ctx, shape, readTargetSources(ctx, shape, target));
+}
+
 /** Creates the view a query exposes for a binding. Live views follow the exposed set on each run. */
 function ensureLiveView<T extends QueryParameter[]>(
   ctx: WorldContext,
@@ -450,12 +608,38 @@ export function runQuery<T extends QueryParameter[]>(
 /** Inline and compiled queries share the live view for their membership and projection. */
 function runInlineQuery(ctx: WorldContext, params: QueryParameter[]) {
   const node = findInlineQuery(ctx, params);
-  if (node === null) return runNewInlineQuery(ctx, params);
-  return runQueryInstance(ctx, node.query!, node.params!);
+  if (node === null || node.query === null) return runInlineTargetQuery(ctx, node, params);
+  return runQueryInstance(ctx, node.query, node.params!);
 }
 
-/** The first run of a parameter list registers its query. Out of line so the usual hit stays small. */
-function runNewInlineQuery(ctx: WorldContext, params: QueryParameter[]) {
+/**
+ * Terms that end at no query of their own most often name a relation target. A target shape is
+ * one query for every target, which is read from the terms given. Kept apart from what comes
+ * after so that a caller can take it in whole.
+ */
+function runInlineTargetQuery(
+  ctx: WorldContext,
+  node: InlineQueryNode | null,
+  params: QueryParameter[]
+): QueryView<any> {
+  if (node !== null && node.shape !== null) {
+    return runTargetView(ctx, node.shape, node.params!, readNamedTarget(node, params));
+  }
+  return runInlineQuerySlow(ctx, node, params);
+}
+
+/** Terms that name targets with a query for each, and terms that are run for the first time. */
+function runInlineQuerySlow(
+  ctx: WorldContext,
+  node: InlineQueryNode | null,
+  params: QueryParameter[]
+): QueryView<any> {
+  if (node !== null) {
+    const kept = findInlineTargets(node, params);
+    if (kept !== null) return runQueryInstance(ctx, kept.query!, kept.params!);
+  }
+  const shaped = findTargetShape(ctx, params);
+  if (shaped !== null) return runInlineTargetQuery(ctx, shaped, params);
   const query = ensureInlineQuery(ctx, params);
   rememberInlineQuery(ctx, params, query);
   return runQueryInstance(ctx, query, params);
@@ -472,30 +656,30 @@ export function queryFirst(this: World, ...args: [Query<QueryParameter[]>] | Que
   if (args.length === 1) {
     const arg = args[0];
     if (isQuery(arg)) return runQueryFirst(ensureQueryInstance(ctx, arg));
-    if (isRelationPair(arg) && typeof arg.target === 'number' && !isTargetQueried(ctx, arg.target)) {
+    if (isRelationPair(arg) && typeof arg.target === 'number') {
       return getFirstRelationSource(ctx, arg.relation as Relation<Trait>, arg.target);
     }
   }
 
   const node = findInlineQuery(ctx, args as QueryParameter[]);
-  if (node !== null) return runQueryFirst(node.query!);
+  if (node !== null && node.query !== null) return runQueryFirst(node.query);
 
-  return queryFirstSlow(ctx, args as QueryParameter[]);
-}
-
-/** An existing query may have reordered its members as sources entered or left. */
-function isTargetQueried(ctx: WorldContext, target: Entity): boolean {
-  const id = getEntityId(target);
-  return !!ctx.targetQueries[id >>> 10]?.[id & 1023]?.length;
+  return queryFirstSlow(ctx, node, args as QueryParameter[]);
 }
 
 /** Finds the query of terms the Vite plugin compiled by the relation target they are given. */
 function findTargetQuery(ctx: WorldContext, terms: TargetTerms, target: Entity) {
-  return ctx.inlineQueries.next?.get(terms)?.next?.get(target);
+  const site = ctx.inlineQueries.next?.get(terms);
+  return site === undefined || site.shape !== null ? site : site.next?.get(target);
 }
 
+/**
+ * Terms of a target shape are kept once at their place in the code, for every target. Any other
+ * are kept under each target.
+ */
 export function runTargetQuery(ctx: WorldContext, terms: TargetTerms, target: Entity) {
   const node = findTargetQuery(ctx, terms, target) ?? rememberTargetQuery(ctx, terms, target);
+  if (node.shape !== null) return runTargetView(ctx, node.shape, node.params!, target);
   return runQueryInstance(ctx, node.query!, node.params!);
 }
 
@@ -506,18 +690,35 @@ export function runTargetQueryFirst(
   target: Entity,
   relation: Relation<Trait> | undefined
 ) {
-  if (relation !== undefined && !isTargetQueried(ctx, target)) {
-    return getFirstRelationSource(ctx, relation, target);
-  }
+  if (relation !== undefined) return getFirstRelationSource(ctx, relation, target);
   const node = findTargetQuery(ctx, terms, target) ?? rememberTargetQuery(ctx, terms, target);
+  if (node.shape !== null) return findFirstOfTarget(ctx, node.shape, target);
   return runQueryFirst(node.query!);
 }
 
-/** Identifier lookup and first-time inline query registration kept out of queryFirst's hot path. */
-function queryFirstSlow(ctx: WorldContext, params: QueryParameter[]): Entity | undefined {
+/**
+ * Terms that name a relation target, identifier lookup and first-time inline query registration
+ * kept out of queryFirst's hot path.
+ */
+function queryFirstSlow(
+  ctx: WorldContext,
+  node: InlineQueryNode | null,
+  params: QueryParameter[]
+): Entity | undefined {
+  if (node !== null) {
+    if (node.shape !== null) {
+      return findFirstOfTarget(ctx, node.shape, readNamedTarget(node, params));
+    }
+    const kept = findInlineTargets(node, params);
+    if (kept !== null) return runQueryFirst(kept.query!);
+  }
   const identified = findIdentifiedEntity(ctx, params);
   if (identified !== null) return identified;
 
+  const shaped = findTargetShape(ctx, params);
+  if (shaped !== null) {
+    return findFirstOfTarget(ctx, shaped.shape!, readNamedTarget(shaped, params));
+  }
   const query = ensureInlineQuery(ctx, params);
   rememberInlineQuery(ctx, params, query);
   return runQueryFirst(query);

@@ -1,4 +1,4 @@
-import type { $stable } from '../internal';
+import type { $internal, $stable } from '../internal';
 import type { DefinitionMeta } from '../meta';
 import type { SparseSet } from '@koota/collections';
 import type { Entity } from '../entity/types';
@@ -422,6 +422,8 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   /** Every term is a Global. The query matches no entities and each visits the world once. */
   ofWorld: boolean;
   viewBindings: ViewBinding[];
+  /** The target shapes that read this query, one for each relation they name a target of. */
+  targetShapes: TargetShape[] | null;
 };
 
 /**
@@ -574,9 +576,10 @@ export type ReadonlyColumns<T extends Trait> = StorePage<ReadonlyStore<ExtractSt
 export type PageStoresFromParameters<T extends QueryParameter[]> = StoreArguments<T, true>;
 
 /**
- * A step in the tree of resolved inline parameter lists. The list ending here holds its query. A
- * concrete relation or identifier pair takes two steps, its definition and then its target. A query
- * the Vite plugin compiled is found in two as well, by its terms and then its target.
+ * A step in the tree of resolved inline parameter lists. The list ending here holds its query.
+ * An identifier pair takes two steps, its definition and then its key. A relation pair that names
+ * a target takes one, its relation, and the target follows the terms. A query the Vite plugin
+ * compiled is found by its terms and then its target.
  */
 export type InlineQueryNode = {
   next: Map<InlineQueryKey, InlineQueryNode> | null;
@@ -585,9 +588,67 @@ export type InlineQueryNode = {
   /** Pruning stops at the stable prefix before the first identifier key or concrete target. */
   parent: InlineQueryNode | null;
   key: InlineQueryKey | null;
+  /**
+   * The target shape the terms stand for, whatever the target is, and where the pair that names
+   * the target sits in them.
+   */
+  shape: TargetShape | null;
+  pairIndex: number;
 };
 
-export type InlineQueryKey = QueryParameter | Relation<Trait> | IdentifierKey | TargetTerms;
+/**
+ * What the queries that name one target of a relation share, whatever the target. How they are
+ * read is told in target-sources. A shape is the scope of its views. Their sequence is a plain
+ * list, so it has no nodes.
+ */
+export type TargetShape = {
+  isTracking: false;
+  viewBindings: ViewBinding[];
+  filters: null;
+  masks: number[];
+  nodes: null;
+  rowFilter: null;
+  /** The same terms with any target. */
+  query: QueryInstance;
+  /** The relation whose lists of sources the views read. */
+  relation: TraitInstance;
+  /**
+   * Whether each archetype is one of the query's, by archetype id. The flags are for the list
+   * of archetypes the query had when they were made, as far into it and into the world's list
+   * as the two numbers say.
+   */
+  members: Uint8Array;
+  flaggedFrom: readonly unknown[] | null;
+  flagged: number;
+  seen: number;
+  /**
+   * The archetype of a source says whether it passes the query, which is so when the query
+   * tests no trait stored by entity id but the relation.
+   */
+  byArchetype: boolean;
+  /**
+   * The archetypes that are not the query's. While none of them has an entity of the relation,
+   * every source passes.
+   */
+  outside: Archetype[];
+  /**
+   * The subscribers of each target, by the page and offset of its id, and how many targets have
+   * any. They hear from the write itself. One that changes a trait changes the shape's query,
+   * and one that changes a pair notes the target it took and the one it gave.
+   */
+  subscriptions: ((TargetSubscriptions | undefined)[] | undefined)[] | null;
+  subscribed: number;
+};
+
+/** The subscribers of the query of one target, which go when the target is destroyed. */
+export type TargetSubscriptions = {
+  target: Entity;
+  add: QuerySubscriptions | null;
+  remove: QuerySubscriptions | null;
+};
+
+export type InlineQueryKey =
+  QueryParameter | Relation<Trait>[typeof $internal] | IdentifierKey | TargetTerms;
 
 /** The terms of a query in the source of the app, for the relation target given. */
 export type TargetTerms = (target: Entity) => QueryParameter[];
