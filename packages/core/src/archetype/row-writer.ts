@@ -37,11 +37,7 @@ export function compileRow(archetype: Archetype, records: RowRecord[]) {
     if (value !== undefined) reads.push(`var value${tag} = ${value};`);
     reads.push(source.reads);
     columns.push(...source.columns);
-    writes.push(
-      source.writes,
-      `instance${tag}.version++;`,
-      `if (instance${tag}.rowWritten !== undefined) instance${tag}.rowWritten(archetype.id, row);`
-    );
+    writes.push(source.writes, `instance${tag}.version++;`);
   });
   return {
     bound,

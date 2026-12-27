@@ -1,4 +1,3 @@
-import { readArchetypeId, readRow } from '../archetype/row-pages';
 import { assertsEnabled } from '../build-flags';
 import { assertEntityAllocated } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
@@ -99,7 +98,6 @@ export /* @inline */ function setTraitRecord(
     value = resolveSetTraitCallback(ctx, entity, trait, value, data, eid);
   }
   data.set(ctx, eid, data.store, value);
-  if (data.rowWritten !== undefined) tellRowWritten(ctx, data, eid);
   data.version++;
   if (triggerChanged !== false && data.watched) {
     notifyChangeSubscribers(ctx, entity, data, undefined);
@@ -139,10 +137,4 @@ export function setTraitChanged(ctx: WorldContext, entity: Entity, trait: Trait)
     assertTraitMembership(ctx, entity, trait);
   }
   notifyChanged(ctx, entity, trait);
-}
-
-/** Tells whoever follows the rows of a trait which row a set wrote. */
-export function tellRowWritten(ctx: WorldContext, data: TraitInstance, eid: number) {
-  const pages = ctx.archetypes.rows;
-  data.rowWritten!(readArchetypeId(pages, eid), readRow(pages, eid));
 }

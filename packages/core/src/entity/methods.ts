@@ -29,7 +29,7 @@ import {
   subscribeChange,
   subscribeRemove,
 } from '../trait/hooks';
-import { getTrait, setTrait, setTraitChanged, tellRowWritten } from '../trait/record';
+import { getTrait, setTrait, setTraitChanged } from '../trait/record';
 import { detachEntityTrait, removeManyTraits, removeOneTrait } from '../trait/remove';
 import type { ConfigurableTrait, Trait, TraitHookInput } from '../trait/types';
 import { destroyEntity } from './destroy';
@@ -218,7 +218,6 @@ export function installEntityMethods() {
           const moved = (trait as EntityAccess)[$movedWrite];
           if (moved !== undefined && !data.splits) moved(eid, next);
           else write(eid, next);
-          if (data.rowWritten !== undefined) tellRowWritten(ctx!, data, eid);
           data.version++;
           if (triggerChanged !== false && data.watched) {
             notifyChangeSubscribers(ctx!, this, data, undefined);

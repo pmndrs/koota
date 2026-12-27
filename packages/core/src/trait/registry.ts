@@ -81,7 +81,6 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
     trait,
     context: traitCtx,
     set: traitCtx.set,
-    rowWritten: undefined,
     // Worlds that share entity ids share the store of a plain trait kept by entity id. Other
     // kinds keep more than records, per world.
     store:

@@ -87,13 +87,6 @@ export function makeRoom(archetype: Archetype, count: number) {
   if (needed > capacity) growArchetype(archetype, Math.max(4, capacity * 2, needed));
 }
 
-/** A row left the archetype or its rows changed places, so a row kept from before is wrong. */
-/* @inline */ function rowsMoved(archetype: Archetype) {
-  archetype.moves++;
-  const movers = archetype.movers;
-  if (movers !== undefined) for (let i = 0; i < movers.length; i++) movers[i]();
-}
-
 /** The last row of the archetype fills the vacated one, so its rows stay adjacent. */
 function removeRow(graph: ArchetypeGraph, archetype: Archetype, row: number) {
   const entities = archetype.entities;
@@ -111,7 +104,6 @@ function removeRow(graph: ArchetypeGraph, archetype: Archetype, row: number) {
   for (let i = 0; i < clears.length; i++) clears[i](id, last, clearStores[i]);
   if (archetype.markCount !== 0) swapMarks(archetype, row, last);
   archetype.version++;
-  rowsMoved(archetype);
 }
 
 /**
@@ -161,7 +153,6 @@ export function orderRows(graph: ArchetypeGraph, archetype: Archetype, order: re
     pages[eid >>> 10][((eid & 1023) << 1) + 1] = i;
   }
   archetype.version++;
-  rowsMoved(archetype);
   return true;
 }
 
@@ -284,7 +275,6 @@ export function moveRows(
   }
   entities.length = 0;
   source.version++;
-  rowsMoved(source);
   return first;
 }
 
@@ -346,7 +336,6 @@ export function releaseRows(graph: ArchetypeGraph, archetype: Archetype, first: 
   }
   entities.length = first;
   archetype.version++;
-  rowsMoved(archetype);
   graph.revision++;
 }
 

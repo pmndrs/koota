@@ -7,7 +7,6 @@ import { createPairReader } from './relation/pair-reader';
 import { createTargetQuery } from './relation/target-query';
 import { createTupleCopy } from './storage/cursors';
 import { createEntityReader } from './storage/entity-reader';
-import { refRows } from './storage/ref-rows';
 import { columnLength, readsCopies } from './storage/schema';
 import { createSpawner } from './trait/spawner';
 
@@ -30,7 +29,6 @@ export const $compiler = {
   eachColumns,
   eachMarked,
   readsCopies,
-  refRows,
   selectOwn,
   spawnRows,
 };

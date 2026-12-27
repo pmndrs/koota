@@ -1,4 +1,3 @@
-import { tellRowWritten } from './record';
 import { isTraitQuiet } from '../archetype/graph';
 import { markRow } from '../archetype/marks';
 import {
@@ -439,7 +438,6 @@ export /* @inline */ function upsertTrait(
     // Upsert takes no callback, so the value is written as given.
     const instance = getTraitInstance(ctx.traitInstances, trait)!;
     instance.set(ctx, getEntityId(entity), instance.store, value);
-    if (instance.rowWritten !== undefined) tellRowWritten(ctx, instance, getEntityId(entity));
     notifyTraitChanged(ctx, entity, instance);
   } else /* @cold */ {
     // Pairs and additions run out of line so the present trait write stays small enough to inline.
@@ -459,7 +457,6 @@ export function applyUpsertTrait(
     const instance = getTraitInstance(ctx.traitInstances, trait);
     if (instance !== undefined && hasTraitMembership(ctx, entity, trait)) {
       instance.set(ctx, getEntityId(entity), instance.store, value);
-      if (instance.rowWritten !== undefined) tellRowWritten(ctx, instance, getEntityId(entity));
       notifyTraitChanged(ctx, entity, instance);
     } else {
       applyAddOne(ctx, entity, [trait, value]);

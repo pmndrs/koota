@@ -58,10 +58,6 @@ export type Archetype = {
   markCount: number;
   /** Advances when a row is added or removed, or starts to wait for a dying entity. */
   version: number;
-  /** Advances when a row leaves or the rows are put in another order, so that a kept row is wrong. */
-  moves: number;
-  /** Told when a row leaves or the rows are put in another order. */
-  movers: (() => void)[] | undefined;
   /**
    * The sorted view whose order its rows are kept in, if one has claimed them. Rows have one
    * order, so any other sorted view of these entities keeps a list of its own.
