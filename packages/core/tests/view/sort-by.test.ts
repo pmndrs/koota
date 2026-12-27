@@ -127,4 +127,34 @@ describe('Query sortBy', () => {
     a.set(Position, { x: 1 });
     expect(sorted.entities).toEqual([a, b]);
   });
+
+  it('stores the order in the rows at the next structural change, never on a read', () => {
+    const Tag = trait();
+    const a = world.spawn(Position({ x: 3 }));
+    const b = world.spawn(Position({ x: 1 }));
+    const c = world.spawn(Position({ x: 2 }));
+    const query = world.query(Position);
+    const sorted = query.sortBy(Position, byX);
+    const stored = () => query.tables()[0][1].entities;
+
+    // A read gives the order and leaves the rows where they are.
+    expect(sorted.entities).toEqual([b, c, a]);
+    expect(stored()).toEqual([a, b, c]);
+
+    // A change elsewhere in the world is when the rows move.
+    world.spawn(Tag);
+    expect(stored()).toEqual([b, c, a]);
+    expect(Array.from(query.tables()[0][0].x.slice(0, 3))).toEqual([1, 2, 3]);
+    expect(a.get(Position)).toEqual({ x: 3 });
+    const walked: number[] = [];
+    sorted.each((position) => walked.push(position.x));
+    expect(walked).toEqual([1, 2, 3]);
+
+    // A key write puts the view back on its list until the next change.
+    b.set(Position, { x: 4 });
+    expect(sorted.entities).toEqual([c, a, b]);
+    expect(stored()).toEqual([b, c, a]);
+    world.spawn(Tag);
+    expect(stored()).toEqual([c, a, b]);
+  });
 });

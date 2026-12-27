@@ -58,6 +58,11 @@ export type Archetype = {
   markCount: number;
   /** Advances when a row is added or removed, or starts to wait for a dying entity. */
   version: number;
+  /**
+   * The sorted view whose order its rows are kept in, if one has claimed them. Rows have one
+   * order, so any other sorted view of these entities keeps a list of its own.
+   */
+  orderedBy: object | undefined;
 };
 
 /**
@@ -143,6 +148,8 @@ export type ArchetypeGraph = {
   leaving: Entity | undefined;
   /** The id of that entity, or -1. Matching reads it for every entity, so it is a number. */
   leavingId: number;
+  /** Scratch for placing rows in an order: the row each row takes its values from. */
+  placement: Uint32Array;
   /**
    * The ids of archetypes that were emptied and dropped while the world lives. An id is not used
    * again until the world gives its ids back, so what a reader keeps by archetype id never comes

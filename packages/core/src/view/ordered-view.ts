@@ -1,5 +1,7 @@
+import { orderRows } from '../archetype/rows';
+import type { Archetype } from '../archetype/types';
 import { assertsEnabled } from '../build-flags';
-import { beginDefer, endDefer } from '../command/buffer';
+import { beginDefer, endDefer, runAtChange } from '../command/buffer';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { listeners } from '../hook/hook';
@@ -10,7 +12,7 @@ import {
   destroyViewEntities,
   removeTraitsFromView,
 } from '../query/bulk';
-import type { QueryParameter, QueryView } from '../query/types';
+import type { QueryInstance, QueryParameter, QueryView } from '../query/types';
 import { ensureTraitInstance } from '../trait/registry';
 import type { RelationPair } from '../relation/types';
 import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
@@ -19,6 +21,7 @@ import { storageEpoch } from '../trait/trait';
 import { entityBinding, matchesViewBinding, selectViewBinding } from './binding';
 import { EntityView } from './entity-view';
 import type {
+  Callback,
   EntityComparator,
   EntitySource,
   Lookup,
@@ -199,6 +202,20 @@ class SortedView extends ListView implements OrderedView<any> {
     return this.source;
   }
 
+  /** Rows that are stored in the order are walked as the table they are. */
+  override each(callback: Callback) {
+    const source = this.getSource();
+    if (source.placed === null) return super.each(callback);
+    // The order stays as it is while the walk runs, as it does for a walk of the list.
+    source.iterating++;
+    try {
+      this.selected.each(callback);
+    } finally {
+      source.iterating--;
+    }
+    return this;
+  }
+
   /**
    * The get of the query view with this selection. An entity is found where it is stored, so the
    * order has no say, and the query view is the one a change of storage gives a new lookup.
@@ -232,6 +249,8 @@ class SortedSource extends OrderedSource {
   revision = -1;
   dirty = true;
   refreshing = false;
+  /** The table whose rows are stored in this order, when the order could be given to one. */
+  placed: Archetype | null = null;
 
   constructor(
     base: EntityView,
@@ -265,8 +284,17 @@ class SortedSource extends OrderedSource {
     return this.dense;
   }
 
+  /**
+   * Stores the order in the rows of its table. It runs as part of a structural change, so a read
+   * never moves a row.
+   */
+  store = () => {
+    if (this.iterating !== 0 || this.refreshing) return;
+    this.refresh(this.base.getRevision(), true, true);
+  };
+
   /** Keep copying and sorting outside the cache check that traversal callers inline. */
-  private refresh(revision: number, rebuild: boolean) {
+  private refresh(revision: number, rebuild: boolean, moving = false) {
     this.refreshing = true;
     try {
       // Capture before user callbacks, so writes inside them invalidate the next access.
@@ -286,12 +314,54 @@ class SortedSource extends OrderedSource {
       }
       this.dense = entities;
       this.readers = 0;
+      const table = sorter === null ? null : orderedTable(this, entities);
+      const last = this.placed;
+      if (last !== null && last !== table && last.orderedBy === this) last.orderedBy = undefined;
+      this.placed = null;
+      if (table !== null) {
+        const ctx = this.base.ctx;
+        if (moving) {
+          // Moving rows advances the stamp of the table.
+          if (orderRows(ctx.archetypes, table, entities)) revision = this.base.getRevision();
+          this.placed = table;
+        } else if (holdsOrder(table, entities)) this.placed = table;
+        else runAtChange(ctx, this.store);
+      }
       this.revision = revision;
       this.dirty = false;
     } finally {
       this.refreshing = false;
     }
   }
+}
+
+/**
+ * The table whose rows can be stored in an order, which it claims. The order has to be all of one
+ * table that no other order has claimed. Any other order stays a list.
+ */
+function orderedTable(source: SortedSource, entities: Entity[]): Archetype | null {
+  const query = (source.base as { query?: QueryInstance }).query;
+  if (query === undefined || query.nodes === null || query.rowFilter !== null) return null;
+  if (query.ctx.archetypes.leaving !== undefined) return null;
+  let table: Archetype | null = null;
+  for (const node of query.nodes) {
+    if (node.entities.length === 0) continue;
+    if (table !== null) return null;
+    table = node;
+  }
+  if (table === null || table.entities.length !== entities.length || table.markCount !== 0) {
+    return null;
+  }
+  if (table.orderedBy !== undefined && table.orderedBy !== source) return null;
+  table.orderedBy = source;
+  return table;
+}
+
+/** Whether the rows of a table are stored in an order. */
+function holdsOrder(table: Archetype, entities: Entity[]) {
+  const rows = table.entities;
+  for (let i = 0; i < rows.length; i++) if (rows[i] !== entities[i]) return false;
+  return true;
 }
 
 /** Reuses sort buffers while keeping the published order separate until refresh succeeds. */

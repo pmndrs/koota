@@ -107,6 +107,56 @@ function removeRow(graph: ArchetypeGraph, archetype: Archetype, row: number) {
 }
 
 /**
+ * Puts the rows of an archetype in the order of a list that holds exactly its entities. Each
+ * cycle of rows that trade places goes through one spare row past the last, so every value is
+ * copied once. Returns whether a row moved.
+ */
+export function orderRows(graph: ArchetypeGraph, archetype: Archetype, order: readonly Entity[]) {
+  const entities = archetype.entities;
+  const count = entities.length;
+  const pages = graph.rows;
+  let sources = graph.placement;
+  if (sources.length < count) sources = graph.placement = new Uint32Array(count * 2);
+  let moved = false;
+  for (let i = 0; i < count; i++) {
+    const eid = getEntityId(order[i]);
+    const row = pages[eid >>> 10][((eid & 1023) << 1) + 1];
+    sources[i] = row;
+    if (row !== i) moved = true;
+  }
+  if (!moved) return false;
+  if (count === archetype.capacity) growArchetype(archetype, count * 2);
+  const id = archetype.id;
+  const set = archetype.columns;
+  if (set.columns.length !== 0) {
+    const copy = set.swap ?? compileRowSwap(set, id);
+    for (let i = 0; i < count; i++) {
+      if (sources[i] === i) continue;
+      copy(i, count);
+      let row = i;
+      while (sources[row] !== i) {
+        const from = sources[row];
+        copy(from, row);
+        sources[row] = row;
+        row = from;
+      }
+      copy(count, row);
+      sources[row] = row;
+    }
+    const { clears, clearStores } = set;
+    for (let i = 0; i < clears.length; i++) clears[i](id, count, clearStores[i]);
+  }
+  for (let i = 0; i < count; i++) {
+    const entity = order[i];
+    const eid = getEntityId(entity);
+    entities[i] = entity;
+    pages[eid >>> 10][((eid & 1023) << 1) + 1] = i;
+  }
+  archetype.version++;
+  return true;
+}
+
+/**
  * Gives a new entity its first row, in the archetype given, and returns the row. It holds no
  * trait yet, so the row has no marks.
  */
