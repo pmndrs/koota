@@ -12,7 +12,8 @@ import {
 import { readArchetypeId } from '../archetype/row-pages';
 import { assertsEnabled } from '../build-flags';
 import { publishBatch, returnLists, startList } from '../command/batch';
-import { deferCommand, runCommand, runRootCommand, settleWorld } from '../command/buffer';
+import { deferCommand, runCommand, runRootCommand } from '../command/buffer';
+import { ADD_ONE, ATTACH_TRAIT } from '../command/ops';
 import type { WriteBatch } from '../command/types';
 import { assertEntityAllocated } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
@@ -71,13 +72,13 @@ function deferAddOne(ctx: WorldContext, entity: Entity, config: ConfigurableTrai
   const trait = Array.isArray(config) ? config[0] : config;
   if (typeof trait !== 'function') reserveIdentifier(ctx, entity, trait);
   const plain = typeof trait === 'function' && trait[$internal].kind === 'trait';
-  deferCommand(ctx, plain ? applyAttachTrait : applyAddOne, entity, config, undefined);
+  deferCommand(ctx, plain ? ATTACH_TRAIT : ADD_ONE, entity, config, undefined);
 }
 
 function addQuietTableTrait(ctx: WorldContext, entity: Entity, eid: number, instance: TraitInstance) {
   if (instance.inArchetype[readArchetypeId(ctx.archetypes.rows, eid)] === true) return;
   addTableTrait(ctx, entity, instance, undefined);
-  if (ctx.unsettled) settleWorld(ctx);
+  if (ctx.unsettled) ctx.settle(ctx);
 }
 
 function addOneLoud(ctx: WorldContext, entity: Entity, config: ConfigurableTrait) {
@@ -332,7 +333,7 @@ export function attachEntityTrait(
   const ctx = sharedPageOwners[pageIndex];
   if (ctx === null) return;
   if (ctx.deferDepth !== 0) {
-    deferCommand(ctx, applyAttachTrait, entity, config, undefined);
+    deferCommand(ctx, ATTACH_TRAIT, entity, config, undefined);
     return;
   }
   const instance = getTraitInstance(ctx.traitInstances, trait);
@@ -357,15 +358,14 @@ export function attachEntityTrait(
       }
     }
   }
-  runCommand(ctx, applyAttachTrait, entity, config, undefined);
+  runRootCommand(ctx, applyAttachTrait, entity, config, undefined);
 }
 
 /**
- * Deferred single-trait add shared by both storages so settleWorld sees one call target before
- * and after promotion. Table work stays out of line so it does not consume settleWorld's inlining
- * budget ahead of sparse adds.
+ * The logged add of one plain trait, for both storages. Table work stays out of line, so the
+ * sparse add keeps the room to inline where the log is applied.
  */
-function applyAttachTrait(ctx: WorldContext, entity: Entity, config: ConfigurableTrait) {
+export function applyAttachTrait(ctx: WorldContext, entity: Entity, config: ConfigurableTrait) {
   const bare = typeof config === 'function';
   const trait = (bare ? config : (config as [Trait, unknown])[0]) as Trait;
   const instance = getTraitInstance(ctx.traitInstances, trait) ?? registerTrait(ctx, trait);

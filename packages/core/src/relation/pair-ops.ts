@@ -1,5 +1,6 @@
 import { assertsEnabled } from '../build-flags';
 import { deferCommand, runRootCommand } from '../command/buffer';
+import { ADD_PAIR, REMOVE_PAIR } from '../command/ops';
 import { isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import { sharedPageOwners } from '../entity/page-allocator';
@@ -46,8 +47,29 @@ import type { Relation } from './types';
  */
 type PairCall = (entity: Entity, target: Entity | '*') => unknown;
 
-function applyAddPair(ctx: WorldContext, entity: Entity, relation: Relation<Trait>, target: Entity) {
+/** A logged add applies as an add outside a scope does, so a quiet pair is written right here. */
+export function applyAddPair(
+  ctx: WorldContext,
+  entity: Entity,
+  relation: Relation<Trait>,
+  target: Entity
+) {
+  if (!addPairQuietly(ctx, entity, relation, target)) addPairLoudly(ctx, entity, relation, target);
+}
+
+/** Kept apart so the quiet write above has the whole of its function's room to inline. */
+function addPairLoudly(ctx: WorldContext, entity: Entity, relation: Relation<Trait>, target: Entity) {
   addPair(ctx, entity, relation, target, undefined, undefined);
+}
+
+/** The same for a logged removal. */
+export function applyRemovePair(
+  ctx: WorldContext,
+  entity: Entity,
+  relation: Relation<Trait>,
+  target: Entity | '*'
+) {
+  if (!removePairQuietly(ctx, entity, relation, target)) removePair(ctx, entity, relation, target);
 }
 
 /** The write of a pair without given values where pairs change quietly. */
@@ -84,22 +106,32 @@ function addEntityPair(ctx: WorldContext, entity: Entity, relation: Relation<Tra
   const relationCtx = relation[$internal];
   if (ctx.deferDepth !== 0) {
     if (relationCtx.scopedIdentifiers !== undefined) reserveIdentifier(ctx, entity, relation(target));
-    deferCommand(ctx, applyAddPair, entity, relation, target);
+    deferCommand(ctx, ADD_PAIR, entity, relation, target);
     return;
   }
-  if (!ctx.unsettled) {
-    const instance = getTraitInstance(ctx.traitInstances, relationCtx.trait);
-    if (
-      instance !== undefined &&
-      canPairsChangeQuietly(instance, relationCtx) &&
-      relationCtx.records?.direct !== false &&
-      isEntityAlive(ctx.entityIndex, target)
-    ) {
-      addQuietPair(ctx, instance, relationCtx, entity, target);
-      return;
-    }
-  }
+  if (!ctx.unsettled && addPairQuietly(ctx, entity, relation, target)) return;
   runRootCommand(ctx, applyAddPair, entity, relation, target);
+}
+
+/** Writes the pair when it can change quietly and says whether it did. */
+/* @inline */ function addPairQuietly(
+  ctx: WorldContext,
+  entity: Entity,
+  relation: Relation<Trait>,
+  target: Entity
+): boolean {
+  const relationCtx = relation[$internal];
+  const instance = getTraitInstance(ctx.traitInstances, relationCtx.trait);
+  if (
+    instance === undefined ||
+    !canPairsChangeQuietly(instance, relationCtx) ||
+    relationCtx.records?.direct === false ||
+    !isEntityAlive(ctx.entityIndex, target)
+  ) {
+    return false;
+  }
+  addQuietPair(ctx, instance, relationCtx, entity, target);
+  return true;
 }
 
 /** Takes a pair, or for the wildcard every pair of the relation, where pairs change quietly. */
@@ -134,19 +166,26 @@ function removeEntityPair(
   target: Entity | '*'
 ) {
   if (ctx.deferDepth !== 0) {
-    deferCommand(ctx, removePair, entity, relation, target);
+    deferCommand(ctx, REMOVE_PAIR, entity, relation, target);
     return;
   }
-  if (!ctx.unsettled) {
-    const relationCtx = relation[$internal];
-    const instance = getTraitInstance(ctx.traitInstances, relationCtx.trait);
-    if (instance === undefined) return;
-    if (canPairsChangeQuietly(instance, relationCtx)) {
-      removeQuietPair(instance, relation, entity, target);
-      return;
-    }
-  }
-  runRootCommand(ctx, removePair, entity, relation, target);
+  if (!ctx.unsettled && removePairQuietly(ctx, entity, relation, target)) return;
+  runRootCommand(ctx, applyRemovePair, entity, relation, target);
+}
+
+/** Takes the pair when it can change quietly and says whether there was nothing left to do. */
+/* @inline */ function removePairQuietly(
+  ctx: WorldContext,
+  entity: Entity,
+  relation: Relation<Trait>,
+  target: Entity | '*'
+): boolean {
+  const relationCtx = relation[$internal];
+  const instance = getTraitInstance(ctx.traitInstances, relationCtx.trait);
+  if (instance === undefined) return true;
+  if (!canPairsChangeQuietly(instance, relationCtx)) return false;
+  removeQuietPair(instance, relation, entity, target);
+  return true;
 }
 
 /** Whether a value has the form of an entity. Anything else is left to the written code. */

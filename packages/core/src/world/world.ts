@@ -62,6 +62,7 @@ import { getTrait, getTraitRecord, setTrait, setTraitChanged, setTraitRecord } f
 import { clearTraitInstances } from '../trait/registry';
 import { removeManyTraits, removeOneTrait, removeTrait } from '../trait/remove';
 import type { ConfigurableTrait, Trait, TraitHookInput } from '../trait/types';
+import { settleWorld } from './settle';
 import type { World, WorldContext } from './types';
 
 let nextWorldId = 0;
@@ -167,6 +168,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     settledQueue: [],
     settledCount: 0,
     settledPass: 0,
+    settle: settleWorld,
     createQueryStore,
     runTargetQuery,
     runTargetQueryFirst,

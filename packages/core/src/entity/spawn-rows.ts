@@ -1,5 +1,4 @@
 import { makeRoom, placeRows } from '../archetype/rows';
-import { settleWorld } from '../command/buffer';
 import { $internal } from '../internal';
 import { fillDefaultRows } from '../storage/table';
 import type { ConfigurableTrait } from '../trait/types';
@@ -44,6 +43,6 @@ export function spawnRows(
   placeRows(graph, archetype, index.dense, activateEntities(index, count), count);
   fillDefaultRows(instances, archetype.id, first, first + count);
   for (const instance of instances) instance.version++;
-  if (ctx.unsettled) settleWorld(ctx);
+  if (ctx.unsettled) ctx.settle(ctx);
   return from + count;
 }

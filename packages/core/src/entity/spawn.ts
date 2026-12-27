@@ -4,6 +4,7 @@ import { placeRow } from '../archetype/rows';
 import type { Archetype } from '../archetype/types';
 import { publishBatch } from '../command/batch';
 import { deferCommand, runRootCommand } from '../command/buffer';
+import { SPAWN_MANY, SPAWN_ONE } from '../command/ops';
 import { reserveIdentifiers, reserveIdentifier } from '../identifier/reservation';
 import { $internal } from '../internal';
 import { reconcileSpawn, reconcileTraitQueries } from '../query/reconciliation';
@@ -30,8 +31,8 @@ export function spawnMany(ctx: WorldContext, ...traits: ConfigurableTrait[]) {
   const entity = reserveEntity(ctx.entityIndex);
   if (ctx.deferDepth !== 0) {
     reserveIdentifiers(ctx, entity, traits);
-    deferCommand(ctx, applyMany, entity, traits, undefined);
-  } else runRootCommand(ctx, applyMany, entity, traits, undefined);
+    deferCommand(ctx, SPAWN_MANY, entity, traits, undefined);
+  } else runRootCommand(ctx, applySpawnMany, entity, traits, undefined);
   return entity;
 }
 
@@ -40,8 +41,8 @@ export function spawnEntity(ctx: WorldContext, config?: ConfigurableTrait): Enti
   const entity = reserveEntity(ctx.entityIndex);
   if (ctx.deferDepth !== 0) {
     if (typeof config === 'object' && !Array.isArray(config)) reserveIdentifier(ctx, entity, config);
-    deferCommand(ctx, applyOne, entity, config, undefined);
-  } else runRootCommand(ctx, applyOne, entity, config, undefined);
+    deferCommand(ctx, SPAWN_ONE, entity, config, undefined);
+  } else runRootCommand(ctx, applySpawnOne, entity, config, undefined);
   return entity;
 }
 
@@ -55,15 +56,15 @@ function targetsDyingEntity(ctx: WorldContext, config: ConfigurableTrait) {
 /** The world needs its own entity synchronously, including during reset. */
 export function spawnWorldEntity(ctx: WorldContext): Entity {
   const entity = reserveEntity(ctx.entityIndex);
-  applyOne(ctx, entity, IsExcluded);
+  applySpawnOne(ctx, entity, IsExcluded);
   return entity;
 }
 
-function applyOne(ctx: WorldContext, entity: Entity, config?: ConfigurableTrait) {
+export function applySpawnOne(ctx: WorldContext, entity: Entity, config?: ConfigurableTrait) {
   applySpawn(ctx, entity, config, undefined);
 }
 
-function applyMany(ctx: WorldContext, entity: Entity, traits: ConfigurableTrait[]) {
+export function applySpawnMany(ctx: WorldContext, entity: Entity, traits: ConfigurableTrait[]) {
   applySpawn(ctx, entity, undefined, traits);
 }
 
