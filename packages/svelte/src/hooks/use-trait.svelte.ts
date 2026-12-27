@@ -1,5 +1,4 @@
 import {
-  whenSettled,
   isOrderedTrait,
   type Entity,
   type OrderedTrait,
@@ -61,11 +60,15 @@ export function useTrait(
         return;
       }
       const { world, entity } = resolved;
-      const refresh = whenSettled(update);
+      let attached = true;
+      const refresh = world.whenSettled(() => {
+        if (attached) update();
+      });
       const onChange = world.onChange(entity, current.input, refresh);
       const onRemove = world.onRemove(entity, current.input, refresh);
       update();
       return () => {
+        attached = false;
         onChange();
         onRemove();
       };

@@ -5,7 +5,6 @@ import {
   replaceableActions,
   type ActionChange,
 } from '@koota/core/src/actions/replace';
-import { independentListener } from '@koota/core/src/command/settled';
 import { prepareIdentifier } from '@koota/core/src/identifier/replace';
 import { prepareMachine } from '@koota/core/src/machine/replace';
 import { followQuery, replaceableQuery, withQueryInputs } from '@koota/core/src/query/replace';
@@ -225,7 +224,8 @@ export function begin(hot: HotContext, url: string) {
         let cancelled = false;
         function start() {
           if (cancelled) return;
-          const listener = independentListener(callback);
+          // A listener of its own keeps this subscription apart from others of the same callback.
+          const listener = (...values: any[]) => callback(...values);
           stop =
             method === 'onEnter' || method === 'onExit'
               ? followQuery(world, method, args[0], listener)

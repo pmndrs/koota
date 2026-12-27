@@ -14,7 +14,6 @@ import {
   required,
   system,
   trait,
-  whenSettled,
   type Entity,
   type World,
 } from '@koota/core';
@@ -474,7 +473,7 @@ describe('module updates', () => {
     const world = createWorld();
     const Tag = trait();
     const sizes: number[] = [];
-    const refresh = whenSettled(() => sizes.push(world.query(Tag).length));
+    const refresh = world.whenSettled(() => sizes.push(world.query(Tag).length));
     for (let i = 0; i < 2; i++) {
       const update = module.load();
       update.listen(world, 'onAdd')(Tag, refresh);

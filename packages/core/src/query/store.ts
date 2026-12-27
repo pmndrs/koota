@@ -1,7 +1,6 @@
-import { whenSettled } from '../command/settled';
+import { createSettledCallback } from '../command/settled';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
-import { subscribeHook } from '../hook/hook';
 import { subscribeRemove } from '../trait/hooks';
 import type { WorldContext } from '../world/types';
 import { subscribeQueryInstance } from './hooks';
@@ -58,32 +57,40 @@ export function createQueryStore(this: WorldContext, query: Query) {
       }
       return entities;
     },
-    subscribe: (notify: () => void) =>
-      subscribeHook(this, whenSettled(notify), (refresh) => {
-        let detach: (() => void) | undefined;
-        const bind = () => {
-          detach = undefined;
-          if (this.destroyed) return;
-          const instance = ensureQueryInstance(this, query);
-          const stopEnter = subscribeQueryInstance(instance, true, refresh);
-          const stopExit = subscribeQueryInstance(instance, false, refresh);
-          // A reset drops these with every other hook. It destroys the world entity last, so the
-          // loss of its marker is the last event, and the store binds again once that has settled.
-          const stopReset = subscribeRemove(this, this.worldEntity!, IsExcluded, rebind);
-          detach = () => {
-            stopEnter();
-            stopExit();
-            stopReset();
-          };
+    subscribe: (notify: () => void) => {
+      let subscribed = true;
+      let detach: (() => void) | undefined;
+      // A callback that is waiting when the subscription ends still runs, so each one checks.
+      const refresh = createSettledCallback(this, () => {
+        if (subscribed) notify();
+      });
+      const bind = () => {
+        detach = undefined;
+        if (this.destroyed) return;
+        const instance = ensureQueryInstance(this, query);
+        const stopEnter = subscribeQueryInstance(instance, true, refresh);
+        const stopExit = subscribeQueryInstance(instance, false, refresh);
+        // A reset drops these with every other hook. It destroys the world entity last, so the
+        // loss of its marker is the last event, and the store binds again once that has settled.
+        const stopReset = subscribeRemove(this, this.worldEntity!, IsExcluded, rebind);
+        detach = () => {
+          stopEnter();
+          stopExit();
+          stopReset();
         };
-        const rebind = whenSettled(() => {
-          detach?.();
-          bind();
-          refresh();
-        });
-        refresh();
+      };
+      const rebind = createSettledCallback(this, () => {
+        if (!subscribed) return;
+        detach?.();
         bind();
-        return () => detach?.();
-      }),
+        refresh();
+      });
+      refresh();
+      bind();
+      return () => {
+        subscribed = false;
+        detach?.();
+      };
+    },
   };
 }

@@ -1,5 +1,4 @@
 import {
-  whenSettled,
   $internal,
   type Entity,
   type Identifier,
@@ -25,7 +24,7 @@ function attachTarget(
   relation: Relation<Trait> | Identifier,
   push: (value: IdentifierKey | undefined) => void
 ) {
-  const refresh = whenSettled(() => {
+  const refresh = world.whenSettled(() => {
     push(world.has(entity) ? readTarget(world, entity, relation) : undefined);
   });
   const trait = relation[$internal].trait;

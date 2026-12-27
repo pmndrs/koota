@@ -14,9 +14,9 @@ import { getEntityId } from './handle';
  */
 
 /** A dependent query follows every event. A subscriber does unless it is already pending. */
-function observesEach(subs: QuerySubscriptions | null): boolean {
+function observesEach(ctx: WorldContext, subs: QuerySubscriptions | null): boolean {
   if (subs === null) return false;
-  return !!subs.dependents?.length || needsNotification(subs.keys());
+  return !!subs.dependents?.length || needsNotification(ctx, subs.keys());
 }
 
 /**
@@ -26,21 +26,24 @@ function observesEach(subs: QuerySubscriptions | null): boolean {
 export function canBatchDestroy(ctx: WorldContext): boolean {
   if (
     ctx.entitySubscribedInstances.size !== 0 ||
-    (ctx.entityDestroySubscriptions.size !== 0 && needsNotification(ctx.entityDestroySubscriptions))
+    (ctx.entityDestroySubscriptions.size !== 0 &&
+      needsNotification(ctx, ctx.entityDestroySubscriptions))
   ) {
     return false;
   }
   for (const query of ctx.queriesHashMap.values()) {
     if (
-      observesEach(query.removeSubscriptions) ||
-      (ctx.relations.length !== 0 && observesEach(query.addSubscriptions))
+      observesEach(ctx, query.removeSubscriptions) ||
+      (ctx.relations.length !== 0 && observesEach(ctx, query.addSubscriptions))
     ) {
       return false;
     }
   }
   for (const trait of ctx.traits) {
     const instance = ctx.traitInstances[trait.id]!;
-    if (instance.removeHook.count !== 0 && needsNotification(instance.removeHook.all)) return false;
+    if (instance.removeHook.count !== 0 && needsNotification(ctx, instance.removeHook.all)) {
+      return false;
+    }
     if (instance.orderedTraits !== undefined) return false;
     // The subscribers of a relation target are told of each entity that leaves.
     if (instance.subscribedShapes.length !== 0) return false;

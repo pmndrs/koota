@@ -1,9 +1,7 @@
-import { createSettledListener, endSettledListener } from '../command/settled';
 import { isEntityAllocated } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import { createSlotPage, setPage } from '../entity/page-table';
 import type { Entity, EntityIndex } from '../entity/types';
-import type { WorldContext } from '../world/types';
 import type { Hook, Slot, Subscriber } from './types';
 
 /**
@@ -142,46 +140,11 @@ function getSlot(hook: Hook, entity: Entity): Slot | undefined {
   return page && page[eid & 1023];
 }
 
-/**
- * What a subscription stores for its callback. A callback wrapped by whenSettled is stored as a
- * settled listener of its own, so it waits for the world to settle. Any other is stored as it is
- * and keeps its direct dispatch and arguments.
- */
-export function createListener<Args extends unknown[]>(
-  ctx: WorldContext,
-  callback: (...args: Args) => void
-): (...args: Args) => void {
-  return createSettledListener(ctx, callback) ?? callback;
-}
-
-/** Ends the listener of a subscription, once it is out of what stored it. */
-export function endListener(callback: object, listener: object) {
-  if (listener !== callback) endSettledListener(callback, listener as () => void);
-}
-
-/** Attaches a callback through the function that stores its listener. */
-export function subscribeHook<Args extends unknown[]>(
-  ctx: WorldContext,
-  callback: (...args: Args) => void,
-  subscribe: (listener: (...args: Args) => void) => () => void
-): () => void {
-  const listener = createListener(ctx, callback);
-  const unsubscribe = subscribe(listener);
-  if (listener === callback) return unsubscribe;
-  return () => {
-    unsubscribe();
-    endListener(callback, listener);
-  };
-}
-
 /** Attaches a callback to a hook kept as a plain set. */
 export function subscribeSet<Args extends unknown[]>(
-  ctx: WorldContext,
   subscriptions: Set<(...args: Args) => void>,
   callback: (...args: Args) => void
 ) {
-  return subscribeHook(ctx, callback, (listener) => {
-    subscriptions.add(listener);
-    return () => subscriptions.delete(listener);
-  });
+  subscriptions.add(callback);
+  return () => subscriptions.delete(callback);
 }

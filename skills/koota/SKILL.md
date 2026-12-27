@@ -104,6 +104,7 @@ actions(world).spawnPlayer()
 - `set` and `changed` throw in development when the entity lacks the trait.
 - Every call on a destroyed entity throws in development except `isAlive()`. Check it in code that can outlive the entity, such as ref cleanups, timers and promises.
 - A removed trait's value is gone once the removal completes. Read it in `world.onRemove(Trait, callback)`, which runs for `remove` and `destroy` before anything is removed, so the hook can read every trait that is leaving.
+- A hook runs in the middle of an operation. Pass it `world.whenSettled(callback)` to read the result once the structural changes have applied. One callback shared by several hooks runs once.
 - An entity id is reused as soon as its entity is destroyed, so do not key outside data by `entity.id()`.
 - `get` returns `undefined` for a missing trait and for a tag. Check a tag with `has`.
 - `get` on a schema trait returns a copy, so writing to it changes nothing. Write with `set`.

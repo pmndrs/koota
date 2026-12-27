@@ -8,9 +8,7 @@ import type { Entity } from '../entity/types';
 import {
   addSubscriber,
   createHook,
-  createListener,
   emit,
-  endListener,
   hasSubscribers,
   removeSubscriber,
   subscribeSet,
@@ -317,21 +315,19 @@ function subscribeTrait(
     ensureTraitInstance(ctx, trait[$internal].machine!.trait);
   }
   const hook = instance[event];
-  const listener = createListener(ctx, callback);
-  const resolved = resolveHookCallback(ctx, input, listener);
+  const resolved = resolveHookCallback(ctx, input, callback);
   addSubscriber(hook, entity, resolved);
   instance.quiet = false;
   if (event === 'changeHook') watchWrites(ctx, instance);
   const stop =
     event !== 'changeHook' && isRelationPair(input) && input.targetQuery
-      ? subscribeRelationFilter(ctx, instance, input, event === 'addHook', listener, entity)
+      ? subscribeRelationFilter(ctx, instance, input, event === 'addHook', callback, entity)
       : undefined;
-  // A subscription keeps this one function, which holds what each step of its end needs.
+  // One function ends the subscription, so a subscription holds no closure but this one.
   return () => {
     removeSubscriber(hook, ctx.entityIndex, entity, resolved);
     syncTraitQuiet(instance);
     stop?.();
-    endListener(callback, listener);
   };
 }
 
@@ -470,5 +466,5 @@ function resolveHookCallback(
 
 /** Backs onTraitRegistered. Reports every trait a world registers from now on. */
 export function subscribeTraitRegistered(ctx: WorldContext, callback: (trait: Trait) => void) {
-  return subscribeSet(ctx, ctx.traitRegisteredSubscriptions, callback);
+  return subscribeSet(ctx.traitRegisteredSubscriptions, callback);
 }

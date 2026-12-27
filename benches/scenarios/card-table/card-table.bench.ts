@@ -20,7 +20,7 @@
  * No framework runs here. A view is an object on the card, so this is the part Koota pays for.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, Index, Not, R, system, whenSettled, type Entity, type World } from 'koota';
+import { createWorld, Index, Not, R, system, type Entity, type World } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
@@ -149,10 +149,10 @@ function createTable(frontEnd: FrontEnd) {
   const mountCard = (card: Entity) => {
     const view = { cost: card.get(Card)!.cost, isDragging: card.has(Dragging), x: 0, y: 0 };
     card.add(CardView(view));
-    const refreshCard = whenSettled(() => {
+    const refreshCard = world.whenSettled(() => {
       if (world.has(card)) view.cost = card.get(Card)!.cost;
     });
-    const refreshDragging = whenSettled(() => {
+    const refreshDragging = world.whenSettled(() => {
       view.isDragging = world.has(card) && card.has(Dragging);
     });
     mounted.set(card, [
@@ -178,7 +178,7 @@ function createTable(frontEnd: FrontEnd) {
     const view = { cards: hand.get(OrderedCards)!.toArray() as readonly Entity[] };
     hand.add(HandView(view));
     if (frontEnd === 'reactive') {
-      const refresh = whenSettled(() => {
+      const refresh = world.whenSettled(() => {
         if (world.has(hand)) view.cards = hand.get(OrderedCards)!.toArray();
       });
       hand.onChange(OrderedCards, refresh);

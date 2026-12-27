@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createWorld, relation, trait, whenSettled, type Entity, type World } from '../../src';
+import { createWorld, relation, trait, type Entity, type World } from '../../src';
 
 describe('World', () => {
   it('should create a world with its world entity', () => {
@@ -105,7 +105,7 @@ describe('World', () => {
     const remaining: number[] = [];
     world.onRemove(
       Tag,
-      whenSettled(() => remaining.push(world.entities.length))
+      world.whenSettled(() => remaining.push(world.entities.length))
     );
     world.reset();
 

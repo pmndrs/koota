@@ -43,9 +43,16 @@ export function useTraitEffect<T extends Trait>(
     };
     const attach = (entity: Entity | undefined) => {
       current = entity;
-      if (entity !== undefined && world.has(entity)) {
-        return attachTrait(world, entity, trait, notify);
-      }
+      if (entity === undefined || !world.has(entity)) return;
+      let attached = true;
+      const detach = attachTrait(world, entity, trait, (value) => {
+        // A refresh that was waiting when this detached would report an entity it no longer follows.
+        if (attached) notify(value);
+      });
+      return () => {
+        attached = false;
+        detach();
+      };
     };
     const stop = subscribeTarget(target, attach, update);
     try {

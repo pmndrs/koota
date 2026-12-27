@@ -6,6 +6,7 @@ import { clearSpawnPlans, createSpawnPlans } from '../entity/spawn-plan';
 import { assertsEnabled } from '../build-flags';
 import { createWriteBatch } from '../command/batch';
 import { assertOutsideDefer, beginDefer, endDefer, runDeferred } from '../command/buffer';
+import { createSettledCallback } from '../command/settled';
 import { applyDestroyEntity, destroyEntity } from '../entity/destroy';
 import { canBatchDestroy } from '../entity/destroy-batch';
 import {
@@ -165,7 +166,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     spawnPlans: createSpawnPlans(),
     settledQueue: [],
     settledCount: 0,
-    settledRound: 0,
+    settledPass: 0,
     createQueryStore,
     runTargetQuery,
     runTargetQueryFirst,
@@ -274,6 +275,10 @@ const worldMethods: ThisType<World> = {
 
   defer<T>(fn: () => T): T {
     return runDeferred(this[$internal], fn);
+  },
+
+  whenSettled(update: () => void): () => void {
+    return createSettledCallback(this[$internal], update);
   },
 
   // Only the single key form is spliced in. A larger method stops inlining into callers and

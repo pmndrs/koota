@@ -5,7 +5,6 @@ import {
   $relationPair,
   createQuery,
   IsExcluded,
-  whenSettled,
   type Entity,
   type IdentifierPair,
   type QueryParameter,
@@ -124,7 +123,10 @@ function subscribeEntity<T, I>(
     }
     return;
   }
+  let attached = true;
   const push = (value: T | undefined) => {
+    // A refresh that was waiting when this detached would report an entity it no longer follows.
+    if (!attached) return;
     binding.value = value;
     binding.version = binding.source?.version ?? 0;
     publish({ binding, value });
@@ -140,7 +142,10 @@ function subscribeEntity<T, I>(
     const latest = read(world, entity, input, binding.value);
     if (latest !== binding.value) push(latest);
   }
-  return detach;
+  return () => {
+    attached = false;
+    detach();
+  };
 }
 
 /**
@@ -154,6 +159,7 @@ export function subscribeTarget(
   afterReset?: () => void
 ) {
   if (typeof target === 'number' || target == null) return attach(target ?? undefined);
+  let subscribed = true;
   let detach: (() => void) | undefined;
   let stop: (() => void) | undefined;
   const bind = () => {
@@ -161,13 +167,16 @@ export function subscribeTarget(
     detach = attach(entity);
     stop = entity === undefined ? undefined : target.onRemove(entity, IsExcluded, rebind);
   };
-  const rebind = whenSettled(() => {
+  const rebind = target.whenSettled(() => {
+    // A rebind that was waiting when this ended would attach it again.
+    if (!subscribed) return;
     detach?.();
     bind();
     afterReset?.();
   });
   bind();
   return () => {
+    subscribed = false;
     stop?.();
     detach?.();
   };

@@ -115,6 +115,8 @@ const count = world.defer(() => {
 
 Callback walks such as `each` already do this for you. See [changing the world inside a walk](../query/introduction.md#changing-the-world-inside-a-walk).
 
+`world.whenSettled` is its counterpart for hooks. It wraps a callback so it runs once after the held changes have applied. See [reading the result](../advanced/events.md#reading-the-result-with-whensettled).
+
 > [!NOTE]
 > `spawn`, `add`, `remove`, `upsert`, `destroy` and machine `enter` apply in call order when the outermost scope ends. Bulk query commands resolve their matches when they run. A command whose entity was destroyed earlier is dropped. If a command throws, the rest still apply and the first error is rethrown.
 

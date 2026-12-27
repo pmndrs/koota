@@ -1,5 +1,4 @@
 import {
-  whenSettled,
   $internal as internal,
   type Entity,
   type Identifier,
@@ -44,11 +43,15 @@ export function useTarget(
           ? world.targetFor(entity, resolvedRelation as Relation<Trait>)
           : undefined;
       };
-      const refresh = whenSettled(update);
+      let attached = true;
+      const refresh = world.whenSettled(() => {
+        if (attached) update();
+      });
       const onChange = world.onChange(entity, resolvedRelation[internal].trait, refresh);
       const onRemove = world.onRemove(entity, resolvedRelation[internal].trait, refresh);
       update();
       return () => {
+        attached = false;
         onChange();
         onRemove();
       };
