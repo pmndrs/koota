@@ -9,16 +9,14 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./react": "./src/frontends/react/react-entry.tsx"
+    "./react": "./src/frontends/react/devtools.tsx"
   },
   "scripts": {
     "test": "vitest --environment=jsdom",
     "lint": "oxlint"
   },
   "dependencies": {
-    "@koota/core": "workspace:*",
-    "@koota/react": "workspace:*",
-    "@tanstack/react-virtual": "^3.15.4"
+    "@koota/core": "workspace:*"
   },
   "devDependencies": {
     "@config/oxlint": "workspace:*",
@@ -33,7 +31,6 @@
     "vitest": "catalog:"
   },
   "peerDependencies": {
-    "react": ">=18",
-    "react-dom": ">=18"
+    "react": ">=18"
   }
 }

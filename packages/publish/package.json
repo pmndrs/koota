@@ -144,7 +144,6 @@
     "@testing-library/svelte": "catalog:",
     "postcss": "^8.5.35",
     "postcss-modules": "^9.1.4",
-    "preact": "^11.3.0",
     "react": "catalog:",
     "react-dom": "catalog:",
     "svelte": "catalog:",
@@ -157,7 +156,6 @@
   "peerDependencies": {
     "@types/react": "catalog:peers",
     "react": "catalog:peers",
-    "react-dom": "catalog:peers",
     "svelte": "catalog:peers",
     "vite": ">=8.0.0"
   },
@@ -166,9 +164,6 @@
       "optional": true
     },
     "react": {
-      "optional": true
-    },
-    "react-dom": {
       "optional": true
     },
     "svelte": {

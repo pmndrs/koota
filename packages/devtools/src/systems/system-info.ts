@@ -32,7 +32,7 @@ export function countSystems(recording: Recording | undefined): number | undefin
 /* Time ---------------------------------------------------------------------------------------- */
 
 /** How long a call takes on average, going by the last ones. */
-export function getAverageTime({ times }: SystemRecord): number {
+export function getAverageTime({ times }: Pick<SystemRecord, 'times'>): number {
   return times.reduce((sum, time) => sum + time, 0) / Math.max(1, times.length);
 }
 

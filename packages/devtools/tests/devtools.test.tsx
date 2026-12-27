@@ -12,14 +12,21 @@ import {
   type Trait,
   trait,
 } from '@koota/core';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render as renderReact,
+  screen,
+  within,
+} from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { replaceableSystem } from '@koota/core/src/system/replace';
 import { replaceableTrait } from '@koota/core/src/trait/replace';
 import { IsDevtoolsHovered, IsDevtoolsInspecting, IsDevtoolsSelected } from '../src';
+import { createDevtools } from '../src/frontends/html';
 import { Devtools } from '../src/frontends/react/devtools';
-import { Devtools as DevtoolsEntry } from '../src/frontends/react/react-entry';
 import type { mountGraph } from '../src/frontends/webgpu/main';
 import { Card, Circle } from '../src/frontends/webgpu/traits';
 import { Graph, Node, Revision } from '../src/graph/traits';
@@ -29,7 +36,7 @@ import { getTraitName } from '../src/traits/trait-info';
 vi.mock('../src/frontends/webgpu/main', () => ({
   mountGraph: ((world, { canvas, onPick }) => {
     const nodes = canvas.parentElement!.appendChild(document.createElement('div'));
-    return world.onChange(world.queryFirst(Graph)!, Revision, () => {
+    const draw = () => {
       nodes.replaceChildren();
       for (const node of world.query(Node).toArray()) {
         const { label, rows = [] } = { ...world.get(node, Circle), ...world.get(node, Card) };
@@ -38,7 +45,9 @@ vi.mock('../src/frontends/webgpu/main', () => ({
         for (const text of [label, ...rows.map(({ trait }) => getTraitName(trait))])
           button.appendChild(document.createElement('span')).textContent = text!;
       }
-    });
+    };
+    draw();
+    return world.onChange(world.queryFirst(Graph)!, Revision, draw);
   }) satisfies typeof mountGraph,
 }));
 
@@ -46,6 +55,17 @@ const Health = trait({ amount: 100, max: 100 });
 const IsPlayer = trait();
 const Name = identifier();
 const WireId = identifier<number>();
+
+/** The panels on the page. */
+const panels = new Set<ReturnType<typeof createDevtools>>();
+const closeAll = () => {
+  for (const panel of panels) panel.unmount();
+  panels.clear();
+};
+/** Puts the panel on the page. */
+const render = (...options: Parameters<typeof createDevtools>) => {
+  panels.add(createDevtools(...options));
+};
 
 const getCount = (tab: string) => Number(screen.getByLabelText(tab).textContent);
 /** Picks a tab, from behind the more button when it is not in the row. */
@@ -71,7 +91,7 @@ const edit = (clicked: HTMLElement, label: string, value: string, key: string) =
   fireEvent.click(clicked);
   const input = screen.getByLabelText<HTMLInputElement>(label);
   expect(document.activeElement).toBe(input);
-  fireEvent.change(input, { target: { value } });
+  fireEvent.input(input, { target: { value } });
   fireEvent.keyDown(input, { key });
   expect(screen.queryByLabelText(label)).toBeNull();
 };
@@ -80,9 +100,7 @@ const pressAlt = (code: string) => fireEvent.keyDown(window, { code, altKey: tru
 
 /** Lets the panel catch up with the world. */
 const refresh = () => {
-  act(() => {
-    vi.advanceTimersByTime(100);
-  });
+  vi.advanceTimersByTime(100);
 };
 
 beforeEach(() => {
@@ -99,6 +117,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  closeAll();
   localStorage.clear();
   sessionStorage.clear();
   vi.useRealTimers();
@@ -109,7 +128,7 @@ afterEach(() => {
 describe('Devtools', () => {
   it('follows the entities and traits of a world', () => {
     const world = createWorld();
-    render(<Devtools world={world} />);
+    render(world);
     const empty = getCount('Entities');
 
     const player = world.spawn(Health);
@@ -138,7 +157,7 @@ describe('Devtools', () => {
     const [first, second] = [createWorld(), createWorld()];
     second.spawn(Health);
 
-    render(<Devtools world={[first, second]} />);
+    render([first, second]);
     expect(getCount('World')).toBe(2);
     expect(getCount('Entities')).toBe(first.entities.length);
 
@@ -151,7 +170,7 @@ describe('Devtools', () => {
   it('counts the queries an app runs without adding any', () => {
     const world = createWorld();
     world.spawn(Health);
-    render(<Devtools world={world} />);
+    render(world);
     for (const tab of ['Entities', 'Archetypes', 'Traits', 'World', 'Queries']) openTab(tab);
     refresh();
     expect(getCount('Queries')).toBe(0);
@@ -163,7 +182,7 @@ describe('Devtools', () => {
 
   it('shrinks to the tab on screen when that tab is picked again', () => {
     const world = createWorld();
-    render(<Devtools world={world} />);
+    render(world);
 
     openTab('Entities');
     expect(screen.getByLabelText('Traits')).toBeTruthy();
@@ -185,12 +204,13 @@ describe('Devtools', () => {
     const getTitle = (entity: Entity) => screen.queryByText(`Entity ${getEntityId(entity)}`);
 
     // Selected before the panel was there.
-    render(<Devtools world={world} />, { wrapper: StrictMode });
+    render(world);
     expect(getTitle(first)).toBeTruthy();
 
     openTab('Traits');
     refresh();
-    act(() => second.add(IsDevtoolsSelected));
+    second.add(IsDevtoolsSelected);
+    refresh();
     expect(getTitle(second)).toBeTruthy();
     expect([...world.query(IsDevtoolsSelected)]).toEqual([second]);
 
@@ -205,7 +225,7 @@ describe('Devtools', () => {
     const world = createWorld();
     world.spawn(IsPlayer);
     world.spawn(Health).destroy();
-    render(<Devtools world={world} />);
+    render(world);
     openTab('Traits');
 
     fireEvent.click(screen.getByLabelText('Filter traits'));
@@ -226,7 +246,7 @@ describe('Devtools', () => {
   it('opens a filter at its button in a larger panel, where a click outside closes it', () => {
     const world = createWorld();
     world.spawn(IsPlayer);
-    render(<Devtools world={world} />);
+    render(world);
     openTab('Traits');
     resizeTo(400);
 
@@ -242,11 +262,11 @@ describe('Devtools', () => {
   it('names an entity by its identifier and finds it by name or id', () => {
     const world = createWorld();
     const kris = world.spawn(WireId(123), Name('kris'));
-    const { container } = render(<Devtools world={world} />);
+    render(world);
     openTab('Entities');
 
     const search = (text: string) =>
-      fireEvent.change(screen.getByPlaceholderText(/^Search/), { target: { value: text } });
+      fireEvent.input(screen.getByPlaceholderText(/^Search/), { target: { value: text } });
     search('nobody');
     expect(screen.getByText('No entities')).toBeTruthy();
     fireEvent.click(screen.getByLabelText('Clear'));
@@ -257,19 +277,20 @@ describe('Devtools', () => {
       expect(screen.queryByText('No entities')).toBeNull();
     }
 
-    act(() => kris.add(IsDevtoolsSelected));
+    kris.add(IsDevtoolsSelected);
+    refresh();
     expect(screen.getByText('kris', { selector: 'h2, [class*=title]' })).toBeTruthy();
     kris.add(Name('sam'));
     refresh();
-    expect(container.textContent).not.toContain('kris');
-    expect(container.textContent).toContain('sam');
+    expect(document.body.textContent).not.toContain('kris');
+    expect(document.body.textContent).toContain('sam');
   });
 
   it('edits the fields of a trait', () => {
     const world = createWorld();
     const Ship = trait({ speed: 1, isFiring: false, position: [1, 2, 3] });
     const ship = world.spawn(Ship, IsDevtoolsSelected);
-    render(<Devtools world={world} />);
+    render(world);
     fireEvent.click(screen.getByText(getTraitName(Ship), { selector: '[aria-expanded] *' }));
 
     edit(row('speed'), 'speed', '2.5', 'Enter');
@@ -289,14 +310,14 @@ describe('Devtools', () => {
     const world = createWorld();
     const kris = world.spawn(Name('kris'), IsDevtoolsSelected);
     const sam = world.spawn(Name('sam'));
-    const { container } = render(<Devtools world={world} />);
+    render(world);
     const name = getTraitName(Name[$internal].trait);
     fireEvent.click(screen.getByText(name, { selector: '[aria-expanded] *' }));
 
     edit(row('key'), 'key', 'ada', 'Enter');
     expect(world.lookup(Name('ada'))).toBe(kris);
     refresh();
-    expect(container.textContent).not.toContain('kris');
+    expect(document.body.textContent).not.toContain('kris');
 
     edit(row('key'), 'key', 'sam', 'Enter');
     expect(world.lookup(Name('sam'))).toBe(sam);
@@ -304,7 +325,7 @@ describe('Devtools', () => {
   });
 
   it('keeps what is typed in the panel from the app', () => {
-    render(<Devtools world={createWorld()} />);
+    render(createWorld());
     openTab('Entities');
     const onKeyDown = vi.fn();
     window.addEventListener('keydown', onKeyDown);
@@ -317,27 +338,29 @@ describe('Devtools', () => {
   it('inspects with a hotkey until an entity is picked in the app', () => {
     const world = createWorld();
     const entity = world.spawn();
-    render(<Devtools world={world} defaultOpen={false} />);
+    render(world, { defaultOpen: false });
 
     pressAlt('KeyI');
     expect(world.has(IsDevtoolsInspecting)).toBe(true);
     expect(screen.getByPlaceholderText('Click one, Esc to stop')).toBeTruthy();
 
-    act(() => entity.add(IsDevtoolsHovered));
+    entity.add(IsDevtoolsHovered);
+    refresh();
     fireEvent.keyDown(window, { code: 'Escape' });
     expect(world.has(IsDevtoolsInspecting)).toBe(false);
     expect(screen.getByPlaceholderText('Search or Alt+I to inspect')).toBeTruthy();
     expect(entity.has(IsDevtoolsHovered)).toBe(false);
 
     pressAlt('KeyI');
-    act(() => entity.add(IsDevtoolsSelected));
+    entity.add(IsDevtoolsSelected);
+    refresh();
     expect(screen.getByText(`Entity ${getEntityId(entity)}`)).toBeTruthy();
     expect(world.has(IsDevtoolsInspecting)).toBe(false);
   });
 
   it('minimizes with a hotkey, which ends inspecting', () => {
     const world = createWorld();
-    render(<Devtools world={world} />);
+    render(world);
 
     pressAlt('KeyI');
     pressAlt('KeyM');
@@ -350,7 +373,7 @@ describe('Devtools', () => {
 
   it('spawns an entity from the list and destroys it from its page', () => {
     const world = createWorld();
-    render(<Devtools world={world} />);
+    render(world);
     const before = [...world.entities];
 
     openTab('Entities');
@@ -369,7 +392,7 @@ describe('Devtools', () => {
     const world = createWorld();
     const Canvas = trait({ label: 'the canvas of the frame rate panel' });
     world.spawn(Canvas, IsDevtoolsSelected);
-    render(<Devtools world={world} />);
+    render(world);
     fireEvent.click(screen.getByText(getTraitName(Canvas), { selector: '[aria-expanded] *' }));
     // jsdom has no layout, so nothing is ever cut.
     vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(100);
@@ -377,12 +400,10 @@ describe('Devtools', () => {
     const value = screen.getByText('"the canvas of the frame rate panel"');
     fireEvent.mouseEnter(value);
     fireEvent.mouseMove(value);
-    const tooltip = screen.getByText('the canvas of the frame rate panel');
-    const isShown = () => tooltip.closest('[data-tooltips=true]') !== null;
+    const isShown = () => screen.queryByText('the canvas of the frame rate panel') !== null;
+    vi.advanceTimersByTime(300);
     expect(isShown()).toBe(false);
-    act(() => {
-      vi.advanceTimersByTime(500);
-    });
+    vi.advanceTimersByTime(200);
     expect(isShown()).toBe(true);
   });
 
@@ -392,7 +413,7 @@ describe('Devtools', () => {
     const world = createWorld();
     const entity = world.spawn(Health, IsDevtoolsSelected);
     world.spawn(Health);
-    render(<Devtools world={world} />);
+    render(world);
     expect(within(getFact('id')).getByText(getEntityId(entity))).toBeTruthy();
     // Two numbers of about 8 bytes.
     expect(within(getFact('size')).getByText('~16 B')).toBeTruthy();
@@ -410,7 +431,7 @@ describe('Devtools', () => {
     const world = createWorld();
     world.spawn(Health, IsPlayer);
     world.query(Health, IsPlayer);
-    render(<Devtools world={world} />);
+    render(world);
 
     openTab('Queries');
     const name = `${getTraitName(Health)}, ${getTraitName(IsPlayer)}`;
@@ -434,7 +455,7 @@ describe('Devtools', () => {
     const IsPicked = trait().setStorage('sparse');
     for (let i = 0; i < 5; i++) world.spawn(Health);
     world.spawn(Health, IsPicked);
-    render(<Devtools world={world} />);
+    render(world);
 
     // The world's own entity has a table too.
     expect(within(getFact('tables')).getByText('2')).toBeTruthy();
@@ -471,7 +492,7 @@ describe('Devtools', () => {
     world.spawn(IsPlayer, Health);
     // It leaves a table behind that nothing is in.
     world.spawn(IsEnemy, Health).destroy();
-    render(<Devtools world={world} />);
+    render(world);
 
     fireEvent.click(screen.getByText('Tables'));
     const [enemy, health, position, loot, shield] = [IsEnemy, Health, Position, Loot, Shield].map(
@@ -505,7 +526,7 @@ describe('Devtools', () => {
     // The table it was in without either of the two is empty again.
     thief.remove(Loot);
     thief.add(Shield);
-    render(<Devtools world={world} />);
+    render(world);
     openTab('Archetypes');
 
     const [health, loot, shield, player] = [Health, Loot, Shield, IsPlayer].map(getTraitName);
@@ -528,7 +549,7 @@ describe('Devtools', () => {
   it('lists the tag that keeps the world out of queries, which cannot be removed', () => {
     const world = createWorld();
     world.add(IsPlayer);
-    render(<Devtools world={world} />);
+    render(world);
 
     const getRow = (name: string) => screen.getByText(name).closest<HTMLElement>('div')!;
     expect(within(getRow('IsExcluded')).queryByLabelText('Remove trait')).toBeNull();
@@ -545,7 +566,7 @@ describe('Devtools', () => {
     const Work = machine({ states: { Idle }, initial: Idle });
     const [a, b] = [world.spawn(Selected, Work), world.spawn()];
     world.spawn(Likes(a), Likes(b), ChildOf(a));
-    render(<Devtools world={world} />);
+    render(world);
 
     fireEvent.click(screen.getByText('Sparse'));
     const getRow = (trait: Trait) =>
@@ -574,7 +595,7 @@ describe('Devtools', () => {
       }
     };
     stun(48);
-    render(<Devtools world={world} />);
+    render(world);
 
     const getHeading = (label: string) => screen.getByText(label).closest('[role=button]')!;
     expect(getHeading('Churning').textContent).toBe('Churning1');
@@ -605,7 +626,7 @@ describe('Devtools', () => {
     world.onChange(first, Health, onEvent);
     world.onEnter([Health, Position], onEvent);
     const stop = world.onExit([Health, Position], onEvent);
-    render(<Devtools world={world} />);
+    render(world);
 
     const getRow = (text: string) => screen.getByText(text).closest('[class*=row]')!.textContent;
     expect(getRow('Hooks')).toBe('Hooks5');
@@ -636,7 +657,7 @@ describe('Devtools', () => {
     for (let i = 0; i < 4; i++) world.spawn(Health, IsPicked);
     world.spawn(Health);
     world.spawn(IsPlayer, IsPicked);
-    render(<Devtools world={world} />);
+    render(world);
 
     fireEvent.click(screen.getByText('Sparse'));
     fireEvent.click(screen.getByText(getTraitName(IsPicked)));
@@ -653,12 +674,12 @@ describe('Devtools', () => {
   it('shortens a large count in its tab', () => {
     const world = createWorld();
     for (let i = 0; i < 1234; i++) world.spawn();
-    render(<Devtools world={world} />);
+    render(world);
     expect(screen.getByLabelText('Entities').textContent).toBe('1.2k');
   });
 
   it('keeps the tabs used less behind a more button until one is on screen', () => {
-    render(<Devtools world={createWorld()} />);
+    render(createWorld());
     expect(screen.queryByLabelText('Relations')).toBeNull();
 
     fireEvent.click(screen.getByLabelText('More'));
@@ -675,7 +696,7 @@ describe('Devtools', () => {
     const ChildOf = relation();
     const parent = world.spawn(IsPlayer);
     for (let i = 0; i < 3; i++) world.spawn(Health, ChildOf(parent));
-    render(<Devtools world={world} />);
+    render(world);
     openTab('Relations');
 
     fireEvent.click(screen.getByText('3'));
@@ -697,7 +718,7 @@ describe('Devtools', () => {
     for (let i = 0; i < 70; i++) {
       world.spawn(Health, Targeting(player), ...tags.filter((_, bit) => (i & (1 << bit)) !== 0));
     }
-    render(<Devtools world={world} />);
+    render(world);
     openTab('Relations');
     expect(screen.getByText('70')).toBeTruthy();
   });
@@ -736,7 +757,7 @@ describe('Devtools', () => {
       Object.assign(system, { meta: { name, source: { file: '/app.ts', line: 1, column: 1 } } });
     }
 
-    render(<Devtools world={world} />);
+    render(world);
     expect(screen.queryByLabelText('Systems')).toBeNull();
     for (let i = 0; i < 20; i++) {
       frame(world);
@@ -779,7 +800,7 @@ describe('Devtools', () => {
     const systems = [make('input', 1), make('collide', 20), make('move', 2), make('draw', 3)];
     const frame = system((world) => systems.forEach((run) => run(world)));
 
-    render(<Devtools world={world} />);
+    render(world);
     frame(world);
     refresh();
     openTab('Systems');
@@ -821,7 +842,7 @@ describe('Devtools', () => {
     };
     const getNames = () => screen.getAllByText(/^(frame|move|steer)$/).map((row) => row.textContent);
 
-    render(<Devtools world={world} />);
+    render(world);
     play();
     openTab('Systems');
     expect(getNames()).toEqual(['frame', 'move', 'steer']);
@@ -862,7 +883,7 @@ describe('Devtools', () => {
     const Position = declared.value;
     const world = createWorld();
     world.spawn(Position);
-    render(<Devtools world={world} />);
+    render(world);
     refresh();
     const size = getFact('size').textContent;
 
@@ -881,11 +902,11 @@ describe('Devtools', () => {
       document
         .querySelector<HTMLElement>('[data-koota-devtools-root]')!
         .style.getPropertyValue('--scale');
-    const { unmount } = render(<Devtools world={world} />);
+    render(world);
     openTab('Settings');
     const typeScale = (value: string) => {
       fireEvent.click(screen.getByText('Scale'));
-      fireEvent.change(document.activeElement!, { target: { value } });
+      fireEvent.input(document.activeElement!, { target: { value } });
       fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
     };
     typeScale('5000');
@@ -895,9 +916,9 @@ describe('Devtools', () => {
     expect(getScale()).toBe('1.5');
     expect(screen.getByDisplayValue('150%')).toBeTruthy();
     fireEvent.click(screen.getByText('Record systems'));
-    unmount();
+    closeAll();
 
-    render(<Devtools world={world} />);
+    render(world);
     move(world);
     refresh();
     expect(getScale()).toBe('1.5');
@@ -920,7 +941,7 @@ describe('Devtools', () => {
     vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(500);
     const world = createWorld();
     const [first, second] = [world.spawn(Health), world.spawn(IsPlayer)];
-    const { unmount } = render(<Devtools world={world} />);
+    render(world);
     const isListShown = () => screen.queryByPlaceholderText(/^Search or/) !== null;
     const open = (entity: Entity) =>
       fireEvent.click(screen.getAllByText(`Entity ${getEntityId(entity)}`)[0]);
@@ -948,9 +969,9 @@ describe('Devtools', () => {
     expect(screen.queryByLabelText(/^Back/)).toBeNull();
 
     // Another visit starts on the first tab, with the panel as large as it was.
-    unmount();
+    closeAll();
     sessionStorage.clear();
-    render(<Devtools world={world} />);
+    render(world);
     openTab('Entities');
     expect(screen.getByText('Pick an entity')).toBeTruthy();
     fireEvent.doubleClick(screen.getByLabelText('Resize'));
@@ -961,11 +982,11 @@ describe('Devtools', () => {
   it('comes back as it was when the page is reloaded', () => {
     const world = createWorld();
     const reload = () => {
-      cleanup();
-      render(<Devtools world={world} />);
+      closeAll();
+      render(world);
       refresh();
     };
-    render(<Devtools world={world} />);
+    render(world);
     openTab('Queries');
     reload();
     expect(screen.getByPlaceholderText('Search by trait')).toBeTruthy();
@@ -977,15 +998,17 @@ describe('Devtools', () => {
     expect(screen.getByPlaceholderText('Search by trait')).toBeTruthy();
   });
 
-  it('stays as it is when an edit mounts its component again', async () => {
+  it('stays as it is when an edit mounts the component of a React app again', async () => {
     const world = createWorld();
     const load = () => act(() => vi.dynamicImportSettled());
-    const { rerender, unmount } = render(<DevtoolsEntry key="before" world={world} />);
+    const { rerender, unmount } = renderReact(<Devtools key="before" world={world} />, {
+      wrapper: StrictMode,
+    });
     await load();
     openTab('Traits');
     expect(screen.getByPlaceholderText('Search traits')).toBeTruthy();
 
-    rerender(<DevtoolsEntry key="after" world={world} />);
+    rerender(<Devtools key="after" world={world} />);
     await load();
     refresh();
     expect(screen.getByPlaceholderText('Search traits')).toBeTruthy();
@@ -1002,7 +1025,9 @@ describe('Devtools', () => {
     const openSource = async () => {
       openTab('Traits');
       fireEvent.click(screen.getByText('Tracked'));
-      await act(async () => fireEvent.click(screen.getByLabelText('Open source')));
+      fireEvent.click(screen.getByLabelText('Open source'));
+      // The editor that is open is asked for first.
+      await vi.advanceTimersByTimeAsync(0);
     };
 
     it('uses the editor that is open until another is picked', async () => {
@@ -1010,19 +1035,19 @@ describe('Devtools', () => {
       vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('cursor'));
       const world = createWorld();
       world.spawn(Tracked);
-      const { unmount } = render(<Devtools world={world} />);
+      render(world);
       refresh();
       await openSource();
       expect(open).toHaveBeenLastCalledWith('cursor://file/src/traits.ts:4:24', '_self');
 
       openTab('Settings');
-      await act(async () => {});
+      await vi.advanceTimersByTimeAsync(0);
       fireEvent.click(screen.getByText('Cursor'));
       expect(screen.getByRole('button', { name: /^Cursor/, pressed: true })).toBeTruthy();
       fireEvent.click(screen.getByText('Zed'));
-      unmount();
+      closeAll();
 
-      render(<Devtools world={world} />);
+      render(world);
       refresh();
       await openSource();
       expect(open).toHaveBeenLastCalledWith('zed://file/src/traits.ts:4:24', '_self');
@@ -1033,7 +1058,7 @@ describe('Devtools', () => {
       vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(''));
       const world = createWorld();
       world.spawn(Tracked);
-      render(<Devtools world={world} />);
+      render(world);
       refresh();
       await openSource();
       expect(open).not.toHaveBeenCalled();

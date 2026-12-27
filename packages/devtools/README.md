@@ -15,7 +15,7 @@ const devtools = createDevtools(world)
 devtools.unmount()
 ```
 
-`koota/devtools/react` renders with the app's own React. `koota/devtools` bundles Preact, so it works in an app without React. Use one or the other, since each entry has its own highlight tags.
+The panel is plain HTML, so it works in any app and never meets its framework. `koota/devtools/react` is a component that puts it next to a React app.
 
 Koota keeps no list of its worlds, so `world` takes one world or an array to pick from. The React component follows the prop, and `devtools.update(worlds)` does the same outside of React.
 
@@ -47,14 +47,15 @@ The devtools are a Koota app that keeps its state in an isolated world of its ow
 | `graph`            | A graph of any kind on the panel: its nodes and links, where they go and what is in view.                                   |
 | `navigation`       | The screen the panel is on, everywhere it can go, and the way back.                                                         |
 | `highlight`        | The entity that is hovered and the one that is selected, in the panel and in the app.                                       |
-| `frontends/react`  | Draws the devtools and passes on what the user does. It has a folder for each kind of page, and the primitives are in `ui`. |
+| `frontends/html`   | Draws the devtools and passes on what the user does. It has a folder for each kind of page, and the primitives are in `ui`. |
+| `frontends/react`  | The component that mounts the panel for a React app.                                                                        |
 | `frontends/webgpu` | Draws the graph on a canvas that the page has for it, and lets it be moved with the mouse.                                  |
 
 `world.ts` puts the domains together, `schedule.ts` orders their systems, and `index.ts` is what runs without a frontend. `tests/navigation.test.ts` and `tests/highlight.test.ts` use the devtools that way.
 
 ## Look
 
-The panel is small, dark and quiet. It opens at its smallest and has two lines in its bottom right corner to drag it larger by, which show while the mouse is on it. A double click there makes it small again. It is at most 640 wide, since rows are read across, and as tall as the window. Every screen is composed from the primitives in `frontends/react/ui`, and a view only has styles of its own for what no other view shows.
+The panel is small, dark and quiet. It opens at its smallest and has two lines in its bottom right corner to drag it larger by, which show while the mouse is on it. A double click there makes it small again. It is at most 640 wide, since rows are read across, and as tall as the window. Every screen is composed from the primitives in `frontends/html/ui`, and a view only has styles of its own for what no other view shows.
 
 - Every line is a `Row`. Rows share one height and one right edge for figures, so lists and properties line up on every screen.
 - The header is one bar of two lines, the tabs and the `PageHeader` of the page below them. A list has its search in that line, since the tab names it already, and a page has its `PageTitle`. `PageActions`, which are icons, are at the right edge. The title has the color of a row and is hardly larger, since the facts below it are what there is to read. The header stays in place and has the color of the page. It turns lighter once something is under it, so it needs no line or shadow.
@@ -75,7 +76,18 @@ The panel is small, dark and quiet. It opens at its smallest and has two lines i
 - An `Option` is a row of a picker with a check while it is picked. A setting is a row that looks like what it does. One of a few options opens such a picker, a number is an input in the row, and what is on or off has a `Switch`.
 - Filters narrow a list. When none is active everything shows. A `Filter` is an icon in the header, which stays in reach however far the page has scrolled. It opens a `Picker` with an `Option` for each value there is, in the marks the page uses. A picked one has a check, and what the page leaves out is grey. A trait is unused when the world knows it but no entity has it now.
 
-`frontends/react/ui/theme.module.css` is the only place colors, sizes and radii are defined.
+`frontends/html/ui/theme.module.css` is the only place colors, sizes and radii are defined.
+
+## Keeping the page up to date
+
+The page is made of plain elements, without a framework. A view is a function that builds its elements once. Whatever can change in them is a function as well, such as a text, a class or a width. Each refresh calls these again and writes to the page only where one of them gives another value.
+
+- `when` shows a part of the page for as long as there is something to show in it, and `each` has a part for every item of a list. They build what comes and remove what goes, and leave the rest as it is.
+- `createState` is for what only the view knows, such as whether a menu is open.
+- `derive` works something out again only when what it comes from has changed.
+- A click, a key and a tick of the clock can come with changes anywhere in the app, so everything is read again. Moving the mouse and scrolling only change the view, which then goes by what was read before.
+
+What is on the page is up to `ui/view.ts`, when it is brought up to date to `ui/refresh.ts`, and `ui/element.ts` makes the elements. What the views read from the app is in `app-data.ts`, which reads each thing once for all that show it.
 
 ## Discovery
 
@@ -121,7 +133,7 @@ Opening something leaves the screen it was opened from on the `Trail`, as an ent
 
 The tab on screen is the one that the trail starts from, so a trait opened from a query is still in the queries tab. Only the page of a world is always in the tab of the world. Within a tab, a `PageStack` slides a page in from the right when it leads deeper and out again on the way back. Another tab shows at once, and so does every page for someone who prefers reduced motion.
 
-A screen that is gone back to is as it was left. `ScreenMemory` goes on the trail with it, and a view keeps its state there with `useKeptState`, such as a search or whether a section is open. A `ScrollArea` or `Fold` does so when it has a `keptAs`.
+A screen that is gone back to is as it was left. `ScreenMemory` goes on the trail with it, and a view keeps its state there with `createKeptState`, such as a search or whether a section is open. A `ScrollArea` or `Fold` does so when it has a `keptAs`.
 
 A screen never outlives what it is about. When its entity, trait, archetype or query is gone, the panel goes back, past any other screen that has nothing left to show. Minimizing the panel ends inspecting.
 
@@ -167,7 +179,7 @@ Only one entity is hovered and one selected at a time. While the panel is mounte
 
 The panel sits next to a real-time loop, so it follows five rules.
 
-- Never subscribe to the app's traits. A trait with a hook takes the slower path that publishes every change. The only hooks are on the panel's own two entity tags, and only for adding them, since a hook on removal would slow down a reset of the world. `changes/revision.ts` reads the counters koota already keeps, and `frontends/react/clock.ts` checks them ten times a second on one timer for the whole panel. A view only reads the world again when its counter moved, and only renders when what it shows is another value.
+- Never subscribe to the app's traits. A trait with a hook takes the slower path that publishes every change. The only hooks are on the panel's own two entity tags, and only for adding them, since a hook on removal would slow down a reset of the world. `changes/revision.ts` reads the counters koota already keeps, and `frontends/html/clock.ts` checks them ten times a second on one timer for the whole panel. A view only reads the world again when its counter moved, and the page is only written to where it shows another value.
 - Never slow the app down to keep up with it. After each tick the clock rests for thirty times as long as the tick took, so the panel takes about 3% of the main thread at most. In a huge world it falls behind instead.
 - Never read membership through `world.query`. It skips the world entity, and a query the devtools create is registered in the world for good. `entities/membership.ts` reads the archetypes and the bits of sparse traits instead.
 - Never run a query of the app. A run takes the changes a `Changed` or `Added` query holds. `queries/queries.ts` works out what a query finds from its archetypes.

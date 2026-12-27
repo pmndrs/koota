@@ -1,6 +1,5 @@
 import { defineConfig } from 'tsdown';
 import inlineFunctions from 'unplugin-inline-functions/rolldown';
-import { inlineCssModules } from './scripts/inline-css-modules.ts';
 
 const entry = [
   'src/index.ts',
@@ -8,7 +7,6 @@ const entry = [
   'src/react.ts',
   'src/vite.ts',
   'src/vite-client.ts',
-  'src/devtools-react.ts',
 ];
 
 export default defineConfig((options) => ({
@@ -16,8 +14,6 @@ export default defineConfig((options) => ({
   tsconfig: '../tsconfig-publish.json',
   format: ['esm', 'cjs'],
   fixedExtension: false,
-  // The devtools render with the host's React, so react-dom resolves from the consumer.
-  deps: { neverBundle: [/^react-dom(\/|$)/] },
   // Force emitting "use strict" for all output
   // Not all bundlers and frameworks are capable of correctly transforming esm
   // to cjs output and koota requires strict mode to be enabled for the code to
@@ -40,8 +36,5 @@ export default defineConfig((options) => ({
     },
   },
   dts: { entry },
-  plugins: [
-    inlineCssModules(),
-    inlineFunctions({ include: ['src/**/*.{js,ts,jsx,tsx}'], define: options.define }),
-  ],
+  plugins: [inlineFunctions({ include: ['src/**/*.{js,ts,jsx,tsx}'], define: options.define })],
 }));
