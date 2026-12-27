@@ -1,6 +1,6 @@
 ---
 name: koota
-description: Koota is an ECS state library for TypeScript with React and Svelte bindings. Use when code imports `koota`, `koota/react`, `koota/svelte` or `koota/vite`, or when writing, reviewing or debugging traits, entities, queries, relations, systems or actions built on it.
+description: Koota is an ECS state library for TypeScript with React and Svelte bindings. Use when code imports `koota`, `koota/react`, `koota/svelte`, `koota/vite` or `koota/devtools`, or when writing, reviewing or debugging traits, entities, queries, relations, systems or actions built on it.
 ---
 
 # Koota
@@ -94,6 +94,12 @@ actions(world).spawnPlayer()
 - To refresh state built with old code, listen for `koota:afterUpdate` on `globalThis`. Its `detail.definitions` lists the declarations a save replaced, so check `definitions.includes(levelActions)`.
 - By default, Vite reloads the affected page on restart. Workers warn and keep the previous definitions. To take over, listen for `koota:beforeReload` on `globalThis` and call `preventDefault()` synchronously. In a worker, forward the request to its owner. See `docs/frameworks/vite.md` for examples.
 - `koota()` also optimizes systems in development and production builds, so write plain Koota code. It looks inside a function passed directly to a top-level `system()` or `createActions()` declaration, and in TypeScript inside a top-level function with a parameter typed `World`. Spawns of a fixed list of traits, entity reads and adds of a trait with a value are optimized anywhere. A build warning names a file of traits whose imports keep the plugin from reading it. Pass `koota({ optimize: false })` to turn it off, or an object such as `{ columns: false }` to turn off one optimization. See `docs/frameworks/vite.md` for what it does.
+
+**Devtools**
+
+- Mount `<Devtools world={world} />` from `koota/devtools/react`, or call `createDevtools(world)` from `koota/devtools` in an app without React. `world` takes one world or an array. Guard it with `import.meta.env.DEV` so Vite leaves it out of the production build.
+- Add the `koota()` Vite plugin to show traits and systems by name and link them to their source.
+- To pick entities in the app, check `world.has(IsDevtoolsInspecting)` in the frontend's pointer handlers. Add `IsDevtoolsHovered` to the entity under the pointer, remove it when the pointer leaves, and add `IsDevtoolsSelected` to open the entity in the panel. See `docs/advanced/devtools.md` for the options and the tags.
 
 **Actions**
 

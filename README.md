@@ -1339,6 +1339,46 @@ Create the world in a function. Calling `createWorld()` at module scope requires
 
 The plugin [optimizes systems](docs/frameworks/vite.md#optimizing-systems) in development and production builds. Pass `koota({ optimize: false })` to turn that off, or an object such as `{ columns: false }` to turn off [one optimization](docs/frameworks/vite.md#turning-optimizations-off). The plugin can reuse query keys, hoist callbacks, infer read-only inputs, copy only the fields a read uses, look up relation queries by target, spawn and add traits without creating configs and optimize running totals.
 
+### Devtools
+
+Mount the [devtools](docs/advanced/devtools.md) to look into a running world. A floating panel shows its entities, traits, relations, queries, systems and storage, and lets you edit values while the app runs.
+
+```jsx
+import { Devtools } from 'koota/devtools/react'
+
+function App() {
+  return (
+    <WorldProvider world={world}>
+      <Game />
+      {/* Vite leaves this out of the production build */}
+      {import.meta.env.DEV && <Devtools world={world} />}
+    </WorldProvider>
+  )
+}
+```
+
+The panel is plain HTML, so it works in an app without React as well.
+
+```js
+import { createDevtools } from 'koota/devtools'
+
+if (import.meta.env.DEV) createDevtools(world)
+```
+
+Add the [Vite plugin](#vite-plugin) to show traits and systems by name and link them to their source. Press `Alt+M` (`⌥M` on a Mac) to minimize the panel.
+
+Press `Alt+I` to inspect. Your app knows which entity is under the pointer, so tag it and the panel follows.
+
+```js
+import { IsDevtoolsHovered, IsDevtoolsInspecting, IsDevtoolsSelected } from 'koota/devtools'
+
+if (world.has(IsDevtoolsInspecting)) {
+  entity.add(IsDevtoolsHovered) // On pointer over, highlights the entity in the panel
+  entity.remove(IsDevtoolsHovered) // On pointer out
+  entity.add(IsDevtoolsSelected) // On pointer down, opens the entity and ends inspecting
+}
+```
+
 ### Query tips for the curious
 
 Performance and readability are often a tradeoff. The standard patterns are plenty fast, but if you are interested in diving deeper here are some quick tips.

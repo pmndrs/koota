@@ -1,7 +1,7 @@
 ---
 title: Svelte
 description: Using Koota with Svelte
-nav: 12
+nav: 13
 ---
 
 Koota comes with Svelte bindings in `koota/svelte`. They require Svelte 5 and return objects whose `current` property is reactive.
