@@ -18,6 +18,15 @@ function getReport(made: unknown, command?: string): Report | undefined {
   return command === undefined ? told : told?.[command];
 }
 
+/** The code can name something that is gone by now, such as the entity of a destroyed world. */
+function ask(report: Report): ReturnType<Report> {
+  try {
+    return report();
+  } catch {
+    return {};
+  }
+}
+
 /** A relation and an identifier keep what they store in a trait, and a pair belongs to one. */
 function toTrait(named: any): Trait | undefined {
   const made = named?.relation ?? named?.identifier ?? named;
@@ -43,7 +52,7 @@ export function readEffects(system: System): Effects | undefined {
   const follow = (report: Report | undefined) => {
     if (typeof report !== 'function' || seen.has(report)) return;
     seen.add(report);
-    const { calls = [], ...named } = report();
+    const { calls = [], ...named } = ask(report);
     for (const kind of Object.keys(named) as (keyof Effects)[]) {
       for (const trait of named[kind]!.map(toTrait)) if (trait) effects[kind].add(trait);
     }

@@ -28,8 +28,8 @@ export function bindSystem<A extends unknown[], R>(work: {
     // A watcher that leaves while the system runs still hears of its end.
     const watcher = ctx.systemWatcher;
     ctx.system = scope;
-    if (watcher !== null) watcher.start(system);
     try {
+      if (watcher !== null) watcher.start(system);
       const run = work.run;
       return run(world, ...args);
     } finally {

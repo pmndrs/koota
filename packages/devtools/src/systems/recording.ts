@@ -317,6 +317,8 @@ export function recordSystems(world: World, measures: boolean): Recording {
       version++;
     },
     tick() {
+      // Another panel took over, and has left.
+      ctx.systemWatcher ??= watcher;
       const seconds = (performance.now() - second) / 1000;
       if (seconds < 1) return;
       second = performance.now();
