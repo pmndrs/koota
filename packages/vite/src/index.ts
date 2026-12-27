@@ -161,9 +161,11 @@ export function koota({
       const uses =
         optimize &&
         /\.(?:get|has|targetFor|query|queryFirst|lookupAll|spawn|add|remove)\(/.test(code);
-      if (!code.includes('koota') && !uses && !(hmr && (active || code.includes('.on')))) return;
+      const touches = hmr && /koota|\.(?:get|set|upsert|changed|spawn|add|remove)\(/.test(code);
+      if (!code.includes('koota') && !uses && !touches && !(hmr && (active || code.includes('.on'))))
+        return;
 
-      const program = this.parse(code, optimize ? { range: true, preserveParens: false } : undefined);
+      const program = this.parse(code, { range: true, preserveParens: false });
       const imports = kootaImports(program);
       const output = new MagicString(code);
       let scope = '__koota';
@@ -223,6 +225,10 @@ export function koota({
           }
         );
         if (kind) activeModules.set(id, kind);
+      }
+      if (touches) {
+        const { reportEffects } = await import('./effects.ts');
+        reportEffects(output, program, imports.name);
       }
       const text = output.toString();
       if (this.environment.mode === 'dev' && readFrom.has(id)) {
