@@ -84,6 +84,9 @@ async function verifyOutput(files: string[]) {
 
   const problems: string[] = [];
 
+  // Node refuses a module that imports what another one does not export.
+  await import(join(OUT_DIR, 'devtools.js')).catch((error) => problems.push(String(error)));
+
   for (const name of files) {
     const source = await readFile(join(OUT_DIR, name), 'utf8');
 
