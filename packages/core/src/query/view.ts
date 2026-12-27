@@ -608,29 +608,38 @@ export function runQuery<T extends QueryParameter[]>(
 /** Inline and compiled queries share the live view for their membership and projection. */
 function runInlineQuery(ctx: WorldContext, params: QueryParameter[]) {
   const node = findInlineQuery(ctx, params);
-  if (node === null || node.query === null) return runInlineQuerySlow(ctx, node, params);
+  if (node === null || node.query === null) return runInlineTargetQuery(ctx, node, params);
   return runQueryInstance(ctx, node.query, node.params!);
 }
 
 /**
- * Terms that end at no query of their own name a relation target or are run for the first time.
- * A target shape is one query for every target, which is read from the terms given. Any other
- * terms that name targets have a query for each. Out of line so the usual hit stays small.
+ * Terms that end at no query of their own most often name a relation target. A target shape is
+ * one query for every target, which is read from the terms given. Kept apart from what comes
+ * after so that a caller can take it in whole.
  */
+function runInlineTargetQuery(
+  ctx: WorldContext,
+  node: InlineQueryNode | null,
+  params: QueryParameter[]
+): QueryView<any> {
+  if (node !== null && node.shape !== null) {
+    return runTargetView(ctx, node.shape, node.params!, readNamedTarget(node, params));
+  }
+  return runInlineQuerySlow(ctx, node, params);
+}
+
+/** Terms that name targets with a query for each, and terms that are run for the first time. */
 function runInlineQuerySlow(
   ctx: WorldContext,
   node: InlineQueryNode | null,
   params: QueryParameter[]
 ): QueryView<any> {
   if (node !== null) {
-    if (node.shape !== null) {
-      return runTargetView(ctx, node.shape, node.params!, readNamedTarget(node, params));
-    }
     const kept = findInlineTargets(node, params);
     if (kept !== null) return runQueryInstance(ctx, kept.query!, kept.params!);
   }
   const shaped = findTargetShape(ctx, params);
-  if (shaped !== null) return runInlineQuerySlow(ctx, shaped, params);
+  if (shaped !== null) return runInlineTargetQuery(ctx, shaped, params);
   const query = ensureInlineQuery(ctx, params);
   rememberInlineQuery(ctx, params, query);
   return runQueryInstance(ctx, query, params);
