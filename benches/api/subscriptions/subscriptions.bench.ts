@@ -1,5 +1,5 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createAdded, createChanged, createWorld, trait, whenSettled, type Entity } from 'koota';
+import { createAdded, createChanged, createWorld, trait, type Entity } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
@@ -39,7 +39,7 @@ group(`subscriptions per entity ${COUNT} @subscription`, () => {
       for (let i = 0; i < COUNT; i++) {
         const entity = world.spawn();
         entities.push(entity);
-        const notify = mode === 'direct' ? () => hits++ : whenSettled(() => hits++);
+        const notify = mode === 'direct' ? () => hits++ : world.whenSettled(() => hits++);
         entity.onAdd(Tag, notify);
         entity.onRemove(Tag, notify);
       }

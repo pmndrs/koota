@@ -1,4 +1,4 @@
-import { whenSettled, type Entity, type Relation, type Trait, type World } from '@koota/core';
+import { type Entity, type Relation, type Trait, type World } from '@koota/core';
 import { createTargetResolver, subscribeTarget } from '../utils/get-target-entity.js';
 import { type MaybeGetter, resolve } from '../utils/resolve.js';
 
@@ -22,14 +22,17 @@ export function useTargets<T extends Trait>(
       }
 
       const { world, entity } = resolved;
+      let attached = true;
       const update = () => {
+        if (!attached) return;
         value = world.has(entity) ? world.targetsFor(entity, resolvedRelation) : [];
       };
-      const refresh = whenSettled(update);
+      const refresh = world.whenSettled(update);
       const onChange = world.onChange(entity, resolvedRelation, refresh);
       const onRemove = world.onRemove(entity, resolvedRelation, refresh);
       update();
       return () => {
+        attached = false;
         onChange();
         onRemove();
       };

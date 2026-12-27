@@ -6,12 +6,11 @@ import { isEntityAllocated } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import {
+  addSubscriber,
   createHook,
   emit,
   hasSubscribers,
-  subscribeAll,
-  subscribeEntity,
-  subscribeHook,
+  removeSubscriber,
   subscribeSet,
   unsubscribeEntity,
 } from '../hook/hook';
@@ -315,27 +314,20 @@ function subscribeTrait(
   if (event === 'removeHook' && trait[$internal].kind === 'machine') {
     ensureTraitInstance(ctx, trait[$internal].machine!.trait);
   }
-  return subscribeHook(ctx, callback, (listener) => {
-    const resolved = resolveHookCallback(ctx, input, listener);
-    const unsubscribe =
-      entity === undefined
-        ? subscribeAll(instance[event], resolved)
-        : subscribeEntity(instance[event], ctx.entityIndex, entity, resolved);
-    instance.quiet = false;
-    if (event === 'changeHook') watchWrites(ctx, instance);
-    if (event === 'changeHook' || !isRelationPair(input) || !input.targetQuery) {
-      return () => {
-        unsubscribe();
-        syncTraitQuiet(instance);
-      };
-    }
-    const stop = subscribeRelationFilter(ctx, instance, input, event === 'addHook', listener, entity);
-    return () => {
-      unsubscribe();
-      syncTraitQuiet(instance);
-      stop();
-    };
-  });
+  const hook = instance[event];
+  const resolved = resolveHookCallback(ctx, input, callback);
+  addSubscriber(hook, entity, resolved);
+  instance.quiet = false;
+  if (event === 'changeHook') watchWrites(ctx, instance);
+  const stop =
+    event !== 'changeHook' && isRelationPair(input) && input.targetQuery
+      ? subscribeRelationFilter(ctx, instance, input, event === 'addHook', callback, entity)
+      : undefined;
+  return () => {
+    removeSubscriber(hook, ctx.entityIndex, entity, resolved);
+    syncTraitQuiet(instance);
+    stop?.();
+  };
 }
 
 /** Backs onAdd. With an entity it reports only that entity. */
@@ -420,12 +412,9 @@ function subscribeRelationFilter(
 ): () => void {
   const hooks = ensureRelationFilterHooks(ctx, instance, pair);
   const hook = added ? hooks.added : hooks.removed;
-  const unsubscribe =
-    entity === undefined
-      ? subscribeAll(hook, callback)
-      : subscribeEntity(hook, ctx.entityIndex, entity, callback);
+  addSubscriber(hook, entity, callback);
   return () => {
-    unsubscribe();
+    removeSubscriber(hook, ctx.entityIndex, entity, callback);
     const index = instance.relationFilterHooks!;
     if (hooks.added.count === 0 && hooks.removed.count === 0 && index.get(pair) === hooks) {
       hooks.stop();
@@ -476,5 +465,5 @@ function resolveHookCallback(
 
 /** Backs onTraitRegistered. Reports every trait a world registers from now on. */
 export function subscribeTraitRegistered(ctx: WorldContext, callback: (trait: Trait) => void) {
-  return subscribeSet(ctx, ctx.traitRegisteredSubscriptions, callback);
+  return subscribeSet(ctx.traitRegisteredSubscriptions, callback);
 }

@@ -1,5 +1,4 @@
 import {
-  whenSettled,
   type Entity,
   type Identifier,
   type IdentifierPair,
@@ -30,14 +29,16 @@ export function useHas(
       }
 
       const { world, entity } = resolved;
-      const refresh = whenSettled(() => {
-        value = world.has(entity) && world.has(entity, resolvedTrait);
+      let attached = true;
+      const refresh = world.whenSettled(() => {
+        if (attached) value = world.has(entity) && world.has(entity, resolvedTrait);
       });
       // The hook overloads take no union. Core resolves every input and filters exact terms by key.
       const onAdd = world.onAdd(entity, resolvedTrait as Trait, refresh);
       const onRemove = world.onRemove(entity, resolvedTrait as Trait, refresh);
       value = world.has(entity, resolvedTrait);
       return () => {
+        attached = false;
         onAdd();
         onRemove();
       };

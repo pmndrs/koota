@@ -1,13 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import {
-  Self,
-  whenSettled,
-  createChanged,
-  createWorld,
-  relation,
-  trait,
-  type Entity,
-} from '../../src';
+import { Self, createChanged, createWorld, relation, trait, type Entity } from '../../src';
 
 const Position = trait({ x: 0 });
 const Velocity = trait({ dx: 0 });
@@ -18,7 +10,7 @@ describe('deferred structural changes', () => {
     const world = createWorld();
     const entity = world.spawn();
     const observed = vi.fn();
-    world.onAdd(Tag, whenSettled(observed));
+    world.onAdd(Tag, world.whenSettled(observed));
     let calls = 0;
     const stopAdd = world.onAdd(Tag, (entity) => {
       // Keep a broken drain finite so this regression cannot hang the test runner.
@@ -53,7 +45,7 @@ describe('deferred structural changes', () => {
     const observed: number[] = [];
     world.onAdd(
       Tag,
-      whenSettled(() => observed.push(world.query(Tag).length))
+      world.whenSettled(() => observed.push(world.query(Tag).length))
     );
     world.onAdd(Tag, (entity) => {
       events.push(entity);

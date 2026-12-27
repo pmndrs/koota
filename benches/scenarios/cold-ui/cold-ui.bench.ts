@@ -21,7 +21,7 @@
  * No framework runs here. A view is a plain object, so this is the part Koota pays for.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, system, whenSettled } from 'koota';
+import { createWorld, system } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
@@ -79,16 +79,16 @@ function createList(frontEnd: 'headless' | 'reactive') {
   if (frontEnd === 'reactive') {
     files.forEach((file, i) => {
       const view = views[i];
-      const refreshFile = whenSettled(() => {
+      const refreshFile = world.whenSettled(() => {
         if (world.has(file)) view.size = file.get(File)!.size;
       });
-      const refreshProgress = whenSettled(() => {
+      const refreshProgress = world.whenSettled(() => {
         if (world.has(file)) view.progress = file.get(Progress)!.value;
       });
-      const refreshSelected = whenSettled(() => {
+      const refreshSelected = world.whenSettled(() => {
         view.isSelected = world.has(file) && file.has(IsSelected);
       });
-      const refreshSyncing = whenSettled(() => {
+      const refreshSyncing = world.whenSettled(() => {
         view.isSyncing = world.has(file) && file.has(IsSyncing);
       });
       file.onChange(File, refreshFile);

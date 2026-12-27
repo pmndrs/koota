@@ -11,15 +11,6 @@ export type Command = (ctx: WorldContext, entity: Entity, a: any, b: any) => voi
  */
 export type RestWork = (ctx: WorldContext) => boolean | void;
 
-/** Shared by subscriptions using one wrapper in one world. */
-export type SettledCallback = {
-  update: () => void;
-  version: number;
-  pending: number;
-  /** The round that owns the queue entry, or -1 when idle. */
-  round: number;
-};
-
 /** Work held for later. It takes the world and the entity ahead of its own inputs. */
 export type HeldCall = (
   ctx: WorldContext,

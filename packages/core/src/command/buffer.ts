@@ -2,7 +2,6 @@ import { discardReservedSpawns } from '../entity/destroy';
 import { isEntityAllocated } from '../entity/entity-index';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
-import { takeSettledCallback } from './settled';
 import type { Command, RestWork } from './types';
 
 /**
@@ -112,6 +111,7 @@ export /* @inline */ function runRootCommand(
  */
 export function settleWorld(ctx: WorldContext, failure?: { error: unknown }) {
   let waves = 0;
+  let rounds = 0;
   let nextCallback = 0;
   const { commands, settledQueue } = ctx;
   ctx.deferDepth++;
@@ -141,18 +141,18 @@ export function settleWorld(ctx: WorldContext, failure?: { error: unknown }) {
 
       const end = ctx.settledCount;
       if (nextCallback === end) break;
-      const round = ctx.settledRound;
-      if (round === 100) {
+      if (rounds++ === 100) {
         throw new Error(
           'Koota: Callbacks did not settle after 100 rounds. A callback is likely triggering itself.'
         );
       }
-      // A withdrawn callback scheduled again during delivery belongs to the next round.
-      ctx.settledRound = round + 1;
+      // A callback that is called again once it has run joins the next round.
       while (nextCallback < end) {
-        const update = takeSettledCallback(settledQueue, nextCallback++, round);
+        const callback = settledQueue[nextCallback]!;
+        // Its slot empties first, so the queue lists only the callbacks that are still to run.
+        settledQueue[nextCallback++] = undefined;
         try {
-          update?.();
+          callback(ctx);
         } catch (error) {
           failure ??= { error };
         }
@@ -163,12 +163,12 @@ export function settleWorld(ctx: WorldContext, failure?: { error: unknown }) {
       clearCommands(ctx);
       discardReservedSpawns(ctx);
     }
-    // A limit error can leave callbacks queued for a round that never ran.
-    while (nextCallback < ctx.settledCount) {
-      takeSettledCallback(settledQueue, nextCallback++, ctx.settledRound);
+    // A limit error can leave callbacks queued for a round that never ran. A new pass forgets them.
+    if (nextCallback < ctx.settledCount) {
+      settledQueue.fill(undefined, nextCallback, ctx.settledCount);
+      ctx.settledPass++;
     }
     ctx.settledCount = 0;
-    ctx.settledRound = 0;
     ctx.unsettled = false;
     ctx.deferDepth--;
   }

@@ -1,6 +1,6 @@
 import type { ArchetypeGraph } from '../archetype/types';
 import type { ActionInstance } from '../actions/actions';
-import type { RestWork, SettledCallback, WriteBatch } from '../command/types';
+import type { RestWork, WriteBatch } from '../command/types';
 import type { createEntityIndex } from '../entity/entity-index';
 import type { compileSpawner } from '../entity/spawner';
 import type { Entity } from '../entity/types';
@@ -167,10 +167,14 @@ export type WorldContext = {
   scopeDepth: number;
   /** What a write of several traits holds for its reconcile and notify phases. */
   writeBatch: WriteBatch;
-  settledCallbacks: WeakMap<() => void, SettledCallback> | undefined;
-  settledQueue: (SettledCallback | undefined)[];
+  /**
+   * The whenSettled callbacks waiting for the log to empty, in the order they were told. The
+   * settle loop calls each with the world.
+   */
+  settledQueue: (((ctx: WorldContext) => void) | undefined)[];
   settledCount: number;
-  settledRound: number;
+  /** Advances when a settle ends with callbacks still queued, so they no longer count as queued. */
+  settledPass: number;
   createQueryStore: typeof createQueryStore;
   /** Run a query the Vite plugin found that names a target known when it runs. */
   runTargetQuery: typeof runTargetQuery;
@@ -253,6 +257,13 @@ export type World = {
    * query.tables() that spawns or destroys.
    */
   defer<T>(fn: () => T): T;
+  /**
+   * Returns a callback for hooks that waits for structural changes to finish. Called inside a
+   * walk, a hook or world.defer, it runs once when the outermost one has settled, however many
+   * times it was called. Called at any other time, it runs at once. Ending a subscription does
+   * not cancel a run that is waiting. Subscribe it to hooks of this world.
+   */
+  whenSettled(update: () => void): () => void;
   query<T extends QueryParameter[]>(key: Query<T>): QueryView<T>;
   query<T extends QueryParameter[]>(...parameters: T): QueryView<T>;
   queryFirst<T extends QueryParameter[]>(key: Query<T>): Entity | undefined;

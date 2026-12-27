@@ -173,18 +173,16 @@ world.onRemove(Link, (entity, target) => {
 
 ## Reading the result with whenSettled
 
-A callback sees the world in the middle of an operation. Wrap it with `whenSettled` to run it after pending structural changes finish instead. The callback receives no arguments.
+A callback sees the world in the middle of an operation. Wrap it with `world.whenSettled` to run it after pending structural changes finish instead. The callback receives no arguments.
 
 ```js
-import { whenSettled } from 'koota'
-
 // Runs once after the child's parent has finished changing
-const refresh = whenSettled(() => renderParent(child.targetFor(ChildOf)))
+const refresh = world.whenSettled(() => renderParent(child.targetFor(ChildOf)))
 
-// Reuse the same wrapper to combine several subscriptions into one call
+// Reuse the same callback to combine several subscriptions into one call
 child.onAdd(ChildOf, refresh)
 child.onRemove(ChildOf, refresh)
 ```
 
 > [!NOTE]
-> The callback runs synchronously, before the outermost operation returns. Outside of any walk, hook or `world.defer` it runs immediately. Unsubscribing withdraws a call that is still pending.
+> The callback runs synchronously, before the outermost operation returns. Outside of any walk, hook or `world.defer` it runs immediately. You can also call it yourself, under the same rules. Unsubscribing does not cancel a call that is waiting. Use it with the hooks of the world that made it.

@@ -1,5 +1,4 @@
 import {
-  whenSettled,
   $internal,
   $relationPair,
   isOrderedTrait,
@@ -24,7 +23,7 @@ export function attachTrait<T extends Trait | RelationPair>(
   trait: T,
   push: (value: TraitRecord<ExtractSchema<T>> | undefined) => void
 ) {
-  const refresh = whenSettled(() => {
+  const refresh = world.whenSettled(() => {
     push(world.has(entity) ? world.get(entity, trait) : undefined);
   });
   const onChange = world.onChange(entity, trait, refresh);

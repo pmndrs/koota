@@ -1,5 +1,4 @@
 import {
-  whenSettled,
   type Entity,
   type RelationPair,
   type Trait,
@@ -44,10 +43,14 @@ export function useTraitEffect<T extends Trait>(
       current = resolved;
       if (resolved === undefined) return;
       const { world, entity } = resolved;
-      const refresh = whenSettled(update);
+      let attached = true;
+      const refresh = world.whenSettled(() => {
+        if (attached) update();
+      });
       const onChange = world.onChange(entity, resolvedTrait, refresh);
       const onRemove = world.onRemove(entity, resolvedTrait, refresh);
       return () => {
+        attached = false;
         onChange();
         onRemove();
       };

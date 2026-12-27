@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { whenSettled, createWorld, relation, trait } from '../../src';
+import { createWorld, relation, trait } from '../../src';
 
 it('settles once after nested removals and reads the remaining target', () => {
   const world = createWorld();
@@ -7,7 +7,7 @@ it('settles once after nested removals and reads the remaining target', () => {
   const [a, b, c, d] = [world.spawn(), world.spawn(), world.spawn(), world.spawn()];
   const source = world.spawn(Link(a), Link(b), Link(c), Link(d));
   const values: unknown[] = [];
-  const refresh = whenSettled(() => values.push(source.targetFor(Link)));
+  const refresh = world.whenSettled(() => values.push(source.targetFor(Link)));
   source.onRemove(Link, refresh);
   source.onRemove(Link, (_, target) => {
     if (target === a) source.remove(Link(b));
@@ -29,7 +29,7 @@ it('settles after the entire destruction cascade', () => {
   const child = world.spawn(ChildOf(parent));
   const grandchild = world.spawn(ChildOf(child));
   const values: boolean[][] = [];
-  const refresh = whenSettled(() => {
+  const refresh = world.whenSettled(() => {
     values.push([parent.isAlive(), child.isAlive(), grandchild.isAlive()]);
     expect(world.query(ChildOf('*')).length).toBe(0);
   });
@@ -48,7 +48,7 @@ it('settles after bulk additions, exclusive replacement, and query reconciliatio
   const source = world.spawn(Link(a));
   const query = world.query(A, B);
   const values: unknown[] = [];
-  const refresh = whenSettled(() => {
+  const refresh = world.whenSettled(() => {
     values.push([source.has(A), source.has(B), source.targetFor(Link), query.toArray()]);
   });
   source.onAdd(A, refresh);
@@ -65,7 +65,7 @@ it('processes structural work from settled callbacks without recursive notificat
   const source = world.spawn();
   let inside = false;
   const values: boolean[] = [];
-  const refresh = whenSettled(() => {
+  const refresh = world.whenSettled(() => {
     expect(inside).toBe(false);
     inside = true;
     values.push(source.has(A));
@@ -84,7 +84,7 @@ it('delivers queued updates when a structural callback throws', () => {
   const B = trait();
   const source = world.spawn();
   const values: boolean[] = [];
-  const refresh = whenSettled(() => values.push(source.has(A)));
+  const refresh = world.whenSettled(() => values.push(source.has(A)));
   source.onAdd(A, refresh);
   source.onAdd(B, () => {
     throw new Error('stop');
@@ -101,11 +101,11 @@ it('runs the remaining callbacks and their queued changes before rethrowing a ca
   const Tag = trait();
   const entity = world.spawn();
   const seen: boolean[] = [];
-  const first = whenSettled(() => {
+  const first = world.whenSettled(() => {
     entity.add(Tag);
     throw new Error('first callback');
   });
-  const second = whenSettled(() => {
+  const second = world.whenSettled(() => {
     seen.push(entity.has(Tag));
     throw new Error('second callback');
   });
@@ -123,7 +123,7 @@ it('throws when a callback keeps triggering itself', () => {
   const world = createWorld();
   const Value = trait({ value: 0 });
   const source = world.spawn();
-  const refresh = whenSettled(() => {
+  const refresh = world.whenSettled(() => {
     source.set(Value, (prev) => ({ value: prev.value + 1 }));
   });
   source.onChange(Value, refresh);
@@ -141,7 +141,7 @@ it.each([
   const source = world.spawn(A);
   const values: unknown[] = [];
   // The world still answers queries while it is being reset or destroyed.
-  const refresh = whenSettled(() => {
+  const refresh = world.whenSettled(() => {
     values.push([source.isAlive(), world.query(A).length]);
   });
   if (hook === 'onRemove') source.onRemove(A, refresh);
@@ -155,7 +155,7 @@ it('runs value invalidations at once outside structural changes', () => {
   const Value = trait({ value: 0 });
   const source = world.spawn(Value);
   const values: number[] = [];
-  const refresh = whenSettled(() => values.push(source.get(Value)!.value));
+  const refresh = world.whenSettled(() => values.push(source.get(Value)!.value));
   source.onChange(Value, refresh);
   source.set(Value, { value: 1 });
   source.set(Value, { value: 2 });
@@ -167,65 +167,46 @@ it('coalesces by wrapper when subscriptions use the same function', () => {
   const Tag = trait();
   const entity = world.spawn();
   const notify = vi.fn();
-  const refresh = whenSettled(notify);
+  const refresh = world.whenSettled(notify);
   entity.onAdd(Tag, notify);
   entity.onAdd(Tag, refresh);
   world.onEnter([Tag], refresh);
-  world.onEnter([Tag], whenSettled(notify));
+  world.onEnter([Tag], world.whenSettled(notify));
 
   entity.add(Tag);
   expect(notify.mock.calls).toEqual([[entity], [], []]);
   world.destroy();
 });
 
-it('withdraws the pending notification only for the hook that unsubscribes', () => {
+it('runs a callback that is waiting when its subscription ends', () => {
   const world = createWorld();
   const A = trait({ x: 0 });
-  const B = trait({ x: 0 });
-  const entity = world.spawn(A, B);
+  const entity = world.spawn(A);
   const calls = vi.fn();
-  const refresh = whenSettled(calls);
-  const stopA = entity.onChange(A, refresh);
-  const stopB = world.onChange(B, refresh);
+  const stop = entity.onChange(A, world.whenSettled(calls));
 
   world.defer(() => {
     entity.changed(A);
-    entity.changed(A);
-    stopA();
-  });
-  expect(calls).not.toHaveBeenCalled();
-
-  const stopAgain = entity.onChange(A, refresh);
-  world.defer(() => {
-    entity.changed(A);
-    entity.changed(B);
-    stopAgain();
-    stopAgain();
+    stop();
     expect(calls).not.toHaveBeenCalled();
   });
   expect(calls.mock.calls).toEqual([[]]);
-  stopB();
   world.destroy();
 });
 
-it('schedules a shared wrapper independently in nested worlds', () => {
-  const first = createWorld();
-  const second = createWorld();
+it('waits for the world to settle when it is called by hand', () => {
+  const world = createWorld();
   const Tag = trait();
-  const sizes: number[][] = [];
-  const refresh = whenSettled(() => sizes.push([first.query(Tag).length, second.query(Tag).length]));
-  first.onEnter([Tag], refresh);
-  second.onEntitySpawn(refresh);
-  first.defer(() => {
-    first.spawn(Tag);
-    second.spawn(Tag);
-    expect(sizes).toEqual([[0, 1]]);
-    first.spawn(Tag);
+  const sizes: number[] = [];
+  const refresh = world.whenSettled(() => sizes.push(world.query(Tag).length));
+  refresh();
+  world.defer(() => {
+    world.spawn(Tag);
+    refresh();
+    refresh();
+    world.spawn(Tag);
+    expect(sizes).toEqual([0]);
   });
-  expect(sizes).toEqual([
-    [0, 1],
-    [2, 1],
-  ]);
-  first.destroy();
-  second.destroy();
+  expect(sizes).toEqual([0, 2]);
+  world.destroy();
 });

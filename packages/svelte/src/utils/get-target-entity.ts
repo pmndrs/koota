@@ -1,4 +1,4 @@
-import { $internal as internal, IsExcluded, whenSettled, type Entity, type World } from '@koota/core';
+import { $internal as internal, IsExcluded, type Entity, type World } from '@koota/core';
 import { useWorld } from '../world/world-context.js';
 import { isWorld } from './is-world.js';
 
@@ -29,6 +29,9 @@ export function createTargetResolver(): TargetResolver {
  * Attach to a target. A world resolves to its world entity, which a reset replaces and which is
  * destroyed last. The loss of its marker is therefore the last event of a reset, and the target is
  * attached again once that has settled. A reset drops every hook, this one included.
+ *
+ * An attachment ends with the function it returns. A callback that is waiting at that moment
+ * still runs, so the rebind and each hook check that they are attached before they act.
  */
 export function subscribeTarget(
   resolveTarget: TargetResolver,
@@ -37,6 +40,7 @@ export function subscribeTarget(
   afterReset?: () => void
 ) {
   if (target == null || !isWorld(target)) return attach(resolveTarget(target));
+  let subscribed = true;
   let detach: (() => void) | void;
   let stop: (() => void) | undefined;
   const bind = () => {
@@ -44,13 +48,15 @@ export function subscribeTarget(
     detach = attach(resolved);
     stop = resolved === undefined ? undefined : target.onRemove(resolved.entity, IsExcluded, rebind);
   };
-  const rebind = whenSettled(() => {
+  const rebind = target.whenSettled(() => {
+    if (!subscribed) return;
     detach?.();
     bind();
     afterReset?.();
   });
   bind();
   return () => {
+    subscribed = false;
     stop?.();
     detach?.();
   };

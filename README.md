@@ -961,15 +961,16 @@ world.onRemove(Link, (entity, target) => {
 })
 ```
 
-Wrap a subscription callback with `whenSettled` to read the result after pending structural changes finish. Reuse the same wrapper across subscriptions to run it once per world for the pending events. The callback receives no event arguments and runs synchronously before the outer operation returns.
+Wrap a subscription callback with `world.whenSettled` to read the result after pending structural changes finish. Reuse the same callback across subscriptions to run it once for the pending events. It receives no event arguments and runs synchronously before the outer operation returns.
 
 ```js
-import { whenSettled } from 'koota'
-
-const refresh = whenSettled(() => renderParent(child.targetFor(ChildOf)))
+const refresh = world.whenSettled(() => renderParent(child.targetFor(ChildOf)))
 child.onAdd(ChildOf, refresh)
 child.onRemove(ChildOf, refresh)
 ```
+
+> [!NOTE]
+> Outside of any walk, hook or `world.defer` the callback runs immediately. Unsubscribing does not cancel a call that is waiting. Use it with the hooks of the world that made it.
 
 When subscribing to relations, callbacks receive `(entity, target)` so you know which relation pair changed. Relation `onChange` events report pair additions and writes to relation store data.
 
@@ -1196,6 +1197,8 @@ world.defer(() => {
   }
 })
 ```
+
+A hook callback wrapped with [`world.whenSettled`](#add-remove-and-change-events) runs once after the held changes have applied.
 
 ### Ordered query views
 

@@ -1,4 +1,4 @@
-import { whenSettled, type Entity, type Relation, type Trait, type World } from '@koota/core';
+import { type Entity, type Relation, type Trait, type World } from '@koota/core';
 import { useEntityValue } from '../utils/use-entity-value';
 
 // Keep the empty result stable across renders when no entity is provided.
@@ -18,7 +18,7 @@ function attachTargets(
   relation: Relation<Trait>,
   push: (value: Entity[]) => void
 ) {
-  const refresh = whenSettled(() => {
+  const refresh = world.whenSettled(() => {
     push(world.has(entity) ? world.targetsFor(entity, relation) : []);
   });
   const onChange = world.onChange(entity, relation, refresh);

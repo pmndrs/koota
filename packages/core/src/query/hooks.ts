@@ -1,4 +1,3 @@
-import { subscribeHook } from '../hook/hook';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
 import { $internal } from '../internal';
@@ -211,12 +210,9 @@ function subscribeQuery(
   if (shaped !== null) {
     const shape = shaped.shape!;
     const target = readNamedTarget(shaped, args as QueryParameter[]);
-    return subscribeHook(ctx, callback, (listener) =>
-      subscribeTarget(ctx, shape, target, added, listener)
-    );
+    return subscribeTarget(ctx, shape, target, added, callback);
   }
-  const query = resolveQueryArgs(ctx, args);
-  return subscribeHook(ctx, callback, (listener) => subscribeQueryInstance(query, added, listener));
+  return subscribeQueryInstance(resolveQueryArgs(ctx, args), added, callback);
 }
 
 /** Backs onEnter. Reports entities that start matching from now on. */
