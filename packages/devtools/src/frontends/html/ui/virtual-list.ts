@@ -66,7 +66,8 @@ function Rows<T>(
     const { scrollTop, clientHeight } = viewport;
     const top = scrollTop - getOffset(list, viewport);
     first.set(clientHeight && Math.max(0, layout.indexAt(top) - 10));
-    end.set(clientHeight && layout.indexAt(top + clientHeight) + 11);
+    // It is still zero for a list that starts far below.
+    end.set(clientHeight && Math.max(0, layout.indexAt(top + clientHeight) + 11));
   };
 
   // They follow each other in the page, so one that changes its height moves the others at once.

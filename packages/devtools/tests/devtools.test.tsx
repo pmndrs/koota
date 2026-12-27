@@ -114,6 +114,8 @@ beforeEach(() => {
       disconnect() {}
     }
   );
+  // Lists only render the rows in view.
+  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(500);
 });
 afterEach(() => {
   cleanup();
@@ -408,8 +410,6 @@ describe('Devtools', () => {
   });
 
   it('leads from an entity to its archetype', () => {
-    // Lists only render the rows in view, and jsdom has no layout.
-    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(500);
     const world = createWorld();
     const entity = world.spawn(Health, IsDevtoolsSelected);
     world.spawn(Health);
@@ -425,9 +425,21 @@ describe('Devtools', () => {
     expect(within(getFact('spare')).getByText('3')).toBeTruthy();
   });
 
+  it('leaves out the rows of a list that is still below the view', () => {
+    const world = createWorld();
+    const [entity] = Array.from({ length: 50 }, () => world.spawn(Health));
+    world.query(Health);
+    render(world);
+
+    openTab('Queries');
+    const row = screen.getByText(getTraitName(Health));
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(900);
+    fireEvent.click(row);
+    expect(screen.getByText('Entities')).toBeTruthy();
+    expect(screen.queryByText(`Entity ${getEntityId(entity)}`)).toBeNull();
+  });
+
   it('goes back to a query as it was left', () => {
-    // Lists only render the rows in view, and jsdom has no layout.
-    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(500);
     const world = createWorld();
     world.spawn(Health, IsPlayer);
     world.query(Health, IsPlayer);
@@ -482,8 +494,6 @@ describe('Devtools', () => {
   });
 
   it('shows which traits split a kind of entity over several tables', () => {
-    // Lists only render the rows in view, and jsdom has no layout.
-    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(500);
     const world = createWorld();
     const [IsEnemy, Position, Loot, Shield] = [trait(), trait({ x: 0 }), trait({ n: 0 }), trait()];
     for (let i = 0; i < 3; i++) world.spawn(IsEnemy, Health, Position);
@@ -616,7 +626,6 @@ describe('Devtools', () => {
   });
 
   it('shows the hooks of the app and who they follow', () => {
-    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(500);
     const world = createWorld();
     const Position = trait({ x: 0 });
     const [first, second] = [world.spawn(Health), world.spawn(Health)];
@@ -651,7 +660,6 @@ describe('Devtools', () => {
   });
 
   it('leads from a sparse trait to the archetypes of its entities and back', () => {
-    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(500);
     const world = createWorld();
     const IsPicked = trait().setStorage('sparse');
     for (let i = 0; i < 4; i++) world.spawn(Health, IsPicked);
@@ -937,8 +945,6 @@ describe('Devtools', () => {
   });
 
   it('shows a page beside its list once it is dragged wide enough', () => {
-    // Lists only render the rows in view, and jsdom has no layout.
-    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(500);
     const world = createWorld();
     const [first, second] = [world.spawn(Health), world.spawn(IsPlayer)];
     render(world);
