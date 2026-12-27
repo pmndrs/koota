@@ -114,7 +114,7 @@ function addEntityPair(ctx: WorldContext, entity: Entity, relation: Relation<Tra
 }
 
 /** Writes the pair when it can change quietly and says whether it did. */
-function addPairQuietly(
+/* @inline */ function addPairQuietly(
   ctx: WorldContext,
   entity: Entity,
   relation: Relation<Trait>,
@@ -174,7 +174,7 @@ function removeEntityPair(
 }
 
 /** Takes the pair when it can change quietly and says whether there was nothing left to do. */
-function removePairQuietly(
+/* @inline */ function removePairQuietly(
   ctx: WorldContext,
   entity: Entity,
   relation: Relation<Trait>,
