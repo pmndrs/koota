@@ -4,10 +4,11 @@ import {
   $internal,
   $relationPair,
   type Entity,
-  getEntityId,
   type Trait,
   type World,
 } from '@koota/core';
+import { countArchetypes } from '@koota/core/src/query/archetypes';
+import { countMarkedRows, gatherQuery } from '@koota/core/src/query/sources';
 import { type Archetype, getEntityArchetype } from '../archetypes/archetypes';
 import { getEntityInfo } from '../entities/entity-info';
 import { getTraitName } from '../traits/trait-info';
@@ -32,52 +33,20 @@ export function hasQuery(world: World, query: Query): boolean {
 
 /* Results ------------------------------------------------------------------------------------- */
 
-/** Tests an entity of an archetype the query has already accepted, for terms on sparse traits. */
-function matchesRow(world: World, { masks }: Query, archetype: Archetype, entity: Entity) {
-  const { entityMasks } = world[$internal];
-  const id = getEntityId(entity);
-  let needsAny = false;
-  let hasAny = false;
-
-  for (let i = 0; i < masks.length; i += 4) {
-    const generation = masks[i];
-    const any = masks[i + 3];
-    const held =
-      entityMasks[generation][id >>> 10][(id & 1023) << 2] | (archetype.words[generation] ?? 0);
-    // What the query requires, and then what it forbids.
-    if ((held & masks[i + 1]) !== masks[i + 1] || (held & masks[i + 2]) !== 0) return false;
-    if (any !== 0) needsAny = true;
-    if ((held & any) !== 0) hasAny = true;
-  }
-  return !needsAny || hasAny;
-}
-
 /**
  * The entities that match. Koota lists them only for a query on relations, keys, values or
  * changes. Any other query is the rows of its archetypes.
  */
 export function readQueryEntities(world: World, query: Query): Entity[] {
-  if (query.nodes === null) {
-    const { dense, length } = query.exposed;
-    return (dense.slice(0, length) as Entity[]).filter((entity) => world.has(entity));
-  }
-  return query.nodes.flatMap((archetype) =>
-    query.rowFilter === null
-      ? archetype.entities
-      : archetype.entities.filter((entity) => matchesRow(world, query, archetype, entity))
-  );
+  if (query.nodes !== null) return gatherQuery(query);
+  const { dense, length } = query.exposed;
+  return (dense.slice(0, length) as Entity[]).filter((entity) => world.has(entity));
 }
 
+/** Koota keeps the count of a query until its rows change, so most of the time this reads it. */
 export function readQueryCount(world: World, query: Query): number {
   if (query.nodes === null) return readQueryEntities(world, query).length;
-  let count = 0;
-  for (const archetype of query.nodes) {
-    if (query.rowFilter === null) count += archetype.entities.length;
-    else
-      for (const entity of archetype.entities)
-        if (matchesRow(world, query, archetype, entity)) count++;
-  }
-  return count;
+  return query.rowFilter === null ? countArchetypes(query) : countMarkedRows(query);
 }
 
 /** The archetypes the query finds its entities in, without the ones that are empty now. */

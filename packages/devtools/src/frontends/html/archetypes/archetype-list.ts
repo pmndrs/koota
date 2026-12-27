@@ -7,12 +7,11 @@ import {
   readArchetypeGroups,
 } from '../../../archetypes/archetype-groups';
 import { type Archetype, getArchetypeTraits } from '../../../archetypes/archetypes';
-import { membershipRevision } from '../../../changes/revision';
 import { ShowsArchetype } from '../../../navigation/traits';
 import { readTableSize } from '../../../storage/memory';
 import { findHolders } from '../../../storage/storage';
 import { getTraitName } from '../../../traits/trait-info';
-import { followVersion } from '../app-data';
+import { followRows } from '../app-data';
 import { getAppWorld } from '../app-world';
 import { followPicked, getIsBesidePage, getNavigation } from '../navigation';
 import { Bar, Marks } from '../ui/bar';
@@ -226,9 +225,9 @@ function TableRow({ node, place, getLargest, sparse, whole }: TableRowProps): HT
 /** The entities of an archetype that have a sparse trait, along a bar as long as its table. */
 function followHolders(archetype: Archetype, trait: Trait, getLargest: () => number) {
   const world = getAppWorld();
-  const getVersion = followVersion(world, membershipRevision);
+  const getRows = followRows(world, () => [archetype], trait);
   return derive(
-    () => [getLargest(), getVersion()],
+    () => [getLargest(), getRows()],
     (largest) => {
       const { entities } = archetype;
       return findHolders(world, entities, entities.length / largest, [trait]);

@@ -1,10 +1,11 @@
 import type { Trait } from '@koota/core';
 import { readSparseSize } from '../../../storage/memory';
-import { countEntities, type StorageBox } from '../../../storage/storage';
-import { compareTraitNames, getTraitStorage, getTraitType } from '../../../traits/trait-info';
+import { countEntities, hasManyTargets, type StorageBox } from '../../../storage/storage';
+import { compareTraitNames, getTraitStorage } from '../../../traits/trait-info';
 import {
   followLinkCount,
-  followSparseShares,
+  followList,
+  followSparseHolders,
   followStorageStrip,
   followTraitCounts,
 } from '../app-data';
@@ -17,10 +18,23 @@ import { Row, RowCount, RowIcon, RowKey, RowMeta } from '../ui/row';
 import { type Child, each, when } from '../ui/view';
 import { countRoom, StorageBoxes } from './storage-strip';
 
+type ReadHolders = ReturnType<typeof followSparseHolders>;
+
 /** Each sparse trait with a diagram of the storage that is marked where entities have it. */
 export function SparseList(traits: () => Trait[]): Child {
-  const strip = followStorageStrip(getAppWorld());
+  const world = getAppWorld();
+  const strip = followStorageStrip(world);
   const getRoom = once(() => countRoom(strip().flat()));
+  /** What each box holds, which all of the traits share. */
+  const boxes = new WeakMap<StorageBox, ReadHolders>();
+  const readShares = (box: StorageBox, trait: Trait): number[] => {
+    let readHolders = boxes.get(box);
+    if (!readHolders) {
+      const getWidth = () => countEntities(box.tables) / getRoom();
+      boxes.set(box, (readHolders = followSparseHolders(world, box.tables, getWidth)));
+    }
+    return readHolders().find(([held]) => held === trait)?.[1].shares ?? [];
+  };
   const getSorted = derive(
     () => [traits()],
     (traits) => [...traits].sort(compareTraitNames)
@@ -28,18 +42,22 @@ export function SparseList(traits: () => Trait[]): Child {
   return each(
     getSorted,
     (trait) => trait,
-    (trait) => SparseRow(trait, strip, getRoom)
+    (trait) => SparseRow(trait, strip, (box) => readShares(box, trait))
   );
 }
 
-function SparseRow(trait: Trait, strip: () => StorageBox[][], getRoom: () => number): Child {
+function SparseRow(
+  trait: Trait,
+  strip: () => StorageBox[][],
+  readShares: (box: StorageBox) => number[]
+): Child {
   const world = getAppWorld();
   const counts = followTraitCounts(world);
   const count = () => counts().get(trait) ?? 0;
 
   return [
     TraitRow(
-      { trait, bar: StorageBoxes(strip, (box) => BoxMarks(box, getRoom, trait)) },
+      { trait, bar: StorageBoxes(strip, (box) => BoxMarks(box, readShares)) },
       when(
         () => getTraitStorage(world, trait) === 'moved to sparse',
         () =>
@@ -49,13 +67,13 @@ function SparseRow(trait: Trait, strip: () => StorageBox[][], getRoom: () => num
       ),
       RowCount(count, { title: () => withSize('Kept by entity id', readSparseSize(world, trait)) })
     ),
-    getTraitType(trait) === 'rel' && LinkRow(trait, count),
+    hasManyTargets(trait) && LinkRow(trait, count),
   ];
 }
 
-function BoxMarks(box: () => StorageBox, getRoom: () => number, trait: Trait): HTMLElement {
+function BoxMarks(box: () => StorageBox, readShares: (box: StorageBox) => number[]): HTMLElement {
   return Marks(
-    followSparseShares(getAppWorld(), box, getRoom, trait),
+    followList(() => readShares(box())),
     () => countEntities(box().tables) / box().capacity
   );
 }

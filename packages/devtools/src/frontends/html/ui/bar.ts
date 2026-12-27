@@ -4,6 +4,12 @@ import { h } from './element';
 import { derive } from './refresh';
 import { get, type Live, map, when } from './view';
 
+/**
+ * Cuts what fills a bar down to a part of it. A width would lay out the page again each time. The
+ * steps are just large enough to be seen, so that nothing is drawn for less.
+ */
+const fill = (part: number) => `scaleX(${Math.round(200 * part) / 200})`;
+
 interface BarProps {
   used: Live<number>;
   capacity: Live<number>;
@@ -22,7 +28,7 @@ export function Bar({ used, capacity, slices = 1 }: BarProps): HTMLElement {
     h('span', {
       'data-part': 'used',
       class: styles.used,
-      style: { width: () => `${(100 * get(used)) / get(capacity)}%` },
+      style: { transform: () => fill(get(used) / get(capacity)) },
     })
   );
 }
@@ -75,15 +81,22 @@ export function TableBar({ shares, lit, ...bar }: TableBarProps): HTMLElement {
 
 /** How close something is to its limit, from 0 to 1. It is grey, since no storage is taken. */
 export function Level(value: Live<number>): HTMLElement {
-  const width = map(value, (value) => `${100 * Math.min(1, value)}%`);
-  return h('span', { class: styles.bar }, h('span', { class: styles.level, style: { width } }));
+  const transform = map(value, (value) => fill(Math.min(1, value)));
+  return h('span', { class: styles.bar }, h('span', { class: styles.level, style: { transform } }));
 }
 
-/** One slice of the gradient. A list can have hundreds, too many for an element each. */
-function toStop(share: number, slice: number, { length }: number[]) {
-  const strength = share === 0 ? 0 : 35 + 65 * share;
-  const color = `color-mix(in srgb, var(--sparse) ${strength}%, transparent)`;
-  return `${color} ${(100 * slice) / length}% ${(100 * (slice + 1)) / length}%`;
+/**
+ * Draws the slices as one gradient, since a list can have hundreds. Those next to each other that
+ * are as bright share a stop, which starts where the last one ends.
+ */
+function toGradient(shares: number[]): string {
+  const strengths = shares.map((share) => (share > 0 ? 35 + 5 * Math.round(13 * share) : 0));
+  const stops = strengths.flatMap((strength, slice) => {
+    if (strength === strengths[slice + 1]) return [];
+    const color = `color-mix(in srgb, currentColor ${strength}%, transparent)`;
+    return `${strength > 0 ? color : 'transparent'} 0 ${(100 * (slice + 1)) / shares.length}%`;
+  });
+  return stops.length > 0 ? `linear-gradient(90deg, ${stops.join()})` : 'none';
 }
 
 /**
@@ -92,10 +105,11 @@ function toStop(share: number, slice: number, { length }: number[]) {
  * the bar, which it then starts.
  */
 export function Marks(shares: Live<number[]>, length: Live<number> = 1): HTMLElement {
-  const background = derive(
-    () => [get(shares)],
-    (shares) => `linear-gradient(90deg, ${shares.map(toStop).join()})`
+  const background = derive(() => [get(shares)], toGradient);
+  const transform = map(length, fill);
+  return h(
+    'span',
+    { class: styles.bar },
+    h('span', { class: styles.slices, style: { transform, background } })
   );
-  const width = map(length, (length) => `${100 * length}%`);
-  return h('span', { class: styles.bar }, h('span', { style: { width, background } }));
 }

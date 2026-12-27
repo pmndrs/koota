@@ -1,11 +1,14 @@
 import type { Entity, Trait, World } from '@koota/core';
+import { stampArchetypes } from '@koota/core/src/query/archetypes';
 import { type Archetype, readArchetypes } from '../../archetypes/archetypes';
 import {
   churnRevision,
+  holderRevision,
+  linkRevision,
   membershipRevision,
-  queryRevision,
   type Revision,
   rowRevision,
+  sparseRevision,
   trackRevision,
 } from '../../changes/revision';
 import { readEntityTraits, readTraitCounts, readTraitEntities } from '../../entities/membership';
@@ -95,21 +98,30 @@ export function followStorageStrip(world: World) {
 }
 
 /**
- * Where along the rows of a box an entity has any sparse trait, or the one that is given. The room
- * is how many rows a bar as wide as the panel has.
+ * A number that rises when rows of the tables come or go, or when an entity gains or loses the trait
+ * that is given or else any sparse one. A table that nothing happens in is so read only once.
+ */
+export function followRows(world: World, getTables: () => Archetype[], trait?: Trait): () => number {
+  const readHolders = trait && holderRevision(trait);
+  const getHolders = readHolders ? () => readHolders(world) : followVersion(world, sparseRevision);
+  return () => stampArchetypes(getTables()) + Number(getHolders());
+}
+
+/**
+ * Where along the rows of a box an entity has any sparse trait. The room is how many rows a bar as
+ * wide as the panel has.
  */
 export function followSparseShares(
   world: World,
   getBox: () => StorageBox,
-  getRoom: () => number,
-  trait?: Trait
+  getRoom: () => number
 ): () => number[] {
-  const getVersion = followVersion(world, membershipRevision);
+  const getRows = followRows(world, () => getBox().tables);
   const readShares = derive(
-    () => [getBox(), getRoom(), getVersion()],
+    () => [getBox(), getRoom(), getRows()],
     ({ tables }, room) => {
       const entities = getEntities(tables);
-      return findHolders(world, entities, entities.length / room, trait && [trait]).shares;
+      return findHolders(world, entities, entities.length / room).shares;
     }
   );
   return followList(readShares);
@@ -117,7 +129,7 @@ export function followSparseShares(
 
 /** How many targets a relation has over all of the entities. */
 export function followLinkCount(world: World, trait: Trait) {
-  return follow(world, membershipRevision, (w) => readLinkCount(w, trait));
+  return follow(world, linkRevision(trait), (w) => readLinkCount(w, trait));
 }
 
 /** How much each trait churns that koota could make sparse for it. */
@@ -125,14 +137,18 @@ export function followChurn(world: World) {
   return follow(world, churnRevision, readChurn);
 }
 
-/** The sparse traits of the entities in an archetype. */
-export function followArchetypeSparse(world: World, archetype: Archetype) {
-  return follow(world, membershipRevision, (w) => readSparseHolders(w, archetype.entities));
+/** The sparse traits of the entities in some tables, along a bar of a width from 0 to 1. */
+export function followSparseHolders(world: World, tables: Archetype[], getWidth = () => 1) {
+  const getRows = followRows(world, () => tables);
+  return derive(
+    () => [getWidth(), getRows()],
+    (width) => readSparseHolders(world, getEntities(tables), width)
+  );
 }
 
 /** How many entities a query finds. */
 export function followQueryCount(world: World, query: Query) {
-  return follow(world, queryRevision, (w) => readQueryCount(w, query));
+  return oncePerReading(() => readQueryCount(world, query));
 }
 
 /**

@@ -3,7 +3,9 @@ import { batch, keepFresh } from './refresh';
 /** A value, or a function that gives the one there is now. */
 export type Live<T> = T | (() => T);
 
-const isLive = <T>(value: Live<T>): value is () => T => typeof value === 'function';
+function isLive<T>(value: Live<T>): value is () => T {
+  return typeof value === 'function';
+}
 
 export function get<T>(value: Live<T>): T {
   return isLive(value) ? value() : value;
@@ -236,7 +238,7 @@ export function createContext<T>(fallback: T) {
       const contexts = getContexts() as Record<symbol, T>;
       return key in contexts ? contexts[key] : fallback;
     },
-    give: <R>(value: T, build: () => R): R => {
+    give<R>(value: T, build: () => R): R {
       const { contexts, updates, cleanups } = getView();
       const inner = Object.create(contexts, { [key]: { value } });
       return buildIn({ contexts: inner, updates, cleanups }, build);

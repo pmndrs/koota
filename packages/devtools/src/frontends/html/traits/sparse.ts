@@ -7,7 +7,8 @@ import type { Child } from '../ui/view';
 
 /** The sparse traits of the entities in some rows, by the one that most of them have. */
 export function describeSparse(world: World, entities: readonly Entity[]) {
-  const [[trait, count], ...others] = readSparseCounts(world, entities);
+  const counts = [...readSparseCounts(world, entities)].sort((a, b) => b[1] - a[1]);
+  const [[trait, count], ...others] = counts;
   const text = `${getTraitName(trait)}, ${formatCount(count)} of ${formatAmount(entities.length, 'row')}`;
   return others.length > 0 ? `${text}, ${formatAmount(others.length, 'more trait')}` : text;
 }

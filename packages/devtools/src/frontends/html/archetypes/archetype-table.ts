@@ -1,8 +1,7 @@
-import { membershipRevision } from '../../../changes/revision';
 import type { Archetype } from '../../../archetypes/archetypes';
 import { readRowSize } from '../../../storage/memory';
 import { findHolders } from '../../../storage/storage';
-import { followVersion } from '../app-data';
+import { followRows } from '../app-data';
 import { getAppWorld } from '../app-world';
 import { describeSparse } from '../traits/sparse';
 import { TableBar, type TablePart } from '../ui/bar';
@@ -21,9 +20,9 @@ export function ArchetypeTable(archetype: Archetype): HTMLElement {
   const world = getAppWorld();
   const used = () => archetype.entities.length;
   const capacity = () => archetype.capacity;
-  const getVersion = followVersion(world, membershipRevision);
+  const getRows = followRows(world, () => [archetype]);
   const holders = derive(
-    () => [getVersion()],
+    () => [getRows()],
     () => findHolders(world, archetype.entities, used() / capacity())
   );
 

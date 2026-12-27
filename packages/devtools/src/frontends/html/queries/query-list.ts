@@ -3,7 +3,7 @@ import { followQueries } from '../app-data';
 import { getAppWorld } from '../app-world';
 import { createKeptState } from '../ui/kept-state';
 import { PageBody, PageHeader } from '../ui/page';
-import { once } from '../ui/refresh';
+import { derive } from '../ui/refresh';
 import { TextInput } from '../ui/text-input';
 import type { Child } from '../ui/view';
 import { VirtualList } from '../ui/virtual-list';
@@ -21,10 +21,10 @@ export function WorldQueryList(): Child {
   const world = getAppWorld();
   const queries = followQueries(world);
   const text = createKeptState('search', '');
-  const getMatches = once(() =>
-    queries().filter((query) =>
-      getQueryName(world, query).toLowerCase().includes(text().toLowerCase())
-    )
+  const getMatches = derive(
+    () => [queries(), text().toLowerCase()],
+    (queries, text) =>
+      queries.filter((query) => getQueryName(world, query).toLowerCase().includes(text))
   );
 
   return [

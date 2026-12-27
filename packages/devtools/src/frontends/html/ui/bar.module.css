@@ -7,12 +7,21 @@
   overflow: hidden;
 }
 
+.bar > * {
+  width: 100%;
+  transform-origin: left;
+}
+
 .used {
   background: var(--accent);
 }
 
 .level {
   background: var(--text-secondary);
+}
+
+.slices {
+  color: var(--sparse);
 }
 
 /* As many slices as there are, down to a pixel each */

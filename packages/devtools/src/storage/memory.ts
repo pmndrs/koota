@@ -16,24 +16,26 @@ export interface Size {
 }
 
 type TraitInstance = Archetype['instances'][number];
-type Column = ArrayLike<unknown> | undefined;
+/** The values of a field in pages, each of an archetype or of 1024 entity ids. */
+type Column = readonly (ArrayLike<unknown> | undefined)[];
 
-/** The columns of a trait in one of its pages, which is an archetype or 1024 entity ids. */
-function getColumns({ store }: TraitInstance, page: number): Column[] {
-  // A trait that stores whole objects has one column for them.
-  const fields: Column[][] = Array.isArray(store) ? [store] : Object.values(store);
-  return fields.map((pages) => pages[page]);
+/** The columns of a trait. One that stores whole objects has a single one for them. */
+function getColumns({ store }: TraitInstance): Column[] {
+  return Array.isArray(store) ? [store] : Object.values(store);
 }
 
-function measure(columns: Column[]): Size {
+function measure(columns: Column[], pages: readonly number[]): Size {
   const size = { bytes: 0, isEstimate: false };
   for (const column of columns) {
-    if (column === undefined || column.length === 0) continue;
-    if (ArrayBuffer.isView(column)) {
-      size.bytes += column.byteLength;
-    } else {
-      size.bytes += column.length * 8;
-      size.isEstimate = true;
+    for (const id of pages) {
+      const page = column[id];
+      if (page === undefined || page.length === 0) continue;
+      if (ArrayBuffer.isView(page)) {
+        size.bytes += page.byteLength;
+      } else {
+        size.bytes += page.length * 8;
+        size.isEstimate = true;
+      }
     }
   }
   return size;
@@ -49,7 +51,7 @@ export function sumSizes(sizes: (Size | null)[]): Size {
 }
 
 export function readTableSize({ id, instances }: Archetype): Size {
-  return measure(instances.flatMap((instance) => getColumns(instance, id)));
+  return measure(instances.flatMap(getColumns), [id]);
 }
 
 /** What each row of a table takes, which is the same for all of its entities. */
@@ -60,12 +62,11 @@ export function readRowSize(archetype: Archetype): Size {
 
 /** Whether a table refers to objects, which its size leaves out. */
 export function hasObjects({ id, instances }: Archetype): boolean {
-  return instances
-    .flatMap((instance) => getColumns(instance, id))
-    .some(
-      (column) =>
-        Array.isArray(column) && column.some((value) => typeof value === 'object' && value !== null)
-    );
+  return instances.flatMap(getColumns).some((column) => {
+    // The values of a column are alike, so the first one there is tells.
+    const page = column[id];
+    return Array.isArray(page) && typeof page.find((value) => value != null) === 'object';
+  });
 }
 
 /**
@@ -79,10 +80,5 @@ export function readSparseSize(world: World, trait: Trait): Size | null {
   if (instance === undefined || getTraitType(trait) === 'id') return null;
   if (relation !== null && !relation[$internal].exclusive) return null;
 
-  return measure(
-    entityIndex.ownedPages.flatMap((page) => [
-      ...getColumns(instance, page),
-      instance.relationTargets?.[page],
-    ])
-  );
+  return measure([...getColumns(instance), instance.relationTargets ?? []], entityIndex.ownedPages);
 }

@@ -102,9 +102,20 @@ export interface Holders {
 }
 
 /**
+ * Cuts entities into even slices, from the start of each to its end. The part of the panel that
+ * their bar takes, from 0 to 1, decides how fine the slices are.
+ */
+function cutEntities({ length }: readonly Entity[], width: number): [start: number, end: number][] {
+  const slices = Math.min(length, Math.ceil(96 * width));
+  return Array.from({ length: slices }, (_, slice) => [
+    Math.floor((slice * length) / slices),
+    Math.floor(((slice + 1) * length) / slices),
+  ]);
+}
+
+/**
  * Finds which of the entities have sparse traits, any or one of those given, to be drawn as marks
- * along a bar. The part of the panel that the bar takes, from 0 to 1, decides how fine the slices
- * are.
+ * along a bar.
  */
 export function findHolders(
   world: World,
@@ -113,11 +124,8 @@ export function findHolders(
   traits?: Trait[]
 ): Holders {
   const countSparse = createSparseCounter(world, traits);
-  const slices = Math.min(entities.length, Math.ceil(96 * width));
   let count = 0;
-  const shares = Array.from({ length: slices }, (_, slice) => {
-    const start = Math.floor((slice * entities.length) / slices);
-    const end = Math.floor(((slice + 1) * entities.length) / slices);
+  const shares = cutEntities(entities, width).map(([start, end]) => {
     const held = countSparse(entities, start, end);
     count += held;
     return held / (end - start);
@@ -125,15 +133,34 @@ export function findHolders(
   return { count, shares };
 }
 
-/** The sparse traits that entities have, the most common first, each with who has it. */
-export function readSparseHolders(world: World, entities: readonly Entity[]): [Trait, Holders][] {
-  return readSparseCounts(world, entities).map(([trait]) => [
-    trait,
-    findHolders(world, entities, 1, [trait]),
-  ]);
+/**
+ * The sparse traits that entities have, the most common first, each with who has it. The entities
+ * are gone over once for all of the traits.
+ */
+export function readSparseHolders(
+  world: World,
+  entities: readonly Entity[],
+  width = 1
+): [Trait, Holders][] {
+  const holders = new Map<Trait, Holders>();
+  const slices = cutEntities(entities, width);
+  slices.forEach(([start, end], slice) => {
+    for (const [trait, held] of readSparseCounts(world, entities, start, end)) {
+      let ofTrait = holders.get(trait);
+      if (!ofTrait) holders.set(trait, (ofTrait = { count: 0, shares: slices.map(() => 0) }));
+      ofTrait.count += held;
+      ofTrait.shares[slice] = held / (end - start);
+    }
+  });
+  return [...holders].sort(([a, inA], [b, inB]) => inB.count - inA.count || a.id - b.id);
 }
 
-/** How many targets the entities of the world have together. An exclusive relation has one each. */
+/** Whether an entity can have several targets of a relation at once. */
+export function hasManyTargets(trait: Trait): boolean {
+  return trait[$internal].relation?.[$internal].exclusive === false;
+}
+
+/** How many targets the entities of the world have together. */
 export function readLinkCount(world: World, trait: Trait): number {
   const { traitInstances, entityIndex } = world[$internal];
   const pages = traitInstances[trait.id]?.relationTargets;

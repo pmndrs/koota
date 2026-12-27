@@ -4,7 +4,7 @@ import { readQueryArchetypes } from '../../../queries/queries';
 import { hasObjects, readRowSize, readTableSize } from '../../../storage/memory';
 import type { Holders } from '../../../storage/storage';
 import { getTraitColumns } from '../../../traits/trait-info';
-import { followArchetypeSparse, followQueries } from '../app-data';
+import { followQueries, followSparseHolders } from '../app-data';
 import { getAppWorld } from '../app-world';
 import { EntityList } from '../entities/entity-list';
 import { PageTitle } from '../page-title';
@@ -24,7 +24,7 @@ import { ArchetypeTable } from './archetype-table';
 export function ArchetypeDetail(archetype: Archetype): Child {
   const world = getAppWorld();
   const traits = getArchetypeTraits(archetype);
-  const sparse = followArchetypeSparse(world, archetype);
+  const sparse = followSparseHolders(world, [archetype]);
   const queries = followQueries(world);
   const getQueries = once(() =>
     queries().filter((query) => readQueryArchetypes(world, query).includes(archetype))
