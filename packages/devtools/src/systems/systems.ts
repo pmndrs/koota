@@ -1,4 +1,4 @@
-import { system, whenSettled, type World } from '@koota/core';
+import { system, type World } from '@koota/core';
 import { getFollowedWorld } from '../worlds/inspected-world';
 import { subscribeFollowed } from '../worlds/systems';
 import { AppWorld } from '../worlds/traits';
@@ -22,7 +22,7 @@ export function subscribeRecording(world: World) {
     world.add(followed, Recording(recordSystems(app, world.has(RecordsSystems))));
   };
   subscribeFollowed(world, update);
-  const measure = whenSettled(() => getRecording(world)?.measure(world.has(RecordsSystems)));
+  const measure = world.whenSettled(() => getRecording(world)?.measure(world.has(RecordsSystems)));
   world.onAdd(RecordsSystems, measure);
   world.onRemove(RecordsSystems, measure);
   // Also when the app no longer lists the world.
