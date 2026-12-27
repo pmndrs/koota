@@ -107,8 +107,9 @@ export function takesEvery(ctx: WorldContext, shape: TargetShape, bucket: Relati
   const outside = shape.outside;
   if (outside.length > bucket.length) return false;
   const slot = marks.slot;
-  let every = true;
-  for (let i = 0; i < outside.length; i++) if (outside[i].markCounts[slot] !== 0) every = false;
+  let i = 0;
+  while (i < outside.length && outside[i].markCounts[slot] === 0) i++;
+  const every = i === outside.length;
   shape.every = every;
   shape.everyAt = stamp;
   return every;

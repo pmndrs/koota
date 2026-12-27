@@ -20,6 +20,10 @@ import type { Archetype, ArchetypeGraph, MarkedRows, MarkReaders, MarkTest, RowM
  * The entity's mask stays the record of what it holds. The marks are an index over it in row
  * order, which follows every change of the trait and every row that moves. A bit past the last
  * row is always zero.
+ *
+ * An archetype's count of marks changes with a row, which advances the graph's revision, or on
+ * a row that stays, which advances the trait's count of changes. A reader keeps what it worked
+ * out of the counts under the two.
  */
 
 /**

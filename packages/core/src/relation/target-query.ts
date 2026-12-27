@@ -16,17 +16,13 @@ import type { Relation } from './types';
  * so development runs the code production does.
  */
 export function createTargetQuery(terms: TargetTerms, first: boolean, alone?: Relation<Trait>) {
-  return first
-    ? (world: World, target: Entity) => {
-        const ctx = findContext(world, target);
-        if (ctx === undefined) return world.queryFirst(...terms(target));
-        return ctx.runTargetQueryFirst(ctx, terms, target, alone);
-      }
-    : createTargetSite(terms);
-}
-
-/** Each place in the code keeps what its last run found. See TargetSite. */
-function createTargetSite(terms: TargetTerms) {
+  if (first) {
+    return (world: World, target: Entity) => {
+      const ctx = findContext(world, target);
+      if (ctx === undefined) return world.queryFirst(...terms(target));
+      return ctx.runTargetQueryFirst(ctx, terms, target, alone);
+    };
+  }
   const site: TargetSite = { root: null, system: null, shape: null, binding: null };
   return (world: World, target: Entity) => {
     const ctx = findContext(world, target);
