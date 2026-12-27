@@ -64,3 +64,9 @@ export function destructuresScalars(node: Node, info: Definition) {
     )
   );
 }
+
+/** Whether a ?. in a call or in what it is called on can skip it. */
+export function chained(node: ESTree.Node): boolean {
+  if (node.type === 'MemberExpression') return node.optional || chained(node.object);
+  return node.type === 'CallExpression' && (node.optional || chained(node.callee));
+}

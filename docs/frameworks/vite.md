@@ -242,7 +242,7 @@ export const move = system((world) => {
 ```
 
 > [!NOTE]
-> The plugin looks inside a function passed directly to a top-level `system()` or `createActions()` declaration. In TypeScript it also looks inside a top-level function whose first parameter is typed `World`. It knows the traits defined earlier in the file and those imported by name from a relative file that imports only packages or files that themselves import only packages. The plugin warns about a file of traits that imports more than that. An `import type` does not count.
+> The plugin looks inside a function passed directly to a top-level `system()` or `createActions()` declaration. In TypeScript it also looks inside a top-level function whose first parameter is typed `World`. [Spawns](#spawns) are optimized anywhere. It knows the traits defined earlier in the file and those imported by name from a relative file that imports only packages or files that themselves import only packages. The plugin warns about a file of traits that imports more than that. An `import type` does not count.
 
 ### Queries and callbacks
 
@@ -302,14 +302,23 @@ world.lookupAll(Team(key)) // returns the shared array
 
 ### Spawns
 
-Spawning a fixed list of traits writes the values straight to storage, with no object for each config.
+Spawning a fixed list of traits writes the values straight to storage, with no object for each config. This works wherever the spawn stands and wherever its world comes from.
 
 ```ts
-world.spawn(Position({ x }), Velocity, ChildOf(parent))
+for (const enemy of level.enemies) {
+  const speed = enemy.boss ? 1 : 2
+  world.spawn(Position({ x: enemy.x }), Velocity({ x: speed }), ChildOf(parent))
+}
+```
+
+A loop that only counts and spawns the same traits with their defaults adds all of its entities at once. The bounds, the world and the traits have to be names that are never reassigned, and a bound can be a number.
+
+```ts
+for (let i = 0; i < count; i++) world.spawn(Position, Velocity)
 ```
 
 > [!NOTE]
-> An argument can be a trait or a state, bare or called with one value, a machine or a pair. An ordered relation, a spread or a list that names something twice is left as written.
+> An argument can be a trait or a state, bare or called with one value, a machine or a pair. A config made before the spawn, an ordered relation, a spread outside such a loop or a list that names something twice is left as written. The entities of a loop are added one by one while a subscriber or a query listener hears of them, inside a walk or `world.defer`, and when a default is made by a function.
 
 ### Tuple elements
 
@@ -351,7 +360,7 @@ koota({ optimize: { queries: { reads: false } } })
 | `queries.reads` | Infers `R` for a trait a walk only reads                                           |
 | `callbacks`     | Makes a walk's callback once and keeps a running total in a field                  |
 | `entities`      | Reads a record of an entity through the walk's cursor or a reader for the trait    |
-| `spawns`        | Spawns a fixed list of traits without creating configs                             |
+| `spawns`        | Spawns a fixed list of traits without creating configs, and a loop of them at once |
 | `targets`       | Looks up a relation query by its target                                            |
 | `lookups`       | Looks up the owners of a key without a new array each time                         |
 | `tuples`        | Compiles `at` and `set` with an index inside the tuple to the element itself       |

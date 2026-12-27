@@ -1,4 +1,5 @@
 import { createOwnParameters, createOwnQuery } from './query/query';
+import { spawnRows } from './entity/spawn-rows';
 import { createOwnersReader } from './identifier/owners-reader';
 import { eachColumns, eachMarked, selectOwn } from './query/view';
 import { createPairAdder, createPairRemover } from './relation/pair-ops';
@@ -29,4 +30,5 @@ export const $compiler = {
   eachMarked,
   readsCopies,
   selectOwn,
+  spawnRows,
 };

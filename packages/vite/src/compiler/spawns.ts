@@ -1,6 +1,7 @@
 import type { ESTree } from 'vite';
-import type { Compilation, Host } from './types.ts';
-import { method } from './uses.ts';
+import type { Node } from 'estree';
+import type { Compilation } from './types.ts';
+import { chained, method } from './uses.ts';
 
 /**
  * The values of a literal by field, in the order they run, when each can be passed on its own.
@@ -29,25 +30,27 @@ function literalFields(node: ESTree.Expression) {
 /**
  * Spawns a fixed list of traits through a function made for that list, which takes the values
  * by position. The values stay where they are, so they run in the same order and can hold
- * code that is optimized in turn.
+ * code that is optimized in turn. The traits decide, so a spawn can stand anywhere and take its
+ * world from anywhere. The function finds out when it runs whether it was given one.
  *
- * This runs before any other rewrite of the function, since the others attach to the text
+ * This runs before any other rewrite around the call, since the others attach to the text
  * around the values.
  */
 export function compileSpawn(
-  { module, emit, positional }: Compilation,
-  host: Host,
+  { module, emit, positional, spawns }: Compilation,
   call: ESTree.CallExpression
 ) {
   const { callee, arguments: args } = call;
   if (
-    call.optional ||
     !args.length ||
     callee.type !== 'MemberExpression' ||
     method(callee) !== 'spawn' ||
-    module.variables.get(callee.object) !== host.world
+    callee.object.type === 'Super' ||
+    chained(call) ||
+    spawns.has(call)
   )
     return;
+  spawns.add(call);
   const traits = new Set<string>();
   const terms: string[] = [];
   const values: ESTree.Expression[] = [];
@@ -75,9 +78,15 @@ export function compileSpawn(
     const names = [...(fields?.keys() ?? [])].map((name) => JSON.stringify(name));
     terms.push(`[${[trait.name, ...names].join(', ')}]`);
   }
+  // The function is made where the last of its traits is, or by its first use when that can come
+  // sooner.
+  const names = [...traits];
+  const start = Math.max(module.start, ...names.map((name) => module.readyAt.get(name) ?? 0));
+  const lazy =
+    names.some((name) => module.late.has(name)) || module.runsEarly(call as unknown as Node);
   const key = `${emit.helper('$compiler')}.createSpawner(${terms.join(', ')})`;
   let from = call.start;
-  let code = `${emit.lift(host.start, key, undefined, host.lazy)}(${emit.text(callee.object)}`;
+  let code = `${emit.lift(start, key, undefined, lazy)}(${emit.text(callee.object)}`;
   for (const value of values) {
     positional.add(value);
     // The range of a value leaves out its parentheses, which only a sequence needs here.
@@ -87,4 +96,46 @@ export function compileSpawn(
     code = sequence ? ')' : '';
   }
   emit.output.overwrite(from, call.end, code + ')');
+}
+
+/**
+ * Lets a loop that only counts and spawns the same traits start behind the rows that can be added
+ * at once. Nothing else runs in between, and what the loop names has one value for as long as it
+ * runs.
+ */
+export function compileSpawnLoop({ module, emit, spawns }: Compilation, loop: ESTree.ForStatement) {
+  if (spawns.has(loop)) return;
+  spawns.add(loop);
+  const { init, test, update, body } = loop;
+  if (init?.type !== 'VariableDeclaration' || init.declarations.length !== 1) return;
+  const [{ id, init: from }] = init.declarations;
+  if (id.type !== 'Identifier' || init.kind !== 'let' || !from) return;
+  const counts = (node: ESTree.Node) => node.type === 'Identifier' && node.name === id.name;
+  const settled = (node: ESTree.Node) => {
+    const variable = node.type === 'Identifier' ? module.variables.get(node) : undefined;
+    return (
+      !!variable && !counts(node) && variable.references.every((ref) => !ref.isWrite() || ref.init)
+    );
+  };
+  const number = (node: ESTree.Node) =>
+    settled(node) || (node.type === 'Literal' && typeof node.value === 'number');
+  if (!number(from) || test?.type !== 'BinaryExpression' || test.operator !== '<') return;
+  if (!counts(test.left) || !number(test.right)) return;
+  if (update?.type !== 'UpdateExpression' || update.operator !== '++') return;
+  if (!counts(update.argument)) return;
+  const only = body.type === 'BlockStatement' && body.body.length === 1 ? body.body[0] : body;
+  const call = only.type === 'ExpressionStatement' ? only.expression : undefined;
+  if (call?.type !== 'CallExpression' || chained(call) || !call.arguments.length) return;
+  const { callee, arguments: args } = call;
+  if (callee.type !== 'MemberExpression' || method(callee) !== 'spawn') return;
+  if (!settled(callee.object)) return;
+  if (!args.every((arg) => settled(arg.type === 'SpreadElement' ? arg.argument : arg))) return;
+  const names = args.map((arg) => emit.text(arg)).join(', ');
+  const to = emit.text(test.right);
+  const bounds = `${emit.text(from)}, ${to}`;
+  // A short loop is left alone, which it finds out here rather than in a call.
+  emit.output.appendLeft(
+    from.start,
+    `${to} > 16 ? ${emit.helper('$compiler')}.spawnRows(${emit.text(callee.object)}, ${bounds}, [${names}]) : `
+  );
 }

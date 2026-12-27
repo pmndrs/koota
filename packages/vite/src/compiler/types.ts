@@ -253,6 +253,8 @@ export type Compilation = {
    * Columns reads each from its column, and no reader is made for one.
    */
   projected: WeakSet<Node>;
+  /** The spawns and the loops around them that were read, compiled or not. */
+  spawns: WeakSet<ESTree.CallExpression | ESTree.ForStatement>;
   /**
    * Written by callbacks: the running totals kept in a field, each with the field's name. A
    * kernel keeps one in a local while it runs.

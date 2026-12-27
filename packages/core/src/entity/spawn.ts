@@ -1,5 +1,7 @@
+import { isArchetypeQuiet } from '../archetype/graph';
 import { holdPlacedTrait, placeWithOneTrait } from '../archetype/move';
 import { placeRow } from '../archetype/rows';
+import type { Archetype } from '../archetype/types';
 import { publishBatch } from '../command/batch';
 import { deferCommand, runRootCommand } from '../command/buffer';
 import { reserveIdentifiers, reserveIdentifier } from '../identifier/reservation';
@@ -92,6 +94,15 @@ function applySpawn(
   }
 
   publishPlaced(ctx, entity, single);
+}
+
+/** Whether nobody is to be told of an entity with the traits of an archetype. */
+export function isSpawnQuiet(ctx: WorldContext, archetype: Archetype) {
+  return (
+    isArchetypeQuiet(archetype) &&
+    ctx.notQueries.length === 0 &&
+    ctx.entitySpawnSubscriptions.size === 0
+  );
 }
 
 /** Makes an entity whose row is written alive and tells whoever listens. */

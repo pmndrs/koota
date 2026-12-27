@@ -193,6 +193,28 @@ export function compileRowFillDefaults(
   return (set.fillDefaults = ensureFillDefaultFactory(strides, layout)(columns, defaults));
 }
 
+/** Fills the rows from first to end with the constant defaults of their traits, by column. */
+export function fillDefaultRows(
+  traits: TraitInstance[],
+  archetype: number,
+  first: number,
+  end: number
+) {
+  for (const { schema, store } of traits) {
+    for (const key in store as Record<string, Column[]>) {
+      const column = (store as Record<string, Column[]>)[key][archetype] as unknown[];
+      const value = fieldDefault((schema as Record<string, unknown>)[key]);
+      const elements = Array.isArray(value) ? value : [value];
+      const stride = elements.length;
+      if (elements.every((element) => element === elements[0])) {
+        column.fill(elements[0], first * stride, end * stride);
+        continue;
+      }
+      for (let i = first * stride; i < end * stride; i++) column[i] = elements[i % stride];
+    }
+  }
+}
+
 /** One copier and swapper source per column layout. */
 const rowCopiers = new Map<string, ColumnSet['copy']>();
 const rowSwapperFactories = new Map<

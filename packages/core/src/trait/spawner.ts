@@ -37,7 +37,8 @@ function isPairMaker(term: Trait | Relation | Identifier): term is Relation | Id
  *
  * World.spawn itself runs the first spawn in each world, which registers the traits. It also
  * takes a spawn that has to wait for a walk or a hook and one that places a trait stored by
- * entity id. Every build spawns this way, so development runs the code production does.
+ * entity id. What is no world gets the call as it was written. Every build spawns this way, so
+ * development runs the code production does.
  */
 export function createSpawner(...terms: SpawnTerm[]) {
   const named = terms.map((term) => (Array.isArray(term) ? term[0] : term));
@@ -61,12 +62,16 @@ export function createSpawner(...terms: SpawnTerm[]) {
     'internal',
     'traits',
     'site',
-    `return function (world${params}) {
-      var ctx = world[internal], compiled = ctx.spawnPlans.spawners[${site.id}];
-      if (compiled && ctx.deferDepth === 0) return compiled(ctx${params});
+    `function spawn(world, ctx${params}) {
       var entity = ${spawn};
-      if (compiled === undefined) ctx.compileSpawner(ctx, site);
+      if (ctx !== undefined && ctx.spawnPlans.spawners[${site.id}] === undefined) ctx.compileSpawner(ctx, site);
       return entity;
+    }
+    return function (world${params}) {
+      var ctx = world[internal], compiled;
+      return ctx !== undefined && ctx.deferDepth === 0 && (compiled = ctx.spawnPlans.spawners[${site.id}])
+        ? compiled(ctx${params})
+        : spawn(world, ctx${params});
     };`
   )($internal, traits, site);
 }
