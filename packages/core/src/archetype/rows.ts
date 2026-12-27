@@ -104,6 +104,7 @@ function removeRow(graph: ArchetypeGraph, archetype: Archetype, row: number) {
   for (let i = 0; i < clears.length; i++) clears[i](id, last, clearStores[i]);
   if (archetype.markCount !== 0) swapMarks(archetype, row, last);
   archetype.version++;
+  archetype.moves++;
 }
 
 /**
@@ -153,6 +154,7 @@ export function orderRows(graph: ArchetypeGraph, archetype: Archetype, order: re
     pages[eid >>> 10][((eid & 1023) << 1) + 1] = i;
   }
   archetype.version++;
+  archetype.moves++;
   return true;
 }
 
