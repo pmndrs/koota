@@ -50,6 +50,22 @@ export function activateEntity(index: EntityIndex, entity: Entity) {
   if (index.dense[first] !== entity) moveReservation(index, entity, first);
 }
 
+/**
+ * Makes a number of new entities alive while no reservation is pending, and returns where the
+ * first is listed. The ids are all taken first, so running out of them leaves none behind.
+ */
+export function activateEntities(index: EntityIndex, count: number): number {
+  const first = index.aliveCount;
+  try {
+    for (let i = 0; i < count; i++) reserveEntity(index);
+  } catch (error) {
+    index.allocatedCount = first;
+    throw error;
+  }
+  index.aliveCount = first + count;
+  return first;
+}
+
 function moveReservation(index: EntityIndex, entity: Entity, first: number) {
   const slot = index.sparse[getEntityId(entity)];
   const other = index.dense[first];

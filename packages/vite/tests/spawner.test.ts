@@ -123,13 +123,14 @@ it('spawns from wherever a world is at hand', async () => {
   const core = await import('@koota/core');
   const { app, code } = await compileWith(core)(`
     import {createWorld, trait} from 'koota'
-    export const Position=trait({x:0}), IsEnemy=trait()
+    export const Position=trait({x:0}), IsEnemy=trait(), InLevel=trait(()=>({level:null}))
     export const world=createWorld()
     export const fromList=(points)=>points.map((point)=>world.spawn(Position(point), IsEnemy))
     export class Level {
       world = world
       add(x) { return this.world.spawn(Position({ x })) }
     }
+    export const follow=(entity)=>entity.get(InLevel).level.world.spawn(Position({ x: entity.get(Position).x }), IsEnemy)
     export const pool={ spawned: [], spawn(...traits) { this.spawned.push(traits); return this } }
     export const fromPool=()=>pool.spawn(IsEnemy)
   `);
@@ -138,6 +139,8 @@ it('spawns from wherever a world is at hand', async () => {
   expect(enemies.map((entity: any) => entity.get(app.Position).x)).toEqual([1, 2]);
   expect(app.world.query(app.Position, app.IsEnemy).length).toBe(2);
   expect(new app.Level().add(3).get(app.Position)).toEqual({ x: 3 });
+  const leader = app.world.spawn(app.Position({ x: 4 }), app.InLevel({ level: new app.Level() }));
+  expect(app.follow(leader).get(app.Position)).toEqual({ x: 4 });
   // Something else with a spawn of its own gets the call as it is written.
   expect(app.fromPool()).toBe(app.pool);
   expect(app.pool.spawned).toEqual([[app.IsEnemy]]);

@@ -27,11 +27,18 @@ function literalFields(node: ESTree.Expression) {
   return fields;
 }
 
+/** Whether a receiver is a name or a field of one, which no other rewrite changes. */
+function isPath(node: ESTree.Expression | ESTree.Super): boolean {
+  if (node.type === 'TSNonNullExpression') return isPath(node.expression);
+  if (node.type === 'MemberExpression') return !node.computed && isPath(node.object);
+  return node.type === 'Identifier' || node.type === 'ThisExpression';
+}
+
 /**
  * Spawns a fixed list of traits through a function made for that list, which takes the values
  * by position. The values stay where they are, so they run in the same order and can hold
- * code that is optimized in turn. The traits decide, so a spawn can stand anywhere and take its
- * world from anywhere. The function finds out when it runs whether it was given one.
+ * code that is optimized in turn. The traits decide, so a spawn can stand anywhere and its world
+ * can be any name or field. The function finds out when it runs whether it was given one.
  *
  * This runs before any other rewrite around the call, since the others attach to the text
  * around the values.
@@ -45,7 +52,7 @@ export function compileSpawn(
     !args.length ||
     callee.type !== 'MemberExpression' ||
     method(callee) !== 'spawn' ||
-    callee.object.type === 'Super' ||
+    !isPath(callee.object) ||
     chained(call) ||
     spawns.has(call)
   )
@@ -131,11 +138,14 @@ export function compileSpawnLoop({ module, emit, spawns }: Compilation, loop: ES
   if (!settled(callee.object)) return;
   if (!args.every((arg) => settled(arg.type === 'SpreadElement' ? arg.argument : arg))) return;
   const names = args.map((arg) => emit.text(arg)).join(', ');
-  const to = emit.text(test.right);
-  const bounds = `${emit.text(from)}, ${to}`;
-  // A short loop is left alone, which it finds out here rather than in a call.
+  const [start, to] = [emit.text(from), emit.text(test.right)];
+  // A short loop is left alone, which it finds out here rather than in a call. A start that is a
+  // name can be anything a loop counts from, so it is compared and not calculated with.
+  const long =
+    from.type === 'Literal' ? `${to} > ${Number(from.value) + 16}` : `${to} > 16 && ${to} > ${start}`;
+  const bounds = `${emit.text(callee.object)}, ${start}, ${to}`;
   emit.output.appendLeft(
     from.start,
-    `${to} > 16 ? ${emit.helper('$compiler')}.spawnRows(${emit.text(callee.object)}, ${bounds}, [${names}]) : `
+    `${long} ? ${emit.helper('$compiler')}.spawnRows(${bounds}, [${names}]) : `
   );
 }

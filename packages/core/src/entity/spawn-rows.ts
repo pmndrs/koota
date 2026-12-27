@@ -4,7 +4,7 @@ import { $internal } from '../internal';
 import { fillDefaultRows } from '../storage/table';
 import type { ConfigurableTrait } from '../trait/types';
 import type { World, WorldContext } from '../world/types';
-import { activateEntity, reserveEntity } from './entity-index';
+import { activateEntities } from './entity-index';
 import { isSpawnQuiet } from './spawn';
 import { getSpawnPlan } from './spawn-plan';
 
@@ -30,7 +30,7 @@ export function spawnRows(
   for (const trait of traits) {
     if (typeof trait !== 'function' || trait[$internal]?.kind !== 'trait') return from;
   }
-  const { archetype, instances } = getSpawnPlan(ctx, traits.slice());
+  const { archetype, instances } = getSpawnPlan(ctx, traits);
   if (
     archetype.instances.length !== instances.length ||
     !instances.every(({ context }) => context.direct) ||
@@ -40,10 +40,8 @@ export function spawnRows(
 
   makeRoom(archetype, count);
   const { entityIndex: index, archetypes: graph } = ctx;
-  const alive = index.aliveCount;
   const first = archetype.entities.length;
-  for (let i = 0; i < count; i++) activateEntity(index, reserveEntity(index));
-  placeRows(graph, archetype, index.dense, alive, count);
+  placeRows(graph, archetype, index.dense, activateEntities(index, count), count);
   fillDefaultRows(instances, archetype.id, first, first + count);
   for (const instance of instances) instance.version++;
   if (ctx.unsettled) settleWorld(ctx);

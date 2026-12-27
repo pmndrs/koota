@@ -210,7 +210,10 @@ export function fillDefaultRows(
         column.fill(elements[0], first * stride, end * stride);
         continue;
       }
-      for (let i = first * stride; i < end * stride; i++) column[i] = elements[i % stride];
+      for (let c = 0; c < stride; c++) {
+        const element = elements[c];
+        for (let i = first * stride + c; i < end * stride; i += stride) column[i] = element;
+      }
     }
   }
 }

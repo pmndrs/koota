@@ -302,7 +302,7 @@ world.lookupAll(Team(key)) // returns the shared array
 
 ### Spawns
 
-Spawning a fixed list of traits writes the values straight to storage, with no object for each config. This works wherever the spawn stands and wherever its world comes from.
+Spawning a fixed list of traits writes the values straight to storage, with no object for each config. This works anywhere in a module. The world can be any name or field, such as `world`, `this.world` or `level.world`.
 
 ```ts
 for (const enemy of level.enemies) {
@@ -318,7 +318,7 @@ for (let i = 0; i < count; i++) world.spawn(Position, Velocity)
 ```
 
 > [!NOTE]
-> An argument can be a trait or a state, bare or called with one value, a machine or a pair. A config made before the spawn, an ordered relation, a spread outside such a loop or a list that names something twice is left as written. The entities of a loop are added one by one while a subscriber or a query listener hears of them, inside a walk or `world.defer`, and when a default is made by a function.
+> An argument can be a trait or a state, bare or called with one value, a machine or a pair. A config made before the spawn, a world that a call returns, an ordered relation, a spread outside such a loop or a list that names something twice is left as written. The entities of a loop are added one by one while a subscriber or a query listener hears of them, inside a walk or `world.defer`, and when a default is made by a function.
 
 ### Tuple elements
 
