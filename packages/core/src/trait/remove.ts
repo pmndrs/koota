@@ -396,8 +396,8 @@ export function detachEntityTrait(entity: Entity, trait: Trait) {
 }
 
 /**
- * The logged removal of one plain trait, for both storages. The quiet sparse path clears masks
- * and marks inline, so it needs no call of its own where the log is applied.
+ * The logged removal of one plain trait, for both storages. Table work and the unmarking of a
+ * row stay out of line, so the function is small enough to inline where the log is applied.
  */
 export function applyDetachTrait(ctx: WorldContext, entity: Entity, trait: Trait) {
   const instance = getTraitInstance(ctx.traitInstances, trait);
@@ -419,21 +419,7 @@ export function applyDetachTrait(ctx: WorldContext, entity: Entity, trait: Trait
     page[maskSlot] = mask & ~bit;
     instance.membership++;
     const marks = instance.marks;
-    if (marks !== null) {
-      const ids = marks.rows[pageIndex];
-      const slot = (eid << 22) >>> 21;
-      const archetype = marks.byId[ids[slot]];
-      const markSlot = marks.slot;
-      const row = ids[slot + 1];
-      const column = archetype.marks[markSlot];
-      const w = row >>> 5;
-      const word = column[w] & ~(1 << row);
-      column[w] = word;
-      if (word === 0) archetype.markHeads[markSlot][w >>> 5] &= ~(1 << w);
-      archetype.markCounts[markSlot]--;
-      archetype.markCount--;
-      marks.changes++;
-    }
+    if (marks !== null) unmarkRow(marks, eid);
     instance.version++;
     return;
   }
