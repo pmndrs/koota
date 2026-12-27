@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'tsdown';
 import { inlineCssModules } from './inline-css-modules.ts';
+import { minifyShaders } from './minify-shaders.ts';
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(currentDir, '..');
@@ -12,7 +13,8 @@ const CORE_ENTRIES = { '@koota/core': 'index', '@koota/core/src/isolated': 'isol
 
 /**
  * Builds both devtools entries around one panel. Core stays external, so the devtools share one
- * world instance with the host.
+ * world instance with the host. The few functions of it that are not published come along, and
+ * nothing else of the modules they are in, which would bring a second copy of most of the core.
  */
 async function bundleDevtools(): Promise<string[]> {
   console.log('\n> Bundling devtools...');
@@ -27,10 +29,15 @@ async function bundleDevtools(): Promise<string[]> {
     fixedExtension: false,
     clean: false,
     platform: 'browser',
+    minify: true,
+    outputOptions: { comments: false },
+    treeshake: {
+      moduleSideEffects: [{ test: /[\\/]core[\\/]src[\\/]/, sideEffects: false }],
+    },
     deps: { neverBundle: [...Object.keys(CORE_ENTRIES), 'react'] },
     dts: { eager: true },
     report: false,
-    plugins: [inlineCssModules()],
+    plugins: [inlineCssModules(join(ROOT, '../devtools/src')), minifyShaders()],
   });
   return bundles.flatMap(({ chunks }) => chunks.map(({ fileName }) => fileName));
 }
@@ -49,18 +56,23 @@ async function rewriteCoreImports(files: string[]) {
       let source = await readFile(file, 'utf8');
       for (const [specifier, entry] of Object.entries(CORE_ENTRIES)) {
         const target = `./${entry}.${extension}`;
-        source = source
-          .replaceAll(`'${specifier}'`, `'${target}'`)
-          .replaceAll(`"${specifier}"`, `"${target}"`);
+        // Minified code can quote with backticks.
+        for (const quote of [`'`, `"`, '`']) {
+          source = source.replaceAll(quote + specifier + quote, quote + target + quote);
+        }
       }
       await writeFile(file, source);
     })
   );
 }
 
-/** Only the component that mounts the panel in a React app needs its React. */
-function isReactEntry(name: string, specifier: string) {
-  return specifier === 'react' && name.startsWith('devtools-react.');
+/**
+ * Whether an app that has only koota has the module. Only the component that mounts the panel in a
+ * React app needs its React.
+ */
+function isThere(name: string, specifier: string) {
+  if (specifier === 'react') return name.startsWith('devtools-react.');
+  return specifier === 'koota' || specifier.startsWith('./');
 }
 
 /**
@@ -75,10 +87,12 @@ async function verifyOutput(files: string[]) {
   for (const name of files) {
     const source = await readFile(join(OUT_DIR, name), 'utf8');
 
-    for (const [, specifier] of source.matchAll(/(?:from|require\()\s*['"]([^'"]+)['"]/g)) {
+    for (const [, specifier] of source.matchAll(
+      /(?:from|require\(|import\()\s*['"`]([^'"`]+)['"`]/g
+    )) {
       if (specifier.startsWith('@koota/')) {
         problems.push(`${name}: '${specifier}' is a workspace package that is never published`);
-      } else if (!specifier.startsWith('./') && !isReactEntry(name, specifier)) {
+      } else if (!isThere(name, specifier)) {
         problems.push(`${name}: '${specifier}' is not there for an app that has only koota`);
       }
     }
