@@ -351,6 +351,7 @@ function moveRecords(
       const instance = added[i];
       if (!instance.splits) continue;
       instance.context.rowAccessors!.write?.(instance.store, to.id, row, values[i]);
+      instance.rowWritten?.(to.id, row);
     }
   }
   for (let i = 0; i < removed.length; i++) {
@@ -375,6 +376,7 @@ export function placeWithOneTrait(ctx: WorldContext, entity: Entity, trait: Trai
   else {
     const row = placeRow(graph, archetype, entity, eid);
     accessors.write?.(instance.store, archetype.id, row, record);
+    instance.rowWritten?.(archetype.id, row);
   }
   instance.version++;
   return instance;
@@ -456,6 +458,7 @@ function placeTraitRecords(
     const instance = instances[i];
     if (!instance.splits) continue;
     instance.context.rowAccessors!.write?.(instance.store, archetype.id, row, values[i]);
+    instance.rowWritten?.(archetype.id, row);
     instance.version++;
   }
 }
@@ -586,6 +589,7 @@ export function addTableTrait(
   const after = stepArchetype(graph, before, instance);
   const row = moveRow(graph, entity, getEntityId(entity), after, before, false);
   if (write !== undefined) write(instance.store, after.id, row, record);
+  instance.rowWritten?.(after.id, row);
   instance.version++;
 
   if (

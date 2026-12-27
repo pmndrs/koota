@@ -28,6 +28,7 @@ export function createArchetype(id: number, words: number[], instances: TraitIns
     markCount: 0,
     version: 0,
     moves: 0,
+    movers: undefined,
     orderedBy: undefined,
   };
 }

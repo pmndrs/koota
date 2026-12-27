@@ -329,6 +329,8 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   context: TraitContext;
   /** The context's set, kept here so a write finds it in one load from the instance. */
   set: TraitContext['set'];
+  /** Told the archetype and the row of a row the engine wrote values of the trait into. */
+  rowWritten: ((archetype: number, row: number) => void) | undefined;
   store: Store<S>;
   /** Queries with subscriptions or dependents that read this trait or its pairs. */
   subscribedQueryCount: number;
