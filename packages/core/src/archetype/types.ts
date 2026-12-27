@@ -170,6 +170,8 @@ export type ArchetypeGraph = {
 /** What a marked trait needs to find the mark of an entity: its column and the entity's row. */
 export type RowMarks = {
   slot: number;
+  /** Counts the marks set and cleared on rows that stayed where they were. */
+  changes: number;
   rows: Uint32Array[];
   byId: Archetype[];
 };

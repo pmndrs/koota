@@ -635,10 +635,8 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
       batch.hooks.length = 0;
       batch.lentTraits = undefined;
       batch.lentValues = undefined;
-      const inline = ctx.inlineQueries;
-      inline.next = null;
-      inline.params = null;
-      inline.query = null;
+      // A place in the code that kept a query of this world knows the world by this node.
+      ctx.inlineQueries = createInlineNode();
     }
     ctx.traits.clear();
     ctx.relations.length = 0;

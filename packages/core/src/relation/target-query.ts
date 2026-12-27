@@ -1,6 +1,6 @@
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
-import type { TargetTerms } from '../query/types';
+import type { TargetSite, TargetTerms } from '../query/types';
 import type { Trait } from '../trait/types';
 import type { World, WorldContext } from '../world/types';
 import type { Relation } from './types';
@@ -22,11 +22,17 @@ export function createTargetQuery(terms: TargetTerms, first: boolean, alone?: Re
         if (ctx === undefined) return world.queryFirst(...terms(target));
         return ctx.runTargetQueryFirst(ctx, terms, target, alone);
       }
-    : (world: World, target: Entity) => {
-        const ctx = findContext(world, target);
-        if (ctx === undefined) return world.query(...terms(target));
-        return ctx.runTargetQuery(ctx, terms, target);
-      };
+    : createTargetSite(terms);
+}
+
+/** Each place in the code keeps what its last run found. See TargetSite. */
+function createTargetSite(terms: TargetTerms) {
+  const site: TargetSite = { root: null, system: null, shape: null, binding: null };
+  return (world: World, target: Entity) => {
+    const ctx = findContext(world, target);
+    if (ctx === undefined) return world.query(...terms(target));
+    return ctx.runTargetQuery(ctx, terms, target, site);
+  };
 }
 
 function findContext(world: World, target: unknown): WorldContext | undefined {

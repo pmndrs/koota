@@ -601,6 +601,18 @@ export type InlineQueryNode = {
  * read is told in target-sources. A shape is the scope of its views. Their sequence is a plain
  * list, so it has no nodes.
  */
+/**
+ * What a place in the code that names a target keeps of its last run: the shape and the binding
+ * of the world and the system that ran it. The world is known by the root of its inline queries,
+ * which a reset and a destroy replace. Another world or system finds its own and takes the place.
+ */
+export type TargetSite = {
+  root: InlineQueryNode | null;
+  system: ViewBinding['system'];
+  shape: TargetShape | null;
+  binding: ViewBinding | null;
+};
+
 export type TargetShape = {
   isTracking: false;
   viewBindings: ViewBinding[];
@@ -631,6 +643,13 @@ export type TargetShape = {
    * every source passes.
    */
   outside: Archetype[];
+  /**
+   * Whether no archetype outside the query has an entity of the relation, as of the stamp. The
+   * stamp is the relation's count of mark changes plus the count of row changes, so it moves
+   * whenever a mark count can have.
+   */
+  every: boolean;
+  everyAt: number;
   /**
    * The subscribers of each target, by the page and offset of its id, and how many targets have
    * any. They hear from the write itself. One that changes a trait changes the shape's query,

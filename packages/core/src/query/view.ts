@@ -86,6 +86,7 @@ import type {
   QueryParameter,
   QueryView,
   TargetShape,
+  TargetSite,
   TargetTerms,
 } from './types';
 
@@ -675,12 +676,26 @@ function findTargetQuery(ctx: WorldContext, terms: TargetTerms, target: Entity) 
 
 /**
  * Terms of a target shape are kept once at their place in the code, for every target. Any other
- * are kept under each target.
+ * are kept under each target. A shape and its binding stay as they are for a world and a system,
+ * so the site keeps the pair it found last and a run by the same two only finds the view.
  */
-export function runTargetQuery(ctx: WorldContext, terms: TargetTerms, target: Entity) {
+export function runTargetQuery(
+  ctx: WorldContext,
+  terms: TargetTerms,
+  target: Entity,
+  site: TargetSite
+) {
+  if (site.root === ctx.inlineQueries && site.system === ctx.system) {
+    return ensureTargetView(ctx, site.shape!, site.binding!, target);
+  }
   const node = findTargetQuery(ctx, terms, target) ?? rememberTargetQuery(ctx, terms, target);
-  if (node.shape !== null) return runTargetView(ctx, node.shape, node.params!, target);
-  return runQueryInstance(ctx, node.query!, node.params!);
+  if (node.shape === null) return runQueryInstance(ctx, node.query!, node.params!);
+  const binding = bindKeptParameters(ctx, node.shape, node.params!, ctx.system);
+  site.root = ctx.inlineQueries;
+  site.system = ctx.system;
+  site.shape = node.shape;
+  site.binding = binding;
+  return ensureTargetView(ctx, node.shape, binding, target);
 }
 
 /** The relation is given when the pair is the only term, which needs no query of its own. */

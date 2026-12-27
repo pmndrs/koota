@@ -70,7 +70,7 @@ export function ensureMarks(graph: ArchetypeGraph, instance: TraitInstance): num
     node.markCounts.push(count);
     node.markCount += count;
   }
-  instance.marks = { slot, rows: graph.rows, byId: graph.byId };
+  instance.marks = { slot, changes: 0, rows: graph.rows, byId: graph.byId };
   return slot;
 }
 
@@ -141,6 +141,7 @@ export function markRow(marks: RowMarks, eid: number) {
   if (word === 0) archetype.markHeads[markSlot][w >>> 5] |= 1 << w;
   archetype.markCounts[markSlot]++;
   archetype.markCount++;
+  marks.changes++;
 }
 
 /** Clears the mark on the row of an entity that lost the trait. */
@@ -157,6 +158,7 @@ export function unmarkRow(marks: RowMarks, eid: number) {
   if (word === 0) archetype.markHeads[markSlot][w >>> 5] &= ~(1 << w);
   archetype.markCounts[markSlot]--;
   archetype.markCount--;
+  marks.changes++;
 }
 
 /**

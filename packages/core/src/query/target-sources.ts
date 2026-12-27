@@ -60,6 +60,7 @@ function flagMembers(ctx: WorldContext, shape: TargetShape) {
     shape.seen = 0;
     shape.outside = [];
   }
+  shape.everyAt = -1;
   if (shape.members.length < graph.byId.length) {
     const grown = new Uint8Array(graph.byId.length * 2);
     grown.set(shape.members);
@@ -98,12 +99,19 @@ function passes(ctx: WorldContext, shape: TargetShape, entity: Entity): boolean 
  */
 export function takesEvery(ctx: WorldContext, shape: TargetShape, bucket: RelationSources): boolean {
   ensureMembers(ctx, shape);
-  if (!shape.byArchetype || ctx.archetypes.leaving !== undefined) return false;
+  const graph = ctx.archetypes;
+  if (!shape.byArchetype || graph.leaving !== undefined) return false;
+  const marks = shape.relation.marks!;
+  const stamp = marks.changes + graph.revision;
+  if (shape.everyAt === stamp) return shape.every;
   const outside = shape.outside;
   if (outside.length > bucket.length) return false;
-  const slot = shape.relation.marks!.slot;
-  for (let i = 0; i < outside.length; i++) if (outside[i].markCounts[slot] !== 0) return false;
-  return true;
+  const slot = marks.slot;
+  let every = true;
+  for (let i = 0; i < outside.length; i++) if (outside[i].markCounts[slot] !== 0) every = false;
+  shape.every = every;
+  shape.everyAt = stamp;
+  return every;
 }
 
 /** How many sources pass. */
