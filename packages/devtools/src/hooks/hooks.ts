@@ -12,7 +12,10 @@ export interface Hook {
   /** The method that adds one, such as onAdd. */
   name: string;
   count: number;
-  /** The entities they follow, each its own. Without any they run for every entity. */
+  /**
+   * The entities they follow, each its own, which are targets on a query that names one. Without
+   * any they run for every entity.
+   */
   entities?: Entity[];
 }
 
@@ -70,10 +73,23 @@ export function readTraitHooks(world: World, trait: Trait): Hook[] {
   return [...hooks, ...readTransitionHooks(instance)].filter(isUsed);
 }
 
-export function readQueryHooks({ addSubscriptions, removeSubscriptions }: Query): Hook[] {
+/** Koota keeps the callbacks of a query that names a target by the id of the target, in pages. */
+function readTargetHooks(name: string, { targetShapes }: Query, kind: 'add' | 'remove'): Hook {
+  const pages = (targetShapes ?? []).flatMap(({ subscriptions }) => subscriptions ?? []);
+  const followed = pages.flatMap((page) => page?.filter((slot) => slot?.[kind]) ?? []);
+  return {
+    name,
+    count: followed.reduce((sum, slot) => sum + slot![kind]!.size, 0),
+    entities: [...new Set(followed.map((slot) => slot!.target))],
+  };
+}
+
+export function readQueryHooks(query: Query): Hook[] {
   return [
-    { name: 'onEnter', count: addSubscriptions?.size ?? 0 },
-    { name: 'onExit', count: removeSubscriptions?.size ?? 0 },
+    { name: 'onEnter', count: query.addSubscriptions?.size ?? 0 },
+    readTargetHooks('onEnter', query, 'add'),
+    { name: 'onExit', count: query.removeSubscriptions?.size ?? 0 },
+    readTargetHooks('onExit', query, 'remove'),
   ].filter(isUsed);
 }
 

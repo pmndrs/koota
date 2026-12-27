@@ -1,11 +1,17 @@
 import type { Trait, World } from '@koota/core';
 import type { Archetype } from '../archetypes/archetypes';
-import { type Query, readQueries, readQueryEntities } from '../queries/queries';
+import {
+  type Query,
+  readQueries,
+  readQueryEntities,
+  readSelections,
+  type Selection,
+} from '../queries/queries';
 import { devtoolsTraits } from '../tags/traits';
 import { compareTraitNames } from '../traits/trait-info';
 import type { Source } from '../source/source';
 import { readEffects } from './effects';
-import type { Recording, Selection, Step, System, SystemRecord } from './recording';
+import type { Recording, Step, System, SystemRecord } from './recording';
 
 /** The koota Vite plugin names each declaration. */
 export function getSystemName({ system, id }: SystemRecord): string {
@@ -24,9 +30,9 @@ export function countSystems(recording: Recording | undefined): number | undefin
   if (recording === undefined) return undefined;
   const { world, systems } = recording;
   if (systems.size > 0) return systems.size;
-  const isWaiting = readQueries(world).some(({ viewBindings }) =>
-    viewBindings.some((selection) => selection.system && recording.isInUse(selection))
-  );
+  const isWaiting = readQueries(world)
+    .flatMap(readSelections)
+    .some((selection) => selection.system && recording.isInUse(selection));
   return isWaiting ? undefined : 0;
 }
 
@@ -93,17 +99,17 @@ export function findHot(steps: readonly Step[]): Map<SystemRecord, number> {
 
 /** What the system asks of a query, with what it is handed for reading or for writing. */
 function getSelections(recording: Recording, { id }: SystemRecord, query: Query): Selection[] {
-  return query.viewBindings.filter(
+  return readSelections(query).filter(
     (selection) => selection.system?.id === id && recording.isInUse(selection)
   );
 }
 
 /** Koota keeps every query that has run. This leaves out those that only code from before an edit ran. */
 export function readQueriesInUse(recording: Recording): Query[] {
-  return readQueries(recording.world).filter(
-    ({ viewBindings }) =>
-      viewBindings.length === 0 || viewBindings.some((selection) => recording.isInUse(selection))
-  );
+  return readQueries(recording.world).filter((query) => {
+    const selections = readSelections(query);
+    return selections.length === 0 || selections.some((each) => recording.isInUse(each));
+  });
 }
 
 /** The queries that the system runs. */

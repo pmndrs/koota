@@ -1,11 +1,9 @@
 import { $internal, type System as AppSystem, type World } from '@koota/core';
 import { isQuery } from '@koota/core/src/query/query';
 import type { SystemWatcher } from '@koota/core/src/system/types';
-import { type Query, readQueries } from '../queries/queries';
+import { readQueries, readSelections, type Selection } from '../queries/queries';
 
 export type System = AppSystem<any[], any>;
-/** What a system asks of a query. Koota keeps one for each system and selection. */
-export type Selection = Query['viewBindings'][number];
 
 /** What one system does, wherever it is called. */
 export interface SystemRecord {
@@ -172,7 +170,7 @@ export function recordSystems(world: World, measures: boolean): Recording {
   const walked = new WeakSet<Selection>();
   /** What was walked before an edit and not since. */
   const old = new WeakSet<Selection>();
-  const selections = () => readQueries(world).flatMap(({ viewBindings }) => viewBindings);
+  const selections = () => readQueries(world).flatMap(readSelections);
   const isWalked = ({ walkBuffers }: Selection) => walkBuffers.length > 0;
   const markWalked = () => {
     for (const selection of selections()) {

@@ -657,6 +657,14 @@ describe('Devtools', () => {
     world.onChange(second, Health, onEvent);
     refresh();
     expect(getRow('onChange')).toBe('onChange2 entities');
+
+    // A query on a target of a relation follows that target.
+    const Targeting = relation();
+    world.onEnter([Targeting(first)], onEvent);
+    fireEvent.click(screen.getByLabelText(/^Back to/));
+    refresh();
+    fireEvent.click(screen.getAllByText('onEnter').at(-1)!);
+    expect(getRow('onEnter')).toBe(`onEnterEntity ${getEntityId(first)}`);
   });
 
   it('leads from a sparse trait to the archetypes of its entities and back', () => {
@@ -737,6 +745,8 @@ describe('Devtools', () => {
     const Damage = trait({ amount: 1 });
     const world = createWorld();
     const target = world.spawn(Health);
+    const [Targeting, Aim] = [relation(), trait({ angle: 0 })];
+    world.spawn(Targeting(target), Aim);
 
     const hit = system((world) => {
       world.query(Read(Damage)).each(({ amount }) => {
@@ -748,7 +758,12 @@ describe('Devtools', () => {
         position.x += velocity.x;
       });
     });
-    const shoot = system((world) => void world.spawn(Position, Velocity, Damage));
+    const shoot = system((world) => {
+      world.spawn(Position, Velocity, Damage);
+      world.query(Targeting(target), Aim).each((aim) => {
+        aim.angle += 1;
+      });
+    });
     const accelerate = system((world) => {
       world.query(Velocity).each((velocity) => {
         velocity.x += 1;
@@ -801,6 +816,7 @@ describe('Devtools', () => {
     fireEvent.click(screen.getByText('shoot'));
     expect(getSection('Changes').getByText('10 a second')).toBeTruthy();
     expect(getSection('Changes').getByText(getTraitName(Damage))).toBeTruthy();
+    expect(getSection('Writes').getByText(getTraitName(Aim))).toBeTruthy();
   });
 
   it('marks a system that takes far more time than the others', () => {

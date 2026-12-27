@@ -19,6 +19,8 @@ import { getTraitName } from '../traits/trait-info';
  */
 export type Query = NonNullable<World[typeof $internal]['queryInstances'][number]>;
 type Parameter = Query['parameters'][number];
+/** What a system asks of a query. Koota keeps one for each system and selection. */
+export type Selection = Query['viewBindings'][number];
 
 /** Every query of the world in the order the app first ran them. */
 export function readQueries(world: World): Query[] {
@@ -29,6 +31,11 @@ export function readQueries(world: World): Query[] {
 /** False once a target the query names was destroyed, or the world was reset. */
 export function hasQuery(world: World, query: Query): boolean {
   return world[$internal].queriesHashMap.get(query.hash) === query;
+}
+
+/** All that is asked of a query. Terms that name a target are asked of the query for any target. */
+export function readSelections({ viewBindings, targetShapes }: Query): Selection[] {
+  return [...viewBindings, ...(targetShapes ?? []).flatMap((shape) => shape.viewBindings)];
 }
 
 /* Results ------------------------------------------------------------------------------------- */
