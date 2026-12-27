@@ -2,7 +2,7 @@ import { type Archetype, getArchetypeName, getArchetypeTraits } from '../../../a
 import { hasObjects, readRowSize, readTableSize } from '../../../storage/memory';
 import { readQueryArchetypes } from '../../../queries/queries';
 import { getTraitColumns } from '../../../traits/trait-info';
-import { useArchetypeSparse, useWorldQueries } from '../use-app-data';
+import { useArchetypeRows, useArchetypeSparse, useWorldQueries } from '../use-app-data';
 import { useAppWorld } from '../use-app-world';
 import { Marks } from '../ui/bar';
 import { formatAmount, formatCount } from '../ui/format-count';
@@ -19,6 +19,7 @@ import { ArchetypeTable } from './archetype-table';
 /** One archetype: the traits it is made of, those its entities have besides, and who visits it. */
 export function ArchetypeDetail({ archetype }: { archetype: Archetype }) {
   const world = useAppWorld();
+  useArchetypeRows([archetype]);
   const queries = useWorldQueries(world).filter((query) =>
     readQueryArchetypes(world, query).includes(archetype)
   );

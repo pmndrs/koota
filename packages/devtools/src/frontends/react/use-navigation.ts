@@ -5,6 +5,7 @@ import { listActions, navigationActions } from '../../navigation/actions';
 import { getBackName, getPicked, getStart } from '../../navigation/screen';
 import { getPanel } from '../../panel/panel';
 import { useIsSplit } from './ui/pane';
+import { useLive } from './use-app-data';
 
 /** Whether something is on the list that pages start from, which is beside them when there is room. */
 export const InList = createContext(false);
@@ -31,5 +32,6 @@ export function useBack() {
   const world = useWorld();
   const { goBack } = useActions(navigationActions);
   const screen = useContext(InList) ? getStart(world) : getPanel(world);
-  return { name: getBackName(world, screen), goBack: () => goBack(screen) };
+  const name = useLive(() => getBackName(world, screen));
+  return { name, goBack: () => goBack(screen) };
 }

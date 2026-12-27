@@ -1,4 +1,4 @@
-import type { Entity, Trait } from '@koota/core';
+import type { Entity } from '@koota/core';
 import { useActions } from '@koota/react';
 import { useRef, useState } from 'react';
 import { getArchetypeName } from '../../../archetypes/archetypes';
@@ -10,7 +10,7 @@ import { ShowsEntity } from '../../../navigation/traits';
 import { SplitToggle } from '../split-toggle';
 import { useNavigation, usePicked } from '../use-navigation';
 import { useAppWorld } from '../use-app-world';
-import { useWorldVersion } from '../use-app-data';
+import { useWorldTraits, useWorldVersion } from '../use-app-data';
 import { Button } from '../ui/button';
 import { Filter } from '../ui/filter';
 import { Option } from '../ui/option';
@@ -28,17 +28,12 @@ import { buildEntityGraph, resolveRelations } from '../../../relations/relation-
 import { getTraitName } from '../../../traits/trait-info';
 import { RelationTree } from './relation-tree';
 
-interface RelationGraphProps {
-  relationTraits: Trait[];
-  isGraph: boolean;
-}
-
 /**
  * Entities that relate, drawn as nodes. Entities that cannot be told apart merge into one
  * group node whose size grows with its count, and picking one out of a group pins it as its own
  * node. Tree lays one relation out as an outliner, which suits parent-child relations.
  */
-export function RelationGraph({ relationTraits, isGraph }: RelationGraphProps) {
+export function RelationGraph({ isGraph }: { isGraph: boolean }) {
   const world = useAppWorld();
   const { hover, unhover } = useActions(highlightActions);
   const pointed = usePointed();
@@ -54,7 +49,7 @@ export function RelationGraph({ relationTraits, isGraph }: RelationGraphProps) {
   const [treeTraitId, setTreeTraitId] = useKeptState<number | null>('tree', null);
   const [fitSignal, setFitSignal] = useState(0);
 
-  const relations = resolveRelations(relationTraits);
+  const relations = resolveRelations(useWorldTraits(world));
   const relationNames = [...new Set(relations.map((relation) => relation.name))].sort();
   // Exclusive relations form strict trees, so one of those is the natural default.
   const treeRelation =

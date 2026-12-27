@@ -42,12 +42,23 @@ export function VirtualList<T>({
 }: VirtualListProps<T>) {
   const scrollRef = useScrollRef();
   const listRef = useRef<HTMLDivElement>(null);
+  const [isReady, setIsReady] = useState(false);
   const [scrollMargin, setScrollMargin] = useState(0);
   const kept = useContext(KeptState);
 
+  // The area around the list is there one render later than what is in it. From then on anything
+  // above the list can change its height.
   useLayoutEffect(() => {
-    if (listRef.current) setScrollMargin(offsetWithin(listRef.current, scrollRef.current!));
-  });
+    if (!isReady) return setIsReady(true);
+    const viewport = scrollRef.current!;
+    const update = () => {
+      if (listRef.current) setScrollMargin(offsetWithin(listRef.current, viewport));
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(viewport.firstElementChild!);
+    return () => observer.disconnect();
+  }, [isReady, scrollRef]);
 
   const virtualizer = useVirtualizer({
     count: items.length,

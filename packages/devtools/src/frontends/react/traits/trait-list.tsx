@@ -6,7 +6,7 @@ import {
   matchesTraitFilter,
   type TraitType,
 } from '../../../traits/trait-info';
-import { useTraitCounts } from '../use-app-data';
+import { useTraitCount, useUnusedTraits, useWorldTraits } from '../use-app-data';
 import { useAppWorld } from '../use-app-world';
 import { Filter } from '../ui/filter';
 import { Option } from '../ui/option';
@@ -28,9 +28,15 @@ const TRAIT_TYPES: [TraitType, string][] = [
   ['fsm', 'machine'],
 ];
 
-export function TraitList({ traits }: { traits: Trait[] }) {
+function TraitCount({ trait }: { trait: Trait }) {
+  return <RowCount>{useTraitCount(useAppWorld(), trait)}</RowCount>;
+}
+
+export function TraitList() {
   const world = useAppWorld();
-  const counts = useTraitCounts(world);
+  const traits = useWorldTraits(world);
+  /** Those that the world knows but no entity has now. */
+  const unused = useUnusedTraits(world);
   const [text, setText] = useKeptState('search', '');
   // Each filter narrows the list, so with none picked every trait shows.
   const [types, setTypes] = useKeptState('types', new Set<TraitType>());
@@ -51,19 +57,16 @@ export function TraitList({ traits }: { traits: Trait[] }) {
     });
   };
 
-  /** Whether the world knows it but no entity has it now. */
-  const isUnused = (trait: Trait) => (counts.get(trait) ?? 0) === 0;
-
   const visibleTraits = useMemo(() => {
     const filter = text.trim();
     return traits
       .filter((trait) => {
         if (types.size > 0 && !types.has(getTraitType(trait))) return false;
-        if (hidesUnused && isUnused(trait)) return false;
+        if (hidesUnused && unused.includes(trait)) return false;
         return matchesTraitFilter(trait, filter);
       })
       .sort(compareTraitNames);
-  }, [traits, text, types, hidesUnused, counts]);
+  }, [traits, text, types, hidesUnused, unused]);
 
   return (
     <>
@@ -90,7 +93,7 @@ export function TraitList({ traits }: { traits: Trait[] }) {
           <RowDivider />
           <Option
             icon={<HideIcon />}
-            count={traits.filter(isUnused).length}
+            count={unused.length}
             picked={hidesUnused}
             onClick={() => setHidesUnused(!hidesUnused)}
           >
@@ -103,7 +106,7 @@ export function TraitList({ traits }: { traits: Trait[] }) {
 
         {visibleTraits.map((trait) => (
           <TraitRow key={trait.id} trait={trait}>
-            <RowCount>{counts.get(trait) ?? 0}</RowCount>
+            <TraitCount trait={trait} />
           </TraitRow>
         ))}
       </PageBody>

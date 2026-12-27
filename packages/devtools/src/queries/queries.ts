@@ -4,8 +4,8 @@ import {
   $internal,
   $relationPair,
   type Entity,
+  getEntityId,
   type Trait,
-  unpackEntity,
   type World,
 } from '@koota/core';
 import { type Archetype, getEntityArchetype } from '../archetypes/archetypes';
@@ -35,16 +35,17 @@ export function hasQuery(world: World, query: Query): boolean {
 /** Tests an entity of an archetype the query has already accepted, for terms on sparse traits. */
 function matchesRow(world: World, { masks }: Query, archetype: Archetype, entity: Entity) {
   const { entityMasks } = world[$internal];
-  const { entityId } = unpackEntity(entity);
+  const id = getEntityId(entity);
   let needsAny = false;
   let hasAny = false;
 
   for (let i = 0; i < masks.length; i += 4) {
-    const [generation, required, forbidden, any] = masks.slice(i, i + 4);
+    const generation = masks[i];
+    const any = masks[i + 3];
     const held =
-      entityMasks[generation][entityId >>> 10][(entityId & 1023) << 2] |
-      (archetype.words[generation] ?? 0);
-    if ((held & required) !== required || (held & forbidden) !== 0) return false;
+      entityMasks[generation][id >>> 10][(id & 1023) << 2] | (archetype.words[generation] ?? 0);
+    // What the query requires, and then what it forbids.
+    if ((held & masks[i + 1]) !== masks[i + 1] || (held & masks[i + 2]) !== 0) return false;
     if (any !== 0) needsAny = true;
     if ((held & any) !== 0) hasAny = true;
   }
@@ -68,8 +69,15 @@ export function readQueryEntities(world: World, query: Query): Entity[] {
 }
 
 export function readQueryCount(world: World, query: Query): number {
-  if (query.nodes === null || query.rowFilter !== null) return readQueryEntities(world, query).length;
-  return query.nodes.reduce((sum, archetype) => sum + archetype.entities.length, 0);
+  if (query.nodes === null) return readQueryEntities(world, query).length;
+  let count = 0;
+  for (const archetype of query.nodes) {
+    if (query.rowFilter === null) count += archetype.entities.length;
+    else
+      for (const entity of archetype.entities)
+        if (matchesRow(world, query, archetype, entity)) count++;
+  }
+  return count;
 }
 
 /** The archetypes the query finds its entities in, without the ones that are empty now. */

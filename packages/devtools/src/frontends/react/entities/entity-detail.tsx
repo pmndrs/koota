@@ -6,6 +6,7 @@ import { getEntityInfo } from '../../../entities/entity-info';
 import { navigationActions } from '../../../navigation/actions';
 import { readRowSize } from '../../../storage/memory';
 import { ArchetypeList } from '../archetypes/archetype-list';
+import { useLive } from '../use-app-data';
 import { useAppWorld } from '../use-app-world';
 import { Button } from '../ui/button';
 import { formatSize } from '../ui/format-size';
@@ -18,6 +19,7 @@ import { AddTrait } from './trait-picker';
 export function EntityDetail({ entity }: { entity: Entity }) {
   const world = useAppWorld();
   const { goBack } = useActions(navigationActions);
+  useLive(() => getEntityInfo(world, entity).name);
   const info = getEntityInfo(world, entity);
 
   const destroy = () => {
@@ -25,7 +27,7 @@ export function EntityDetail({ entity }: { entity: Entity }) {
     goBack();
   };
 
-  const archetype = world.has(entity) ? getEntityArchetype(world, entity) : null;
+  const archetype = useLive(() => (world.has(entity) ? getEntityArchetype(world, entity) : null));
   const size = archetype && readRowSize(archetype);
 
   return (

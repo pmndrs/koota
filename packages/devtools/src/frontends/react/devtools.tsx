@@ -8,15 +8,7 @@ import {
   useWorld,
   WorldProvider,
 } from '@koota/react';
-import {
-  type ReactElement,
-  type ReactNode,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useState,
-} from 'react';
-import { nameRevision } from '../../changes/revision';
+import { type ReactElement, type ReactNode, useEffect, useLayoutEffect, useState } from 'react';
 import { navigationActions } from '../../navigation/actions';
 import {
   getScreen,
@@ -52,11 +44,9 @@ import { panelActions } from '../../panel/actions';
 import { IsRoomy, IsOpen, IsWide, Scale, Size } from '../../panel/traits';
 import { runSchedule } from '../../schedule';
 import { type Editor, isEditor } from '../../source/editors';
-import { countSystems, readQueriesInUse } from '../../systems/system-info';
-import { getTraitType } from '../../traits/trait-info';
 import { createWorld } from '../../world';
 import { worldActions } from '../../worlds/actions';
-import { AppWorld, AppWorlds, Inspects } from '../../worlds/traits';
+import { AppWorld, Inspects } from '../../worlds/traits';
 import { ArchetypeDetail } from './archetypes/archetype-detail';
 import { WorldArchetypes } from './archetypes/world-archetypes';
 import { onTick } from './clock';
@@ -80,7 +70,6 @@ import { Panel } from './ui/panel';
 import { PopsOver } from './ui/picker';
 import { useHotkeys } from './ui/use-hotkeys';
 import { KeptState } from './ui/use-kept-state';
-import { useWorldCounts, useWorldTraits, useWorldVersion } from './use-app-data';
 import { AppWorldProvider } from './use-app-world';
 import { InList } from './use-navigation';
 import { usePanel } from './use-panel';
@@ -184,6 +173,7 @@ function Frame({
   );
 }
 
+/** What the screen asks for. The views follow the app themselves, so this renders with the screen. */
 function Inspected({ app, defaultPosition }: Required<InspectorProps> & { app: World }) {
   const panel = usePanel();
   const isOpen = useHas(panel, IsOpen);
@@ -196,25 +186,7 @@ function Inspected({ app, defaultPosition }: Required<InspectorProps> & { app: W
     ...(isInspecting && { Escape: toggleInspect }),
   });
 
-  const traits = useWorldTraits(app);
-  const relationTraits = useMemo(
-    () => traits.filter((trait) => getTraitType(trait) === 'rel'),
-    [traits]
-  );
   const recording = useRecording();
-  const { entities, archetypes, queries } = useWorldCounts(app);
-  const counts = {
-    entities,
-    archetypes,
-    queries: recording ? readQueriesInUse(recording).length : queries,
-    worlds: useTrait(panel, AppWorlds)!.length,
-    traits: traits.length,
-    systems: countSystems(recording),
-    relations: relationTraits.length,
-  };
-  // Any screen can show the name of an entity.
-  useWorldVersion(app, nameRevision);
-
   const world = useWorld();
   useMachine(panel, Screen);
   const isWide = useHas(panel, IsWide);
@@ -248,7 +220,7 @@ function Inspected({ app, defaultPosition }: Required<InspectorProps> & { app: W
         return <EntityDetail key={`entity:${entity}`} entity={entity} />;
       }
       case ShowsTraits:
-        return <TraitList key="traits" traits={traits} />;
+        return <TraitList key="traits" />;
       case ShowsTrait: {
         const { trait } = world.get(on, ShowsTrait)!;
         return <TraitDetail key={`trait:${trait.id}`} trait={trait} />;
@@ -274,13 +246,7 @@ function Inspected({ app, defaultPosition }: Required<InspectorProps> & { app: W
       case ShowsSettings:
         return <Settings key="settings" />;
       default:
-        return (
-          <RelationGraph
-            key={`relations:${app.id}`}
-            relationTraits={relationTraits}
-            isGraph={isDrawing}
-          />
-        );
+        return <RelationGraph key={`relations:${app.id}`} isGraph={isDrawing} />;
     }
   };
 
@@ -311,7 +277,7 @@ function Inspected({ app, defaultPosition }: Required<InspectorProps> & { app: W
   };
 
   return (
-    <Frame defaultPosition={defaultPosition} header={<Header counts={counts} isOpen={isOpen} />}>
+    <Frame defaultPosition={defaultPosition} header={<Header isOpen={isOpen} />}>
       <PopsOver.Provider value={isRoomy}>
         {isSplit ? (
           <Split aside={renderAside()} isDrawing={isDrawing}>

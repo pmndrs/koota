@@ -24,11 +24,14 @@ interface EntityListProps {
 }
 
 export function EntityList({ entities, onSelect, active }: EntityListProps) {
+  const picked = usePicked(ShowsEntity)?.entity;
   return (
     <VirtualList
       items={entities}
       keyOf={(entity) => entity}
-      renderRow={(entity) => <EntityRow entity={entity} onSelect={onSelect} />}
+      renderRow={(entity) => (
+        <EntityRow entity={entity} isPicked={entity === picked} onSelect={onSelect} />
+      )}
       emptyMessage="No entities"
       activeKey={active}
     />

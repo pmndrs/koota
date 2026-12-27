@@ -3,6 +3,7 @@ import { useId } from 'react';
 import type { Archetype } from '../../../archetypes/archetypes';
 import { readTableSize } from '../../../storage/memory';
 import { getTraitName } from '../../../traits/trait-info';
+import { useArchetypeRows } from '../use-app-data';
 import { cx } from '../ui/cx';
 import { formatAmount, formatCount } from '../ui/format-count';
 import { withSize } from '../ui/format-size';
@@ -44,6 +45,7 @@ interface TableCardProps {
  */
 export function TableCard({ archetype, rows, isOpen, isPicked }: TableCardProps) {
   const clipId = useId();
+  useArchetypeRows([archetype]);
   const { width, height } = measureCard(rows);
   const { entities, capacity } = archetype;
   const spare = capacity - entities.length;

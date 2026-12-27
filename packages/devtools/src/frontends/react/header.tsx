@@ -1,10 +1,17 @@
 import { useActions, useMachine, useTrait, useWorld } from '@koota/react';
 import { Fragment } from 'react';
+import { readArchetypeCount } from '../../archetypes/archetypes';
+import { readEntityCount } from '../../entities/membership';
 import { navigationActions } from '../../navigation/actions';
 import { getTab, isAtHome } from '../../navigation/screen';
 import { Screen, type Tab } from '../../navigation/traits';
 import { panelActions } from '../../panel/actions';
 import { Size } from '../../panel/traits';
+import { readQueries } from '../../queries/queries';
+import { countSystems, readQueriesInUse } from '../../systems/system-info';
+import { getTraitType, readTraits } from '../../traits/trait-info';
+import { AppWorlds } from '../../worlds/traits';
+import { useRecording } from './systems/use-recording';
 import { Button } from './ui/button';
 import { formatCount } from './ui/format-count';
 import {
@@ -20,6 +27,8 @@ import {
 import { Menu } from './ui/menu';
 import { Row, RowCount, RowDivider, RowIcon, RowName } from './ui/row';
 import { formatAltKey } from './ui/use-hotkeys';
+import { useLive } from './use-app-data';
+import { useAppWorld } from './use-app-world';
 import { usePanel } from './use-panel';
 import styles from './header.module.css';
 
@@ -35,15 +44,39 @@ const TABS = [
   { tab: 'settings', title: 'Settings', Icon: SettingsIcon },
 ] as const;
 
-interface HeaderProps {
-  /** Undefined for the systems as long as nobody knows. */
-  counts: Record<Exclude<Tab, 'settings' | 'systems'>, number> & { systems: number | undefined };
-  isOpen: boolean;
+/**
+ * How many there are of what the tab is about. There is no count for the settings, nor for the
+ * systems as long as nobody knows.
+ */
+function useTabCount(tab: Tab): number | undefined {
+  const world = useWorld();
+  const panel = usePanel();
+  const app = useAppWorld();
+  const recording = useRecording();
+  return useLive(() => {
+    switch (tab) {
+      case 'worlds':
+        return world.get(panel, AppWorlds)!.length;
+      case 'entities':
+        return readEntityCount(app);
+      case 'traits':
+        return readTraits(app).length;
+      case 'systems':
+        return countSystems(recording);
+      case 'archetypes':
+        return readArchetypeCount(app);
+      case 'queries':
+        return (recording ? readQueriesInUse(recording) : readQueries(app)).length;
+      case 'relations':
+        return readTraits(app).filter((trait) => getTraitType(trait) === 'rel').length;
+      default:
+        return undefined;
+    }
+  });
 }
 
-/** How many there are of what the tab is about. The settings are about the devtools. */
-function TabCount({ counts, tab }: Pick<HeaderProps, 'counts'> & { tab: Tab }) {
-  const count = tab === 'settings' ? undefined : counts[tab];
+function TabCount({ tab }: { tab: Tab }) {
+  const count = useTabCount(tab);
   return count === undefined ? null : <span>{formatCount(count)}</span>;
 }
 
@@ -52,7 +85,7 @@ function TabCount({ counts, tab }: Pick<HeaderProps, 'counts'> & { tab: Tab }) {
  * the row while it is on screen, and the tab on screen is all that is left of the panel once
  * minimized.
  */
-export function Header({ counts, isOpen }: HeaderProps) {
+export function Header({ isOpen }: { isOpen: boolean }) {
   const world = useWorld();
   const { pickTab } = useActions(navigationActions);
   const { toggle } = useActions(panelActions);
@@ -63,19 +96,20 @@ export function Header({ counts, isOpen }: HeaderProps) {
   // As many as fit with counts of three digits, next to one more from the menu and its button.
   const room = width < 380 ? Math.floor((width - 84) / 44) : TABS.length;
   const active = TABS.find(({ tab }) => tab === getTab(world))!;
+  // An app that is known to run no systems has nothing to show in their tab.
+  const hasSystems = useTabCount('systems') !== 0;
 
   if (!isOpen) {
     return (
       <Button title={`Show ${active.title} (${formatAltKey('M')})`} onClick={toggle}>
         <active.Icon />
-        <TabCount counts={counts} tab={active.tab} />
+        <TabCount tab={active.tab} />
       </Button>
     );
   }
 
   const isInRow = (item: (typeof TABS)[number], i: number) =>
-    // An app that is known to run no systems has nothing to show in their tab.
-    item === active || (i < room && (item.tab !== 'systems' || counts.systems !== 0));
+    item === active || (i < room && (item.tab !== 'systems' || hasSystems));
   const others = TABS.filter((item, i) => !isInRow(item, i));
 
   return (
@@ -89,7 +123,7 @@ export function Header({ counts, isOpen }: HeaderProps) {
           onClick={() => pickTab(tab)}
         >
           <Icon />
-          <TabCount counts={counts} tab={tab} />
+          <TabCount tab={tab} />
         </Button>
       ))}
       {others.length > 0 && (
@@ -102,7 +136,11 @@ export function Header({ counts, isOpen }: HeaderProps) {
                   <Icon />
                 </RowIcon>
                 <RowName>{title}</RowName>
-                {tab !== 'settings' && <RowCount>{counts[tab]}</RowCount>}
+                {tab !== 'settings' && (
+                  <RowCount>
+                    <TabCount tab={tab} />
+                  </RowCount>
+                )}
               </Row>
             </Fragment>
           ))}

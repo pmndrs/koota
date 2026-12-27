@@ -29,8 +29,10 @@ export function Devtools(props: DevtoolsProps) {
 
   useEffect(() => {
     propsRef.current = props;
-    panelRef.current?.update(props.world);
   });
+  useEffect(() => {
+    panelRef.current?.update(props.world);
+  }, [props.world]);
 
   useEffect(() => {
     let isMounted = true;

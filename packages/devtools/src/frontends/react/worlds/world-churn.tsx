@@ -16,29 +16,34 @@ import { TraitTypeBadge } from '../traits/trait-type-badge';
  * the sections below would move whenever a trait starts or stops.
  */
 export function WorldChurn() {
-  const { openTrait } = useNavigation();
   const churning = useWorldChurn(useAppWorld()).filter(({ level }) => level > 0);
 
   return (
     <Section label="Churning" meta={churning.length} info={<ChurnInfo />} defaultOpen={false}>
-      {churning.length === 0 && <Empty>No traits</Empty>}
-      {churning.map((churn) => (
-        <Fold
-          key={churn.trait.id}
-          tall
-          row={
-            <RowStack bar={<Level value={churn.level} />}>
-              <TraitTypeBadge type={getTraitType(churn.trait)} />
-              <RowName>
-                <Link onClick={() => openTrait(churn.trait)}>{getTraitName(churn.trait)}</Link>
-              </RowName>
-              <RowCount>{formatPercent(churn.level)}</RowCount>
-            </RowStack>
-          }
-        >
-          <ChurnSigns churn={churn} />
-        </Fold>
-      ))}
+      <ChurnList churning={churning} />
     </Section>
   );
+}
+
+function ChurnList({ churning }: { churning: ReturnType<typeof useWorldChurn> }) {
+  const { openTrait } = useNavigation();
+  if (churning.length === 0) return <Empty>No traits</Empty>;
+
+  return churning.map((churn) => (
+    <Fold
+      key={churn.trait.id}
+      tall
+      row={
+        <RowStack bar={<Level value={churn.level} />}>
+          <TraitTypeBadge type={getTraitType(churn.trait)} />
+          <RowName>
+            <Link onClick={() => openTrait(churn.trait)}>{getTraitName(churn.trait)}</Link>
+          </RowName>
+          <RowCount>{formatPercent(churn.level)}</RowCount>
+        </RowStack>
+      }
+    >
+      <ChurnSigns churn={churn} />
+    </Fold>
+  ));
 }

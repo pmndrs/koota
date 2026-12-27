@@ -44,18 +44,11 @@ interface ArchetypeGraphProps {
 export function ArchetypeGraph({ archetypes, matches, fitSignal }: ArchetypeGraphProps) {
   const { openArchetype } = useNavigation();
   const world = useAppWorld();
-  const seen = useSeenArchetypes(archetypes);
+  const inUse = useSeenArchetypes(archetypes);
   const picked = usePicked(ShowsArchetype)?.archetype;
   const [hoveredId, setHoveredId] = useState<number | null>(null);
 
-  const tables = useMemo(
-    () =>
-      linkArchetypes(
-        world,
-        archetypes.filter((archetype) => seen.has(archetype))
-      ),
-    [world, archetypes, seen]
-  );
+  const tables = useMemo(() => linkArchetypes(world, inUse), [world, inUse]);
   const nodes = tables.map((table) => ({
     id: String(table.archetype.id),
     ...measureCard(listRows(table)),

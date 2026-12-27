@@ -17,12 +17,12 @@ import { TextInput } from '../ui/text-input';
 import { useKeptState } from '../ui/use-kept-state';
 import styles from './system-list.module.css';
 import { SystemRow } from './system-row';
-import { useRecording } from './use-recording';
+import { useLiveRecording } from './use-recording';
 
 /** The schedule of the app: every system below the one that calls it, in the order they run. */
 export function SystemList() {
   const { openSystem } = useNavigation();
-  const recording = useRecording();
+  const recording = useLiveRecording();
   const [text, setText] = useKeptState('search', '');
   const [closed, setClosed] = useKeptState<ReadonlySet<System>>('closed', new Set());
 
@@ -45,7 +45,9 @@ export function SystemList() {
 
   /** How many times the system above calls it each time it runs itself. */
   const countRepeats = ({ calls, parent }: Step) =>
-    parent?.parent ? Math.round(calls.perSecond / parent.calls.perSecond) || 0 : 0;
+    parent?.parent && parent.calls.perSecond > 0
+      ? Math.round(calls.perSecond / parent.calls.perSecond)
+      : 0;
 
   return (
     <>

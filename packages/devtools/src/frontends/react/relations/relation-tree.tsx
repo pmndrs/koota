@@ -1,10 +1,8 @@
 import type { Entity } from '@koota/core';
-import { useActions } from '@koota/react';
 import { getEntityInfo } from '../../../entities/entity-info';
 import { membershipRevision } from '../../../changes/revision';
-import { highlightActions } from '../../../highlight/actions';
 import { ShowsEntity } from '../../../navigation/traits';
-import { usePointed } from '../use-panel';
+import { useHover, usePointed } from '../use-panel';
 import { useNavigation, usePicked } from '../use-navigation';
 import { useAppWorld } from '../use-app-world';
 import { useWorldVersion } from '../use-app-data';
@@ -31,10 +29,6 @@ interface RelationTreeProps {
  */
 export function RelationTree({ relation }: RelationTreeProps) {
   const world = useAppWorld();
-  const { hover, unhover } = useActions(highlightActions);
-  const pointed = usePointed();
-  const picked = usePicked(ShowsEntity)?.entity;
-  const { openEntity } = useNavigation();
   const [collapsed, setCollapsed] = useKeptState<ReadonlySet<Entity>>('collapsed', new Set());
   useWorldVersion(world, membershipRevision);
 
@@ -46,38 +40,19 @@ export function RelationTree({ relation }: RelationTreeProps) {
     setCollapsed(next);
   };
 
-  const renderRow = ({ entity, depth, childCount, repeated }: TreeRow) => {
-    const info = getEntityInfo(world, entity);
-    const isOpen = !collapsed.has(entity);
-    const canOpen = childCount > 0 && !repeated;
-
-    return (
-      <Row
-        depth={depth}
-        active={entity === pointed || entity === picked}
-        onClick={() => openEntity(entity)}
-        onMouseEnter={() => hover(entity)}
-        onMouseLeave={() => unhover(entity)}
-      >
-        {canOpen ? (
-          <RowToggle accent open={isOpen} onClick={() => toggle(entity)} />
-        ) : (
-          <EntityGlyph isWorld={info.isWorld} />
-        )}
-        <RowName>{info.label}</RowName>
-        {repeated && <RowMeta>shown above</RowMeta>}
-        {canOpen && <RowCount>{childCount}</RowCount>}
-      </Row>
-    );
-  };
-
   return (
     <>
       <VirtualList
         items={flattenTree(tree, collapsed)}
         // An entity can be in the tree many times, so its place is the only thing unique to a row.
         keyOf={(_, index) => index}
-        renderRow={renderRow}
+        renderRow={(row) => (
+          <RelatedRow
+            {...row}
+            isOpen={!collapsed.has(row.entity)}
+            onToggle={() => toggle(row.entity)}
+          />
+        )}
         emptyMessage="No entities"
       />
       {tree.dangling.length > 0 && (
@@ -86,5 +61,36 @@ export function RelationTree({ relation }: RelationTreeProps) {
         </Fold>
       )}
     </>
+  );
+}
+
+interface RelatedRowProps extends TreeRow {
+  isOpen: boolean;
+  onToggle: () => void;
+}
+
+function RelatedRow({ entity, depth, childCount, repeated, isOpen, onToggle }: RelatedRowProps) {
+  const pointed = usePointed();
+  const picked = usePicked(ShowsEntity)?.entity;
+  const { openEntity } = useNavigation();
+  const info = getEntityInfo(useAppWorld(), entity);
+  const canOpen = childCount > 0 && !repeated;
+
+  return (
+    <Row
+      depth={depth}
+      active={entity === pointed || entity === picked}
+      onClick={() => openEntity(entity)}
+      {...useHover(entity)}
+    >
+      {canOpen ? (
+        <RowToggle accent open={isOpen} onClick={onToggle} />
+      ) : (
+        <EntityGlyph isWorld={info.isWorld} />
+      )}
+      <RowName>{info.label}</RowName>
+      {repeated && <RowMeta>shown above</RowMeta>}
+      {canOpen && <RowCount>{childCount}</RowCount>}
+    </Row>
   );
 }

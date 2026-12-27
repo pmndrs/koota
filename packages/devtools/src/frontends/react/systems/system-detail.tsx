@@ -25,7 +25,7 @@ import { Row, RowCount, RowIcon, RowName } from '../ui/row';
 import { Strip } from '../ui/strip';
 import { useAppWorld } from '../use-app-world';
 import { SystemRow } from './system-row';
-import { useRecording } from './use-recording';
+import { useLiveRecording } from './use-recording';
 
 /** Rare work is still some, and only none is 0. */
 function formatRate({ perSecond }: Tally) {
@@ -59,7 +59,7 @@ function ReadsInfo() {
 /** One system: how long it takes, and what it does to the world. */
 export function SystemDetail({ system }: { system: System }) {
   const world = useAppWorld();
-  const recording = useRecording();
+  const recording = useLiveRecording();
   const record = recording?.systems.get(system);
   if (!recording || !record) return null;
 

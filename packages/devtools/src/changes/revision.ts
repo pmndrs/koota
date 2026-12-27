@@ -13,8 +13,11 @@ export type Revision = (world: World) => number | string;
 /** Moves when an entity is spawned, destroyed or changes archetype. */
 export const rowRevision = (world: World): number => world[$internal].archetypes.revision;
 
-/** Moves when the world uses a trait for the first time. */
-export const traitRevision: Revision = (world) => world.traits.size;
+/** Whether a new target, key or order is a write to a trait that the entity already holds. */
+function isLink(trait: Trait): boolean {
+  const { kind } = trait[$internal];
+  return kind === 'relation' || kind === 'identifier' || isOrderedTrait(trait);
+}
 
 /**
  * Moves when an entity gains or loses a trait, a relation target, an identifier key or a state, and
@@ -25,26 +28,23 @@ export const membershipRevision = (world: World): number => {
   for (const trait of world.traits) {
     if (devtoolsTraits.has(trait)) continue;
     const instance = world[$internal].traitInstances[trait.id]!;
-    const { kind, schemaId = 0 } = instance.context;
-    // A new target, key or order is a write to a trait the entity already holds.
-    const isLink = kind === 'relation' || kind === 'identifier' || isOrderedTrait(trait);
-    revision += schemaId + (isLink ? instance.version : instance.membership);
+    const { schemaId = 0 } = instance.context;
+    revision += schemaId + (isLink(trait) ? instance.version : instance.membership);
   }
   return revision;
 };
 
-/** Moves when an entity gains, changes or loses the key of an identifier. */
-export const nameRevision: Revision = (world) => {
-  let revision = 0;
-  for (const trait of world.traits) {
-    if (trait[$internal].identifier === undefined) continue;
-    revision += world[$internal].traitInstances[trait.id]!.version;
-  }
-  return revision;
-};
+/** Moves when what a trait leads to may have changed, or what kind of data it has. */
+export function linkRevision(trait: Trait): Revision {
+  return (world) => {
+    const instance = world[$internal].traitInstances[trait.id];
+    if (instance === undefined) return 0;
+    return (instance.context.schemaId ?? 0) + (isLink(trait) ? instance.version : 0);
+  };
+}
 
 /** Moves when the number of entities, archetypes or queries may have changed. */
-export const countRevision: Revision = (world) =>
+const countRevision: Revision = (world) =>
   `${rowRevision(world)}/${world[$internal].queriesHashMap.size}`;
 
 /**

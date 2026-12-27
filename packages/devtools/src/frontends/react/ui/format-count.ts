@@ -1,7 +1,8 @@
+const compact = new Intl.NumberFormat('en', { notation: 'compact' });
+
 /** Shortens a count to three digits at most, as in 9.2k, 12k and 1.2m. */
 export function formatCount(count: number) {
-  if (count < 1000) return String(count);
-  return count.toLocaleString('en', { notation: 'compact' }).toLowerCase();
+  return count < 1000 ? String(count) : compact.format(count).toLowerCase();
 }
 
 /** A part of a whole. Only nothing is 0% and only all of it is 100%. */

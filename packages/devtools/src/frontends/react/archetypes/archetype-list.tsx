@@ -13,6 +13,7 @@ import { findHolders } from '../../../storage/storage';
 import { getTraitName } from '../../../traits/trait-info';
 import { ShowsArchetype } from '../../../navigation/traits';
 import { useIsBesidePage, useNavigation, usePicked } from '../use-navigation';
+import { useArchetypeRows } from '../use-app-data';
 import { useAppWorld } from '../use-app-world';
 import { Bar, Marks } from '../ui/bar';
 import { Branch } from '../ui/branch';
@@ -82,9 +83,10 @@ export function ArchetypeList({ archetypes, sparse, whole }: ArchetypeListProps)
   const picked = usePicked(ShowsArchetype)?.archetype;
   const isPlain = useIsBesidePage();
   const world = useAppWorld();
+  useArchetypeRows(archetypes);
   const { stored, unused } = readArchetypeGroups(world);
   const [open, setOpen] = useKeptState<ReadonlySet<string>>('archetypes', new Set());
-  const largest = Math.max(...archetypes.map(({ capacity }) => capacity));
+  const largest = Math.max(1, ...archetypes.map(({ capacity }) => capacity));
 
   const toggle = (id: string) => {
     const next = new Set(open);
@@ -104,9 +106,8 @@ export function ArchetypeList({ archetypes, sparse, whole }: ArchetypeListProps)
     return [...paths, { type: 'toggle', id, label: 'smaller', count: smaller }];
   };
 
-  const seen = useSeenArchetypes(archetypes);
-  const inUse = archetypes.filter((archetype) => seen.has(archetype));
-  const empty = archetypes.filter((archetype) => !seen.has(archetype));
+  const inUse = useSeenArchetypes(archetypes);
+  const empty = archetypes.filter((archetype) => !inUse.includes(archetype));
   const items = pickArchetypeGroups(stored, inUse).flatMap(listGroup);
   if (empty.length > 0) {
     if (items.length > 0) items.push({ type: 'gap', id: 'gap' });

@@ -1,4 +1,4 @@
-import { $internal, type Entity, type Trait, unpackEntity, type World } from '@koota/core';
+import { $internal, type Entity, getEntityId, type Trait, type World } from '@koota/core';
 import { devtoolsTraits } from '../tags/traits';
 import { getEntityArchetype } from '../archetypes/archetypes';
 import { readTraits } from '../traits/trait-info';
@@ -17,9 +17,9 @@ type TraitInstance = NonNullable<WorldContext['traitInstances'][number]>;
 
 /** Visits the sparse traits an entity holds, walking each of its mask words bit by bit. */
 function forEachSparse(ctx: WorldContext, entity: Entity, visit: (instance: TraitInstance) => void) {
-  const { entityId } = unpackEntity(entity);
+  const id = getEntityId(entity);
   for (let generation = 0; generation < ctx.entityMasks.length; generation++) {
-    let word = ctx.entityMasks[generation][entityId >>> 10][(entityId & 1023) << 2];
+    let word = ctx.entityMasks[generation][id >>> 10][(id & 1023) << 2];
     while (word !== 0) {
       const bit = 31 - Math.clz32(word);
       word &= ~(1 << bit);
@@ -43,9 +43,9 @@ export function createSparseTest(
   }
 
   return (entity) => {
-    const { entityId } = unpackEntity(entity);
+    const id = getEntityId(entity);
     for (const [masks, bits] of bitsByMasks) {
-      if ((masks[entityId >>> 10][(entityId & 1023) << 2] & bits) !== 0) return true;
+      if ((masks[id >>> 10][(id & 1023) << 2] & bits) !== 0) return true;
     }
     return false;
   };
@@ -93,17 +93,30 @@ export function readTraitEntities(world: World, trait: Trait): Entity[] {
  * the sparse traits cost work per entity.
  */
 export function readTraitCounts(world: World): Map<Trait, number> {
-  const ctx = world[$internal];
-  const counts = new Map<Trait, number>();
-  for (const trait of readTraits(world)) counts.set(trait, 0);
+  const { archetypes, entityMasks, traitsByBit } = world[$internal];
+  const counts = new Map(readTraits(world).map((trait) => [trait, 0]));
+  const add = ({ trait }: TraitInstance, amount: number) => {
+    if (counts.has(trait)) counts.set(trait, counts.get(trait)! + amount);
+  };
 
-  const count = (instance: TraitInstance, amount: number) =>
-    counts.set(instance.trait, counts.get(instance.trait)! + amount);
-
-  for (const { instances, entities } of ctx.archetypes.nodes) {
-    for (const instance of instances) count(instance, entities.length);
-    for (const entity of entities) forEachSparse(ctx, entity, (instance) => count(instance, 1));
+  for (const { instances, entities } of archetypes.nodes) {
+    for (const instance of instances) add(instance, entities.length);
   }
+  entityMasks.forEach((masks, generation) => {
+    const byBit = new Uint32Array(32);
+    for (const { entities } of archetypes.nodes) {
+      for (const entity of entities) {
+        const id = getEntityId(entity);
+        let word = masks[id >>> 10][(id & 1023) << 2];
+        while (word !== 0) {
+          const bit = 31 - Math.clz32(word);
+          word &= ~(1 << bit);
+          byBit[bit]++;
+        }
+      }
+    }
+    byBit.forEach((amount, bit) => amount > 0 && add(traitsByBit[generation][bit], amount));
+  });
   return counts;
 }
 
