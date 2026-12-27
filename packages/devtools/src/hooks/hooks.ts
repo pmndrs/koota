@@ -24,6 +24,7 @@ export interface Hooked {
 }
 
 const isUsed = ({ count }: Hook) => count > 0;
+const hasHooks = ({ hooks }: Hooked) => hooks.length > 0;
 
 /** Koota keeps the callbacks of single entities by id, in pages. */
 function readFollowed(world: World, name: string, { byEntity }: TraitHook): Hook {
@@ -91,11 +92,12 @@ export function readHooked(world: World): Hooked[] {
       ].filter(isUsed),
     },
     ...traits
-      .sort(compareTraitNames)
-      .map((trait) => ({ trait, hooks: readTraitHooks(world, trait) })),
+      .map((trait) => ({ trait, hooks: readTraitHooks(world, trait) }))
+      .filter(hasHooks)
+      .sort((a, b) => compareTraitNames(a.trait, b.trait)),
     ...readQueries(world).map((query) => ({ query, hooks: readQueryHooks(query) })),
   ];
-  return hooked.filter(({ hooks }) => hooks.length > 0);
+  return hooked.filter(hasHooks);
 }
 
 /** Moves when a hook comes or goes, or follows another entity. */

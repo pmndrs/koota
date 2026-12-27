@@ -1,6 +1,6 @@
-import { getTraitName, getTraitType } from '../../../traits/trait-info';
+import { compareTraitNames, getTraitName, getTraitType } from '../../../traits/trait-info';
 import { useNavigation } from '../use-navigation';
-import { useWorldChurn } from '../use-app-data';
+import { useChurnCount, useWorldChurn } from '../use-app-data';
 import { useAppWorld } from '../use-app-world';
 import { Level } from '../ui/bar';
 import { Fold } from '../ui/fold';
@@ -16,17 +16,21 @@ import { TraitTypeBadge } from '../traits/trait-type-badge';
  * the sections below would move whenever a trait starts or stops.
  */
 export function WorldChurn() {
-  const churning = useWorldChurn(useAppWorld()).filter(({ level }) => level > 0);
+  const count = useChurnCount(useAppWorld());
 
   return (
-    <Section label="Churning" meta={churning.length} info={<ChurnInfo />} defaultOpen={false}>
-      <ChurnList churning={churning} />
+    <Section label="Churning" meta={count} info={<ChurnInfo />} defaultOpen={false}>
+      <ChurnList />
     </Section>
   );
 }
 
-function ChurnList({ churning }: { churning: ReturnType<typeof useWorldChurn> }) {
+/** Those that churn the most first. */
+function ChurnList() {
   const { openTrait } = useNavigation();
+  const churning = useWorldChurn(useAppWorld())
+    .filter(({ level }) => level > 0)
+    .sort((a, b) => b.level - a.level || compareTraitNames(a.trait, b.trait));
   if (churning.length === 0) return <Empty>No traits</Empty>;
 
   return churning.map((churn) => (

@@ -1,18 +1,27 @@
-import type { Entity, Trait, World } from '@koota/core';
-import { Fragment, type ReactNode, type SyntheticEvent, useMemo, useState } from 'react';
+import type { Trait, World } from '@koota/core';
+import { type ReactNode, type SyntheticEvent, useMemo, useState } from 'react';
 import { readArchetypeGroups, sortArchetypeTraits } from '../../../archetypes/archetype-groups';
 import type { Archetype } from '../../../archetypes/archetypes';
-import { createSparseTest } from '../../../entities/membership';
 import { readSparseSize, sumSizes } from '../../../storage/memory';
+import { getEntities, type StorageBox } from '../../../storage/storage';
 import {
-  findHolders,
-  readLinkCount,
-  readStorageStrip,
-  type StorageBox,
-} from '../../../storage/storage';
-import { getTraitName, getTraitStorage, getTraitType } from '../../../traits/trait-info';
+  compareTraitNames,
+  getTraitName,
+  getTraitStorage,
+  getTraitType,
+} from '../../../traits/trait-info';
 import { useNavigation } from '../use-navigation';
-import { useWorldStorage } from '../use-app-data';
+import {
+  useEntityCount,
+  useLinkCount,
+  useLive,
+  useSparseShares,
+  useSparseTraits,
+  useStorageSizes,
+  useStorageStrip,
+  useTraitCount,
+  useWorldTables,
+} from '../use-app-data';
 import { useAppWorld } from '../use-app-world';
 import { Marks, TableBar } from '../ui/bar';
 import { formatAmount, formatCount } from '../ui/format-count';
@@ -40,62 +49,34 @@ function nameTables(world: World, tables: Archetype[]) {
   return `${isOneKind ? `${joinNames(group.shared)}, ` : ''}${tables.length} smaller tables`;
 }
 
-function countRows(tables: Archetype[]) {
-  const rows = tables.reduce((sum, { entities }) => sum + entities.length, 0);
-  const spare = tables.reduce((sum, { capacity }) => sum + capacity, 0) - rows;
+function describeRows(rows: number, capacity: number) {
   const text = formatAmount(rows, 'row');
-  return spare > 0 ? `${text}, ${formatCount(spare)} spare` : text;
-}
-
-/** The box that the mouse is on, and whether it is on the sparse traits of the entities in it. */
-interface Pointed {
-  box: HTMLElement;
-  /** How the boxes lay then. Once they move, the mouse may be on another one. */
-  layout: string;
-  tables: Archetype[];
-  isSparse: boolean;
+  return capacity > rows ? `${text}, ${formatCount(capacity - rows)} spare` : text;
 }
 
 /**
  * How the world stores its entities: in short, as a diagram of the tables, and then the tables, the
- * sparse traits and the traits that may become sparse one by one.
+ * sparse traits and the traits that may become sparse one by one. Each part follows its own values,
+ * since entities can come and go all the time.
  */
 export function WorldStorage() {
   const world = useAppWorld();
-  const { tables, sparse, tableSize, sparseSize } = useWorldStorage(world);
-  const empty = tables.filter(({ entities }) => entities.length === 0);
-  const size = sumSizes([tableSize, sparseSize]);
-  const strip = useMemo(() => readStorageStrip(world, tables), [world, tables]);
+  const tables = useWorldTables(world);
+  const sparse = useSparseTraits(world);
 
   return (
     <>
       <PageFacts>
         <Fact label="id">{world.id}</Fact>
-        <Fact
-          label="tables"
-          title={empty.length > 0 ? `${formatCount(empty.length)} of them empty` : undefined}
-        >
-          {formatCount(tables.length)}
-        </Fact>
+        <TablesFact tables={tables} />
         <Fact label="sparse" title="Traits kept by entity id, outside of the tables">
           {formatCount(sparse.length)}
         </Fact>
-        {size.bytes > 0 && (
-          <Fact
-            label="size"
-            title={
-              sparseSize.bytes > 0
-                ? `${formatSize(tableSize)} in tables, ${formatSize(sparseSize)} sparse`
-                : undefined
-            }
-          >
-            {formatSize(size)}
-          </Fact>
-        )}
+        <SizeFact />
       </PageFacts>
       <PageFacts>
         <Fact plain label="storage">
-          <StorageStrip strip={strip} />
+          <StorageStrip />
         </Fact>
       </PageFacts>
       <Section label="Tables" meta={tables.length} info={<TableInfo />} defaultOpen={false}>
@@ -103,11 +84,33 @@ export function WorldStorage() {
       </Section>
       {sparse.length > 0 && (
         <Section label="Sparse" meta={sparse.length} info={<SparseInfo />} defaultOpen={false}>
-          <SparseList traits={sparse} strip={strip} />
+          <SparseList traits={sparse} />
         </Section>
       )}
       <WorldChurn />
     </>
+  );
+}
+
+function TablesFact({ tables }: { tables: Archetype[] }) {
+  const empty = useLive(() => tables.filter(({ entities }) => entities.length === 0).length);
+  return (
+    <Fact label="tables" title={empty > 0 ? `${formatCount(empty)} of them empty` : undefined}>
+      {formatCount(tables.length)}
+    </Fact>
+  );
+}
+
+function SizeFact() {
+  const { tables, sparse } = useStorageSizes(useAppWorld());
+  const size = sumSizes([tables, sparse]);
+  if (size.bytes === 0) return null;
+
+  const parts = `${formatSize(tables)} in tables, ${formatSize(sparse)} sparse`;
+  return (
+    <Fact label="size" title={sparse.bytes > 0 ? parts : undefined}>
+      {formatSize(size)}
+    </Fact>
   );
 }
 
@@ -139,80 +142,97 @@ function StorageBoxes(props: { strip: StorageBox[][]; children: (box: StorageBox
   );
 }
 
-/** Marks the rows of a box that pass a test, and counts them. */
-function markBox({ entities, capacity }: StorageBox, room: number, isHolder: (e: Entity) => boolean) {
-  const { count, shares } = findHolders(entities, isHolder, entities.length / room);
-  return { count, marks: <Marks shares={shares} length={entities.length / capacity} /> };
+/** The box that the mouse is on, and whether it is on the sparse traits of the entities in it. */
+interface Pointed {
+  anchor: HTMLElement;
+  box: StorageBox;
+  isSparse: boolean;
 }
 
-/**
- * How full every table is. The line below a box runs over the same rows and is marked where the
- * entity also has a sparse trait.
- */
-function StorageStrip({ strip }: { strip: StorageBox[][] }) {
-  const world = useAppWorld();
-  const { openArchetype, showTab } = useNavigation();
+/** How full every table is. */
+function StorageStrip() {
+  const strip = useStorageStrip(useAppWorld());
   const [pointed, setPointed] = useState<Pointed | null>(null);
-  const isSparse = createSparseTest(world);
   const room = countRoom(strip.flat());
-  const layout = strip
-    .flat()
-    .map(({ tables, capacity }) => `${tables[0].id}:${capacity}`)
-    .join();
-  const lit = pointed?.layout === layout ? pointed : null;
-
-  const open = (tables: Archetype[]) => {
-    if (tables.length === 1) openArchetype(tables[0]);
-    else showTab('archetypes');
-  };
-
-  const renderBox = (box: StorageBox) => {
-    const { tables, capacity, entities } = box;
-    const { count, marks } = markBox(box, room, isSparse);
-    const isLit = lit?.tables[0] === tables[0];
-    const point = (e: SyntheticEvent<HTMLElement>) => {
-      const isSparse = (e.target as Element).closest('[data-part=marks]') !== null;
-      setPointed({ box: e.currentTarget, layout, tables, isSparse });
-    };
-    return (
-      <button
-        aria-label={`${nameTables(world, tables)}, ${countRows(tables)}`}
-        className={styles.box}
-        onClick={() => open(tables)}
-        onMouseMove={point}
-        onFocus={point}
-        onBlur={() => setPointed(null)}
-      >
-        <TableBar
-          used={entities.length}
-          capacity={capacity}
-          slices={tables.length}
-          marks={count > 0 && marks}
-          lit={isLit ? (lit.isSparse ? ['marks'] : ['used', 'spare']) : undefined}
-        />
-      </button>
-    );
-  };
 
   return (
     <div onMouseLeave={() => setPointed(null)}>
-      <StorageBoxes strip={strip}>{renderBox}</StorageBoxes>
-      {lit && (
-        <Tooltip anchor={lit.box} now>
-          {lit.isSparse ? (
-            describeSparse(
-              world,
-              lit.tables.flatMap(({ entities }) => entities)
-            )
+      <StorageBoxes strip={strip}>
+        {(box) => (
+          // Once the boxes move they are other ones, and the mouse may be on none of them.
+          <TableBox
+            box={box}
+            room={room}
+            pointed={pointed?.box === box ? pointed : null}
+            onPoint={setPointed}
+          />
+        )}
+      </StorageBoxes>
+    </div>
+  );
+}
+
+interface TableBoxProps {
+  box: StorageBox;
+  /** The rows of all boxes together. */
+  room: number;
+  pointed: Pointed | null;
+  onPoint: (pointed: Pointed | null) => void;
+}
+
+/**
+ * How full a table is. The line below it runs over the same rows and is marked where the entity
+ * also has a sparse trait.
+ */
+function TableBox({ box, room, pointed, onPoint }: TableBoxProps) {
+  const world = useAppWorld();
+  const { openArchetype, showTab } = useNavigation();
+  const { tables, capacity } = box;
+  const rows = useEntityCount(tables);
+  const shares = useSparseShares(world, tables, room);
+  const name = useMemo(() => nameTables(world, tables), [world, tables]);
+  const text = describeRows(rows, capacity);
+  const hasSparse = shares.some((share) => share > 0);
+
+  const open = () => {
+    if (tables.length === 1) openArchetype(tables[0]);
+    else showTab('archetypes');
+  };
+  const point = (e: SyntheticEvent<HTMLElement>) => {
+    const isSparse = (e.target as Element).closest('[data-part=marks]') !== null;
+    if (pointed?.isSparse === isSparse) return;
+    onPoint({ anchor: e.currentTarget, box, isSparse });
+  };
+
+  return (
+    <button
+      aria-label={`${name}, ${text}`}
+      className={styles.box}
+      onClick={open}
+      onMouseMove={point}
+      onFocus={point}
+      onBlur={() => onPoint(null)}
+    >
+      <TableBar
+        used={rows}
+        capacity={capacity}
+        slices={tables.length}
+        marks={hasSparse && <Marks shares={shares} length={rows / capacity} />}
+        lit={pointed ? (pointed.isSparse ? ['marks'] : ['used', 'spare']) : undefined}
+      />
+      {pointed && (
+        <Tooltip anchor={pointed.anchor} now>
+          {pointed.isSparse && hasSparse ? (
+            describeSparse(world, getEntities(tables))
           ) : (
             <>
-              <div>{nameTables(world, lit.tables)}</div>
-              <div className={styles.rows}>{countRows(lit.tables)}</div>
+              <div>{name}</div>
+              <div className={styles.rows}>{text}</div>
             </>
           )}
         </Tooltip>
       )}
-    </div>
+    </button>
   );
 }
 
@@ -229,37 +249,55 @@ function TableInfo() {
 }
 
 /** Each sparse trait with a diagram of the storage that is marked where entities have it. */
-function SparseList({ traits, strip }: { traits: Trait[]; strip: StorageBox[][] }) {
+function SparseList({ traits }: { traits: Trait[] }) {
+  const strip = useStorageStrip(useAppWorld());
+  return [...traits]
+    .sort(compareTraitNames)
+    .map((trait) => <SparseRow key={trait.id} trait={trait} strip={strip} />);
+}
+
+function SparseRow({ trait, strip }: { trait: Trait; strip: StorageBox[][] }) {
   const world = useAppWorld();
+  const count = useTraitCount(world, trait);
   const room = countRoom(strip.flat());
 
-  return traits.map((trait) => {
-    const isHolder = createSparseTest(world, [trait]);
-    const marked = new Map(strip.flat().map((box) => [box, markBox(box, room, isHolder)]));
-    const count = [...marked.values()].reduce((sum, { count }) => sum + count, 0);
-    const links = getTraitType(trait) === 'rel' ? readLinkCount(world, trait) : 0;
-    return (
-      <Fragment key={trait.id}>
-        <TraitRow
-          trait={trait}
-          bar={<StorageBoxes strip={strip}>{(box) => marked.get(box)!.marks}</StorageBoxes>}
-        >
-          {getTraitStorage(world, trait) === 'moved to sparse' && (
-            <RowMeta title="Koota moved it out of the tables, since it churned">moved here</RowMeta>
-          )}
-          <RowCount title={withSize('Kept by entity id', readSparseSize(world, trait))}>
-            {count}
-          </RowCount>
-        </TraitRow>
-        {/* An entity can be linked to many others by one relation. */}
-        {links > count && (
-          <Row>
-            <span className={styles.badge} />
-            <RowKey>links</RowKey>
-            <RowCount>{links}</RowCount>
-          </Row>
+  return (
+    <>
+      <TraitRow
+        trait={trait}
+        bar={
+          <StorageBoxes strip={strip}>
+            {(box) => <BoxMarks box={box} room={room} trait={trait} />}
+          </StorageBoxes>
+        }
+      >
+        {getTraitStorage(world, trait) === 'moved to sparse' && (
+          <RowMeta title="Koota moved it out of the tables, since it churned">moved here</RowMeta>
         )}
-      </Fragment>
-    );
-  });
+        <RowCount title={withSize('Kept by entity id', readSparseSize(world, trait))}>
+          {count}
+        </RowCount>
+      </TraitRow>
+      {getTraitType(trait) === 'rel' && <LinkRow trait={trait} count={count} />}
+    </>
+  );
+}
+
+function BoxMarks({ box, room, trait }: { box: StorageBox; room: number; trait: Trait }) {
+  const shares = useSparseShares(useAppWorld(), box.tables, room, trait);
+  return <Marks shares={shares} length={useEntityCount(box.tables) / box.capacity} />;
+}
+
+/** An entity can be linked to many others by one relation. */
+function LinkRow({ trait, count }: { trait: Trait; count: number }) {
+  const links = useLinkCount(useAppWorld(), trait);
+  if (links <= count) return null;
+
+  return (
+    <Row>
+      <span className={styles.badge} />
+      <RowKey>links</RowKey>
+      <RowCount>{links}</RowCount>
+    </Row>
+  );
 }

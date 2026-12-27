@@ -21,7 +21,18 @@ import {
 } from '../../hooks/hooks';
 import { readQueries, readQueryCount, type Query } from '../../queries/queries';
 import { readQueriesInUse } from '../../systems/system-info';
-import { readSparseHolders, readStorage } from '../../storage/storage';
+import {
+  countEntities,
+  findHolders,
+  getEntities,
+  readLinkCount,
+  readSparseHolders,
+  readSparseTraits,
+  readStorageSizes,
+  readStorageStrip,
+  readTables,
+  stripRevision,
+} from '../../storage/storage';
 import { onTick } from './clock';
 import { useRecording } from './systems/use-recording';
 
@@ -84,13 +95,63 @@ export function useWorldEntities(world: World): Entity[] {
   return useWorldValue(world, rowRevision, readEntities);
 }
 
-export function useWorldStorage(world: World) {
-  return useWorldValue(world, membershipRevision, readStorage);
+export function useWorldTables(world: World): Archetype[] {
+  return useLiveList(() => readTables(world));
+}
+
+export function useSparseTraits(world: World): Trait[] {
+  return useLiveList(() => readSparseTraits(world));
+}
+
+export function useStorageSizes(world: World) {
+  return useWorldValue(world, membershipRevision, readStorageSizes);
+}
+
+/** The boxes that the storage is drawn as. What is in them is followed box by box. */
+export function useStorageStrip(world: World) {
+  return useWorldValue(world, stripRevision, readStorageStrip);
+}
+
+export function useEntityCount(archetypes: Archetype[]): number {
+  return useLive(() => countEntities(archetypes));
+}
+
+/**
+ * Where along the rows of some tables an entity has any sparse trait, or the one that is given.
+ * The room is how many rows a bar as wide as the panel has.
+ */
+export function useSparseShares(
+  world: World,
+  tables: Archetype[],
+  room: number,
+  trait?: Trait
+): number[] {
+  const readShares = useMemo(
+    () =>
+      follow(world, membershipRevision, (w) => {
+        const entities = getEntities(tables);
+        return findHolders(w, entities, entities.length / room, trait && [trait]).shares;
+      }),
+    [world, tables, room, trait]
+  );
+  return useLiveList(readShares);
+}
+
+/** How many targets a relation has over all of the entities. */
+export function useLinkCount(world: World, trait: Trait): number {
+  const read = useCallback((w: World) => readLinkCount(w, trait), [trait]);
+  return useWorldValue(world, membershipRevision, read);
 }
 
 /** How much each trait churns that koota could make sparse for it. */
 export function useWorldChurn(world: World) {
   return useWorldValue(world, churnRevision, readChurn);
+}
+
+const countChurning = (world: World) => readChurn(world).filter(({ level }) => level > 0).length;
+
+export function useChurnCount(world: World): number {
+  return useWorldValue(world, churnRevision, countChurning);
 }
 
 export function useWorldArchetypes(world: World): Archetype[] {

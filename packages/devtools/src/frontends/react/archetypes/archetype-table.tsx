@@ -1,6 +1,5 @@
 import { type SyntheticEvent, useState } from 'react';
 import type { Archetype } from '../../../archetypes/archetypes';
-import { createSparseTest } from '../../../entities/membership';
 import { readRowSize } from '../../../storage/memory';
 import { findHolders } from '../../../storage/storage';
 import { useAppWorld } from '../use-app-world';
@@ -21,7 +20,7 @@ export function ArchetypeTable({ archetype }: { archetype: Archetype }) {
   const spare = capacity - entities.length;
   const { bytes, isEstimate } = readRowSize(archetype);
   const width = entities.length / capacity;
-  const { count, shares } = findHolders(entities, createSparseTest(world), width);
+  const { count, shares } = findHolders(world, entities, width);
 
   const describeRows = (text: string, rows: number) =>
     withSize(text, { bytes: bytes * rows, isEstimate });

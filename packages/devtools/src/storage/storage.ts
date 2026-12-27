@@ -2,9 +2,10 @@ import { $internal, type Entity, type Trait, type World } from '@koota/core';
 import { NO_TARGET } from '@koota/core/src/relation/target-pages';
 import { pickArchetypeGroups, readArchetypeGroups } from '../archetypes/archetype-groups';
 import { type Archetype, readArchetypes } from '../archetypes/archetypes';
-import { createSparseTest, readSparseCounts } from '../entities/membership';
+import { createSparseCounter, readSparseCounts } from '../entities/membership';
 import { readSparseSize, readTableSize, sumSizes } from './memory';
-import { compareTraitNames, getTraitStorage, readTraits } from '../traits/trait-info';
+import type { Revision } from '../changes/revision';
+import { getTraitStorage, readTraits } from '../traits/trait-info';
 
 /**
  * The world as storage. An archetype keeps the table traits of its entities in a table of its own,
@@ -16,38 +17,43 @@ import { compareTraitNames, getTraitStorage, readTraits } from '../traits/trait-
  * The archetypes with a table, the largest first. A table reserves rows ahead of its entities and
  * keeps them when they leave, so the order holds while entities come and go.
  */
-function readTables(world: World): Archetype[] {
+export function readTables(world: World): Archetype[] {
   return readArchetypes(world)
     .filter(({ capacity }) => capacity > 0)
     .sort((a, b) => b.capacity - a.capacity || a.id - b.id);
 }
 
-/** The tables and the traits that are kept outside of them by entity id, with the size of each. */
-export function readStorage(world: World) {
-  const tables = readTables(world);
-  const sparse = readTraits(world)
-    .filter((trait) => getTraitStorage(world, trait) !== 'table')
-    .sort(compareTraitNames);
+/** The traits that are kept outside of the tables, by entity id. */
+export function readSparseTraits(world: World): Trait[] {
+  return readTraits(world).filter((trait) => getTraitStorage(world, trait) !== 'table');
+}
+
+/** What the tables take, and what is kept outside of them. */
+export function readStorageSizes(world: World) {
   return {
-    tables,
-    sparse,
-    tableSize: sumSizes(tables.map(readTableSize)),
-    sparseSize: sumSizes(sparse.map((trait) => readSparseSize(world, trait))),
+    tables: sumSizes(readTables(world).map(readTableSize)),
+    sparse: sumSizes(readSparseTraits(world).map((trait) => readSparseSize(world, trait))),
   };
+}
+
+export function countEntities(tables: Archetype[]): number {
+  return tables.reduce((sum, { entities }) => sum + entities.length, 0);
+}
+
+/** The entities in the tables, one for each row in use. */
+export function getEntities(tables: Archetype[]): readonly Entity[] {
+  return tables.length === 1 ? tables[0].entities : tables.flatMap(({ entities }) => entities);
 }
 
 /** A stretch of storage that is drawn as one: a table, or several too small to tell apart. */
 export interface StorageBox {
   tables: Archetype[];
   capacity: number;
-  /** One for each row in use. */
-  entities: readonly Entity[];
 }
 
 const toBox = (tables: Archetype[]): StorageBox => ({
   tables,
   capacity: tables.reduce((sum, { capacity }) => sum + capacity, 0),
-  entities: tables.length === 1 ? tables[0].entities : tables.flatMap(({ entities }) => entities),
 });
 
 /** A box for each table that is large enough to be seen, and one for the rest. */
@@ -63,7 +69,8 @@ function cutTables(tables: Archetype[], isLarge: (table: Archetype) => boolean):
  * cut into many boxes. Kinds with only small tables share the box after them. The tables that
  * nothing is in come last.
  */
-export function readStorageStrip(world: World, tables: Archetype[]): StorageBox[][] {
+export function readStorageStrip(world: World): StorageBox[][] {
+  const tables = readTables(world);
   const total = tables.reduce((sum, { capacity }) => sum + capacity, 0);
   const large = new Set(tables.filter(({ capacity }) => capacity * 80 >= total).slice(0, 24));
   const isLarge = (table: Archetype) => large.has(table);
@@ -82,6 +89,12 @@ export function readStorageStrip(world: World, tables: Archetype[]): StorageBox[
   return strip;
 }
 
+/** Moves when a table grows, gets its first entity or loses the last one. */
+export const stripRevision: Revision = (world) =>
+  readTables(world)
+    .map(({ id, capacity, entities }) => `${id}:${capacity}:${entities.length > 0}`)
+    .join();
+
 export interface Holders {
   count: number;
   /** How much of each slice they make up, with the entities cut into even slices in order. */
@@ -89,21 +102,23 @@ export interface Holders {
 }
 
 /**
- * Finds which of the entities pass a test, to be drawn as marks along a bar. The part of the panel
- * that the bar takes, from 0 to 1, decides how fine the slices are.
+ * Finds which of the entities have sparse traits, any or one of those given, to be drawn as marks
+ * along a bar. The part of the panel that the bar takes, from 0 to 1, decides how fine the slices
+ * are.
  */
 export function findHolders(
+  world: World,
   entities: readonly Entity[],
-  isHolder: (entity: Entity) => boolean,
-  width = 1
+  width = 1,
+  traits?: Trait[]
 ): Holders {
+  const countSparse = createSparseCounter(world, traits);
   const slices = Math.min(entities.length, Math.ceil(96 * width));
   let count = 0;
   const shares = Array.from({ length: slices }, (_, slice) => {
     const start = Math.floor((slice * entities.length) / slices);
     const end = Math.floor(((slice + 1) * entities.length) / slices);
-    let held = 0;
-    for (let i = start; i < end; i++) if (isHolder(entities[i])) held++;
+    const held = countSparse(entities, start, end);
     count += held;
     return held / (end - start);
   });
@@ -114,7 +129,7 @@ export function findHolders(
 export function readSparseHolders(world: World, entities: readonly Entity[]): [Trait, Holders][] {
   return readSparseCounts(world, entities).map(([trait]) => [
     trait,
-    findHolders(entities, createSparseTest(world, [trait])),
+    findHolders(world, entities, 1, [trait]),
   ]);
 }
 

@@ -6,7 +6,6 @@ import {
   readTagSplits,
 } from '@koota/core/src/trait/churn';
 import { isMovable } from '@koota/core/src/trait/trait';
-import { compareTraitNames } from './trait-info';
 
 export interface Churn {
   trait: Trait;
@@ -19,7 +18,7 @@ export interface Churn {
   isKept: boolean;
 }
 
-/** How much the traits churn that koota would move out of the tables for it, the most first. */
+/** How much the traits churn that koota would move out of the tables for it. */
 export function readChurn(world: World): Churn[] {
   const ctx = world[$internal];
   const splits = readTagSplits(ctx.archetypes.nodes);
@@ -39,6 +38,5 @@ export function readChurn(world: World): Churn[] {
         level: Math.min(1, Math.max(...levels)),
         isKept: ctx.holdsInTables(ctx, instance),
       };
-    })
-    .sort((a, b) => b.level - a.level || compareTraitNames(a.trait, b.trait));
+    });
 }

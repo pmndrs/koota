@@ -7,7 +7,6 @@ import {
   readArchetypeGroups,
 } from '../../../archetypes/archetype-groups';
 import { type Archetype, getArchetypeTraits } from '../../../archetypes/archetypes';
-import { createSparseTest } from '../../../entities/membership';
 import { readTableSize } from '../../../storage/memory';
 import { findHolders } from '../../../storage/storage';
 import { getTraitName } from '../../../traits/trait-info';
@@ -117,12 +116,11 @@ export function ArchetypeList({ archetypes, sparse, whole }: ArchetypeListProps)
     }
   }
 
-  const isHolder = sparse && createSparseTest(world, [sparse]);
   const renderTable = ({ archetype, names, children }: ArchetypeNode, place: Place | null) => {
     const { entities, capacity } = archetype;
     const length = capacity / largest;
     const used = entities.length / capacity;
-    const holders = isHolder && findHolders(entities, isHolder, length * used);
+    const holders = sparse && findHolders(world, entities, length * used, [sparse]);
     const count = holders ? holders.count : entities.length;
 
     const rows = formatAmount(entities.length, 'row');

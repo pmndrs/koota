@@ -29,11 +29,11 @@ function forEachSparse(ctx: WorldContext, entity: Entity, visit: (instance: Trai
   }
 }
 
-/** Makes a test for whether an entity has at least one of the traits that are sparse. */
-export function createSparseTest(
-  world: World,
-  traits: Iterable<Trait> = world.traits
-): (entity: Entity) => boolean {
+/**
+ * Makes a function that counts the entities from start to end that have at least one of the traits
+ * that are sparse.
+ */
+export function createSparseCounter(world: World, traits: Iterable<Trait> = world.traits) {
   // The bits to look for in each mask table. A world with no sparse traits has none.
   const bitsByMasks = new Map<Uint32Array[], number>();
   for (const trait of traits) {
@@ -41,13 +41,20 @@ export function createSparseTest(
     if (splits || devtoolsTraits.has(trait)) continue;
     bitsByMasks.set(masks, (bitsByMasks.get(masks) ?? 0) | bitflag);
   }
+  const tables = [...bitsByMasks.keys()];
+  const bits = [...bitsByMasks.values()];
 
-  return (entity) => {
-    const id = getEntityId(entity);
-    for (const [masks, bits] of bitsByMasks) {
-      if ((masks[id >>> 10][(id & 1023) << 2] & bits) !== 0) return true;
+  return (entities: readonly Entity[], start: number, end: number): number => {
+    let count = 0;
+    for (let i = start; i < end; i++) {
+      const id = getEntityId(entities[i]);
+      for (let table = 0; table < tables.length; table++) {
+        if ((tables[table][id >>> 10][(id & 1023) << 2] & bits[table]) === 0) continue;
+        count++;
+        break;
+      }
     }
-    return false;
+    return count;
   };
 }
 
