@@ -111,7 +111,7 @@ const syncPositions = system((world) => {
 });
 
 const poll = system((world) => {
-  for (const card of world.query(Card, Not(CardView)).toArray()) card.add(CardView);
+  world.query(Card, Not(CardView)).add(CardView);
   world.query(CardView, R(Card)).each((view, card) => {
     view.cost = card.cost;
     view.isDragging = false;

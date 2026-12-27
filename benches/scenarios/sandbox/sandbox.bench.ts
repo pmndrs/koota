@@ -111,11 +111,11 @@ const equip = system((world, state: State) => {
   const { players, frames } = state;
   const i = frames & (players.length - 1);
   const player = players[i];
-  for (const held of world.query(HeldBy(player)).toArray()) held.remove(HeldBy(player));
+  world.query(HeldBy(player)).remove(HeldBy(player));
   const kind = ['hammer', 'block', 'torch'][Math.floor(frames / players.length) % 3];
-  for (const item of world.query(Item, CarriedBy(player)).toArray()) {
-    if (item.get(Item)!.kind === kind) item.add(HeldBy(player));
-  }
+  world.query(R(Item), CarriedBy(player), Self).each((item, entity) => {
+    if (item.kind === kind) entity.add(HeldBy(player));
+  });
 });
 
 const steer = system((world, state: State) => {
