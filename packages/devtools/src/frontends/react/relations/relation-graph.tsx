@@ -1,9 +1,11 @@
 import type { Entity } from '@koota/core';
-import { useActions } from '@koota/react';
-import { useRef, useState } from 'react';
+import { useActions, useQueryFirst, useTrait, useWorld } from '@koota/react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { getArchetypeName } from '../../../archetypes/archetypes';
 import { getEntityInfo } from '../../../entities/entity-info';
 import { membershipRevision } from '../../../changes/revision';
+import type { LinkDraft, NodeDraft } from '../../../graph/actions';
+import { IsHovered, NodeId } from '../../../graph/traits';
 import { highlightActions } from '../../../highlight/actions';
 import { usePointed } from '../use-panel';
 import { ShowsEntity } from '../../../navigation/traits';
@@ -12,6 +14,7 @@ import { useNavigation, usePicked } from '../use-navigation';
 import { useAppWorld } from '../use-app-world';
 import { useWorldTraits, useWorldVersion } from '../use-app-data';
 import { Button } from '../ui/button';
+import { formatCount } from '../ui/format-count';
 import { Filter } from '../ui/filter';
 import { Option } from '../ui/option';
 import { FitIcon, GraphIcon, GroupIcon, OpenIcon, TreeIcon } from '../ui/icons';
@@ -23,7 +26,10 @@ import { Select } from '../ui/select';
 import { Spacer } from '../ui/toolbar';
 import { useKeptState } from '../ui/use-kept-state';
 import { EntityPicker } from '../entities/entity-picker';
-import { GraphCanvas, type CanvasEdge, type CanvasNode } from './graph-canvas';
+import { getRadius, makeRoomForLabels } from '../../webgpu/circles';
+import { Circle } from '../../webgpu/traits';
+import { GraphView } from '../graph/graph-view';
+import { NodeCard } from '../graph/node-card';
 import { buildEntityGraph, resolveRelations } from '../../../relations/relation-graph';
 import { getTraitName } from '../../../traits/trait-info';
 import { RelationTree } from './relation-tree';
@@ -35,13 +41,13 @@ import { RelationTree } from './relation-tree';
  */
 export function RelationGraph({ isGraph }: { isGraph: boolean }) {
   const world = useAppWorld();
+  const devtools = useWorld();
   const { hover, unhover } = useActions(highlightActions);
   const pointed = usePointed();
   const { openArchetype, openEntity, closePages, showGraph } = useNavigation();
   const isSplit = useIsSplit();
   const shownEntity = usePicked(ShowsEntity)?.entity;
-  const hovered = useRef<Entity | undefined>(undefined);
-  useWorldVersion(world, membershipRevision);
+  const version = useWorldVersion(world, membershipRevision);
 
   const [names, setNames] = useKeptState<ReadonlySet<string>>('names', new Set());
   const [picked, setPicked] = useKeptState<readonly Entity[]>('picked', []);
@@ -49,7 +55,8 @@ export function RelationGraph({ isGraph }: { isGraph: boolean }) {
   const [treeTraitId, setTreeTraitId] = useKeptState<number | null>('tree', null);
   const [fitSignal, setFitSignal] = useState(0);
 
-  const relations = resolveRelations(useWorldTraits(world));
+  const traits = useWorldTraits(world);
+  const relations = useMemo(() => resolveRelations(traits), [traits]);
   const relationNames = [...new Set(relations.map((relation) => relation.name))].sort();
   // Exclusive relations form strict trees, so one of those is the natural default.
   const treeRelation =
@@ -57,34 +64,60 @@ export function RelationGraph({ isGraph }: { isGraph: boolean }) {
     relations.find((relation) => relation.exclusive) ??
     relations[0];
 
+  const detail = useRef<number>(undefined);
   const pinned = new Set(picked.filter((entity) => world.has(entity)));
-  const shown = relations.filter(({ name }) => names.size === 0 || names.has(name));
-  const graph = buildEntityGraph(world, isGraph ? shown : [], pinned);
+  const graph = useMemo(() => {
+    const shown = relations.filter(({ name }) => names.size === 0 || names.has(name));
+    return buildEntityGraph(world, isGraph ? shown : [], pinned, detail.current);
+    // The version stands for the world, and the picked entities for those that are pinned.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [world, version, relations, names, picked, isGraph]);
+  useLayoutEffect(() => {
+    detail.current = graph.detail;
+  }, [graph]);
   const openNode = graph.nodes.find((node) => node.id === open?.id);
+  const findNodeId = (entity: Entity | undefined) =>
+    entity !== undefined ? graph.nodes.find((n) => n.entities.includes(entity))?.id : undefined;
+  const pointedId = findNodeId(pointed);
+  const pickedId = openNode?.id ?? findNodeId(shownEntity);
 
-  const nodes = graph.nodes.map((node): CanvasNode => {
-    const { id, archetype, traits, entities, entity, pinned } = node;
-    const detail = traits.map(getTraitName).join(', ') || 'No other traits';
-    if (entity === null) {
-      const count = entities.length;
-      return {
-        id,
-        variant: 'group',
-        label: String(count),
-        count,
-        title: getArchetypeName(archetype),
-        detail,
-      };
-    }
-    const info = getEntityInfo(world, entity);
-    const label = info.isWorld ? 'W' : String(info.id);
-    return { id, variant: 'single', label, title: info.label, detail, entity, pinned };
-  });
+  const [nodes, links] = useMemo(() => {
+    const links = graph.edges.map(({ id, source: from, target: to, relation, count }): LinkDraft => ({
+      id,
+      from,
+      to,
+      label: relation.name,
+      count,
+    }));
+    const nodes = graph.nodes.map((node): NodeDraft => {
+      const { id, archetype, traits, entities, entity, pinned } = node;
+      const radius = getRadius(entities.length);
+      const info = entity !== null && getEntityInfo(world, entity);
+      const about = Circle({
+        radius,
+        label: info ? (info.isWorld ? 'W' : String(info.id)) : formatCount(entities.length),
+        title: info ? info.label : getArchetypeName(archetype),
+        detail: traits.map(getTraitName).join(', ') || 'No other traits',
+        entity: entity ?? undefined,
+        isPinned: pinned,
+      });
+      const size = { width: 2 * radius, height: 2 * radius };
+      const marks = { isPointed: id === pointedId, isPicked: id === pickedId };
+      // Groups stand for many entities and linger, so that churn in them never moves the graph.
+      // The coming and going of a single one is information.
+      return { id, ...size, about, lingers: entity === null, ...marks };
+    });
+    makeRoomForLabels(nodes, links);
+    return [nodes, links];
+  }, [world, graph, pointedId, pickedId]);
 
-  const edges = graph.edges.map(({ relation, ...edge }): CanvasEdge => ({
-    ...edge,
-    label: relation.name,
-  }));
+  const hovered = useQueryFirst(IsHovered);
+  const hoveredEntity = useTrait(hovered, Circle)?.entity;
+  useEffect(() => {
+    if (hoveredEntity === undefined) return;
+    hover(hoveredEntity);
+    return () => unhover(hoveredEntity);
+  }, [hover, unhover, hoveredEntity]);
 
   const toggleName = (name: string) => {
     const next = new Set(names);
@@ -98,20 +131,14 @@ export function RelationGraph({ isGraph }: { isGraph: boolean }) {
     openPage();
   };
 
-  const openNodeOf = ({ id, entity }: CanvasNode, anchor: Element) => {
+  const pickNode = (node: Entity, anchor: Element) => {
+    const { id, entity } =
+      graph.nodes.find(({ id }) => id === devtools.targetFor(node, NodeId)) ?? {};
+    if (id === undefined) return;
     // There is room to show an entity itself, where a list over the graph asks first.
-    if (isSplit && entity !== undefined) return leaveFor(() => openEntity(entity));
+    if (isSplit && entity) return leaveFor(() => openEntity(entity));
     closePages();
     setOpen({ id, anchor });
-  };
-
-  const findNodeId = (entity: Entity | undefined) =>
-    entity !== undefined ? graph.nodes.find((n) => n.entities.includes(entity))?.id : undefined;
-
-  const hoverNode = (node: CanvasNode | null) => {
-    if (hovered.current !== undefined) unhover(hovered.current);
-    hovered.current = node?.entity;
-    if (hovered.current !== undefined) hover(hovered.current);
   };
 
   return (
@@ -172,17 +199,18 @@ export function RelationGraph({ isGraph }: { isGraph: boolean }) {
       </PageHeader>
       <PageView>
         {isGraph && (
-          <GraphCanvas
+          <GraphView
+            // With other groups it is another graph.
+            key={graph.detail}
             nodes={nodes}
-            edges={edges}
+            links={links}
+            layout={{ margin: 14 }}
             fitSignal={fitSignal}
-            pointedId={findNodeId(pointed)}
-            pickedId={openNode?.id ?? findNodeId(shownEntity)}
-            onNodeClick={openNodeOf}
-            onNodeHover={hoverNode}
+            onPick={pickNode}
+            card={<NodeCard />}
           >
             <Empty>{relations.length === 0 ? 'No relations' : 'No relations in use'}</Empty>
-          </GraphCanvas>
+          </GraphView>
         )}
 
         {!isGraph && (

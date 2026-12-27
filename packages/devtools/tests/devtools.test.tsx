@@ -20,7 +20,27 @@ import { replaceableTrait } from '@koota/core/src/trait/replace';
 import { IsDevtoolsHovered, IsDevtoolsInspecting, IsDevtoolsSelected } from '../src';
 import { Devtools } from '../src/frontends/react/devtools';
 import { Devtools as DevtoolsEntry } from '../src/frontends/react/react-entry';
+import type { mountGraph } from '../src/frontends/webgpu/main';
+import { Card, Circle } from '../src/frontends/webgpu/traits';
+import { Graph, Node, Revision } from '../src/graph/traits';
 import { getTraitName } from '../src/traits/trait-info';
+
+/** Stands in for the graph on the GPU, which jsdom has none of, with a button for each node. */
+vi.mock('../src/frontends/webgpu/main', () => ({
+  mountGraph: ((world, { canvas, onPick }) => {
+    const nodes = canvas.parentElement!.appendChild(document.createElement('div'));
+    return world.onChange(world.queryFirst(Graph)!, Revision, () => {
+      nodes.replaceChildren();
+      for (const node of world.query(Node).toArray()) {
+        const { label, rows = [] } = { ...world.get(node, Circle), ...world.get(node, Card) };
+        const button = nodes.appendChild(document.createElement('button'));
+        button.onclick = () => onPick(node);
+        for (const text of [label, ...rows.map(({ trait }) => getTraitName(trait))])
+          button.appendChild(document.createElement('span')).textContent = text!;
+      }
+    });
+  }) satisfies typeof mountGraph,
+}));
 
 const Health = trait({ amount: 100, max: 100 });
 const IsPlayer = trait();
@@ -471,16 +491,13 @@ describe('Devtools', () => {
 
     const [health, loot, shield, player] = [Health, Loot, Shield, IsPlayer].map(getTraitName);
     const getTable = (trait: string) =>
-      within(screen.getByText(trait).closest<HTMLElement>('[transform]')!);
+      within(screen.getByText(trait).closest<HTMLElement>('button')!);
     expect(getTable(player).queryByText(loot)).toBeNull();
     expect(getTable(shield).getByText(loot)).toBeTruthy();
     // Only the first table lists the traits that all of them have.
     expect(screen.getAllByText(health)).toHaveLength(1);
 
-    const table = screen.getByText(shield).closest('[transform]')!;
-    fireEvent.mouseEnter(table);
-    expect(screen.getAllByText(health)).toHaveLength(2);
-    fireEvent.click(table);
+    fireEvent.click(screen.getByText(shield));
     expect(within(getFact('rows')).getByText('1')).toBeTruthy();
 
     fireEvent.click(screen.getByLabelText('Back to Archetypes'));
@@ -651,6 +668,19 @@ describe('Devtools', () => {
     fireEvent.click(screen.getByLabelText('Back to Relations'));
     expect(screen.getByLabelText('Graph')).toBeTruthy();
     expect(screen.queryByLabelText('Open archetype')).toBeNull();
+  });
+
+  it('groups entities that relate by archetype when there are too many kinds to draw', () => {
+    const world = createWorld();
+    const Targeting = relation();
+    const tags = Array.from({ length: 7 }, () => trait().setStorage('sparse'));
+    const player = world.spawn(IsPlayer);
+    for (let i = 0; i < 70; i++) {
+      world.spawn(Health, Targeting(player), ...tags.filter((_, bit) => (i & (1 << bit)) !== 0));
+    }
+    render(<Devtools world={world} />);
+    openTab('Relations');
+    expect(screen.getByText('70')).toBeTruthy();
   });
 
   it('shows the systems of an app in the order they run, and what each does', () => {

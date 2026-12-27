@@ -16,7 +16,6 @@
     "lint": "oxlint"
   },
   "dependencies": {
-    "@dagrejs/dagre": "^3.1.5",
     "@koota/core": "workspace:*",
     "@koota/react": "workspace:*",
     "@tanstack/react-virtual": "^3.15.4"
@@ -27,6 +26,7 @@
     "@testing-library/react": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
+    "@webgpu/types": "0.1.74",
     "jsdom": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",

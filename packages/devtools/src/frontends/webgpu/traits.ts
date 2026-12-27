@@ -1,0 +1,42 @@
+import { type Entity, f32, f64, trait } from '@koota/core';
+import type { Archetype } from '../../archetypes/archetypes';
+import type { CardRow } from './cards';
+import type { GraphRenderer } from './renderer';
+
+/** On a graph that is drawn. */
+export const Renderer = trait(() => null as unknown as GraphRenderer);
+/** The element that lies over the node that is hovered, for what is told of it. */
+export const Marker = trait(() => null as HTMLElement | null);
+/** What the view slides from and to since when: how far to the right and down it is, and its scale. */
+export const ViewSlide = trait({ from: f64([0, 0, 1]), to: f64([0, 0, 1]), start: 0 });
+/** The room that the view was made for. */
+export const LastRoom = trait({ width: 0, height: 0 });
+
+/** Where a node slides from and to, in the layout of the shader. */
+export const Slide = trait({ path: f32([0, 0, 0, 0]) });
+/** When a node starts to slide, and what it or a link fades from and to since when. */
+export const Timing = trait({ value: f32([0, 0, 0, 0]) });
+
+/** A node that is a circle: one entity, or a group of them that cannot be told apart. */
+export const Circle = trait(() => ({
+  radius: 0,
+  label: '',
+  /** What is told of it while the mouse is on it. */
+  title: '',
+  detail: '',
+  entity: undefined as Entity | undefined,
+  /** The user has picked it out of its group. */
+  isPinned: false,
+}));
+
+/** A node that is a table, with a row for each trait it names and for the others once it is open. */
+export const Card = trait(() => ({
+  archetype: null as unknown as Archetype,
+  /** The part of its room that is used. */
+  used: 0,
+  label: '',
+  /** What is told of it while the mouse rests on it. */
+  title: '',
+  rows: [] as CardRow[],
+  allRows: [] as CardRow[],
+}));

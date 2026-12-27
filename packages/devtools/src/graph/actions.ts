@@ -1,0 +1,173 @@
+import { createActions, type Entity, type Trait } from '@koota/core';
+import {
+  Emphasis,
+  Extent,
+  Graph,
+  InGraph,
+  IsFitted,
+  IsGone,
+  IsHovered,
+  IsPicked,
+  IsPointed,
+  IsQuiet,
+  Label,
+  LeadsFrom,
+  LeadsTo,
+  Lingers,
+  Link,
+  LinkId,
+  NeedsLayout,
+  Node,
+  NodeId,
+  Part,
+  Place,
+  Rank,
+  Revision,
+  Room,
+  View,
+} from './traits';
+
+/** A node as the graph should have it. */
+export interface NodeDraft {
+  id: string;
+  width: number;
+  height: number;
+  /** What it stands for, as a trait with its value. */
+  about: readonly [Trait, any];
+  /** For what comes and goes all the time, so that the graph holds still. */
+  lingers?: boolean;
+  isPointed?: boolean;
+  isPicked?: boolean;
+  isQuiet?: boolean;
+}
+
+export interface LinkDraft {
+  id: string;
+  from: string;
+  to: string;
+  label?: string;
+  count?: number;
+  end?: number;
+}
+
+export const graphActions = createActions((world) => {
+  const change = () => {
+    const graph = world.queryFirst(Graph);
+    if (graph) world.set(graph, Revision, ({ value }) => ({ value: value + 1 }));
+  };
+  const mark = (entity: Entity, tag: Trait, isOn = false) => {
+    if (isOn) world.add(entity, tag as typeof IsQuiet);
+    else world.remove(entity, tag);
+  };
+
+  /** Takes what is no longer there out of the graph, at once or after a while. */
+  const drop = (entities: readonly Entity[], kept: Set<Entity>): boolean => {
+    let isLess = false;
+    for (const entity of entities) {
+      if (kept.has(entity)) continue;
+      if (world.has(entity, Lingers)) {
+        if (!world.has(entity, IsGone))
+          world.add(entity, IsGone({ until: performance.now() + 2500 }));
+      } else {
+        world.destroy(entity);
+        isLess = true;
+      }
+    }
+    return isLess;
+  };
+
+  /** Drops what was to linger until then. */
+  const dropOver = (now: number): boolean => {
+    const gone = world.query(IsGone).toArray();
+    const over = gone.filter((entity) => world.get(entity, IsGone)!.until < now);
+    // A link goes with either of its nodes.
+    for (const entity of over) if (world.has(entity)) world.destroy(entity);
+    return over.length > 0;
+  };
+
+  return {
+    /** Starts an empty graph. */
+    open: (
+      options: Partial<{ leads: 'down' | 'right'; gap: number; rankGap: number; margin: number }>
+    ) => world.spawn(Graph(options), Extent, Room, View, IsFitted, Revision),
+    close: () => world.query(Graph).destroyAll(),
+
+    /** Brings the graph to these nodes and links. Those it has already stay where they are. */
+    draw: (nodes: readonly NodeDraft[], links: readonly LinkDraft[]) => {
+      const graph = world.queryFirst(Graph);
+      if (graph === undefined) return;
+      const kept = new Set<Entity>();
+      let isOther = false;
+
+      nodes.forEach(({ id, width, height, about: [trait, value], ...draft }, order) => {
+        let node = world.lookup(NodeId(id));
+        if (node === undefined) {
+          node = world.spawn(NodeId(id), Node, Place, Part, Rank, Emphasis, InGraph(graph));
+          isOther = true;
+        }
+        const last = world.get(node, Node)!;
+        if (last.width !== width || last.height !== height) isOther = true;
+        world.set(node, Node, { width, height, order });
+        world.upsert(node, trait, value);
+        world.remove(node, IsGone);
+        mark(node, Lingers, draft.lingers);
+        mark(node, IsPointed, draft.isPointed);
+        mark(node, IsPicked, draft.isPicked);
+        mark(node, IsQuiet, draft.isQuiet);
+        kept.add(node);
+      });
+
+      for (const { id, from, to, label: text = '', count = 0, end = 0 } of links) {
+        let link = world.lookup(LinkId(id));
+        if (link === undefined) {
+          const ends = [LeadsFrom(world.lookup(NodeId(from))!), LeadsTo(world.lookup(NodeId(to))!)];
+          link = world.spawn(LinkId(id), Link, Label, Emphasis, ...ends);
+          if (text) world.add(link, Lingers);
+          isOther = true;
+        }
+        world.set(link, Link, { end });
+        world.set(link, Label, { text, count });
+        world.remove(link, IsGone);
+        kept.add(link);
+      }
+
+      const isLess = [
+        drop(world.query(Link).toArray(), kept),
+        drop(world.query(Node).toArray(), kept),
+        dropOver(performance.now()),
+      ].includes(true);
+      if (isOther || isLess) world.add(graph, NeedsLayout);
+      change();
+    },
+
+    /** Drops what has lingered, unless the graph is drawn again soon and does so itself. */
+    dropGone: () => {
+      if (!dropOver(performance.now() - 1000)) return;
+      world.query(Graph).add(NeedsLayout);
+      change();
+    },
+
+    /** Puts the mouse on a node, or on none. */
+    hover: (node?: Entity) => {
+      if (world.queryFirst(IsHovered) === node) return;
+      world.query(IsHovered).remove(IsHovered);
+      if (node) world.add(node, IsHovered);
+      change();
+    },
+
+    resize: (width: number, height: number) => {
+      world.query(Graph).forEach((graph) => world.set(graph, Room, { width, height }));
+      change();
+    },
+    /** Moves the graph by hand, which then stays there. */
+    moveView: (view: { x: number; y: number; scale: number }) => {
+      world.query(Graph).remove(IsFitted);
+      world.query(Graph).forEach((graph) => world.set(graph, View, view));
+      change();
+    },
+    fit: () => {
+      world.query(Graph).add(IsFitted);
+      change();
+    },
+  };
+});

@@ -29,24 +29,26 @@ An entity is named by its identifier, so one with `Name('kris')` shows as kris. 
 
 The devtools are a Koota app that keeps its state in an isolated world of its own, so they take no entity ids from the app they look into. The source is split by domain. A domain only depends on the ones above it in this table, and none of them imports from the frontend.
 
-| Domain            | What it owns                                                                                                                |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `tags`            | The tags that the devtools and an app share.                                                                                |
-| `panel`           | The one entity of the panel, whether it is open, its scale, and how much room it has.                                       |
-| `source`          | Where something was declared, and the editor that it opens in.                                                              |
-| `traits`          | What a trait of the app is: its name, type, storage and churn.                                                              |
-| `changes`         | Whether something in a world of the app has changed.                                                                        |
-| `worlds`          | The worlds of the app, and the one the panel inspects.                                                                      |
-| `archetypes`      | The archetypes of a world, the kinds they form, and how those that are alike differ.                                        |
-| `entities`        | What an entity of the app holds, who holds a trait, and every edit to them.                                                 |
-| `queries`         | What the queries of the app find.                                                                                           |
-| `systems`         | What the systems of the app do: their order, how long they take, and what they read and write.                              |
-| `relations`       | The graph and the trees that relations form.                                                                                |
-| `storage`         | How a world lays out its entities, and the memory that takes.                                                               |
-| `hooks`           | The hooks of the app, on the world, its traits and its queries, and who they follow.                                        |
-| `navigation`      | The screen the panel is on, everywhere it can go, and the way back.                                                         |
-| `highlight`       | The entity that is hovered and the one that is selected, in the panel and in the app.                                       |
-| `frontends/react` | Draws the devtools and passes on what the user does. It has a folder for each kind of page, and the primitives are in `ui`. |
+| Domain             | What it owns                                                                                                                |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `tags`             | The tags that the devtools and an app share.                                                                                |
+| `panel`            | The one entity of the panel, whether it is open, its scale, and how much room it has.                                       |
+| `source`           | Where something was declared, and the editor that it opens in.                                                              |
+| `traits`           | What a trait of the app is: its name, type, storage and churn.                                                              |
+| `changes`          | Whether something in a world of the app has changed.                                                                        |
+| `worlds`           | The worlds of the app, and the one the panel inspects.                                                                      |
+| `archetypes`       | The archetypes of a world, the kinds they form, and how those that are alike differ.                                        |
+| `entities`         | What an entity of the app holds, who holds a trait, and every edit to them.                                                 |
+| `queries`          | What the queries of the app find.                                                                                           |
+| `systems`          | What the systems of the app do: their order, how long they take, and what they read and write.                              |
+| `relations`        | The graph and the trees that relations form.                                                                                |
+| `storage`          | How a world lays out its entities, and the memory that takes.                                                               |
+| `hooks`            | The hooks of the app, on the world, its traits and its queries, and who they follow.                                        |
+| `graph`            | A graph of any kind on the panel: its nodes and links, where they go and what is in view.                                   |
+| `navigation`       | The screen the panel is on, everywhere it can go, and the way back.                                                         |
+| `highlight`        | The entity that is hovered and the one that is selected, in the panel and in the app.                                       |
+| `frontends/react`  | Draws the devtools and passes on what the user does. It has a folder for each kind of page, and the primitives are in `ui`. |
+| `frontends/webgpu` | Draws the graph on a canvas that the page has for it, and lets it be moved with the mouse.                                  |
 
 `world.ts` puts the domains together, `schedule.ts` orders their systems, and `index.ts` is what runs without a frontend. `tests/navigation.test.ts` and `tests/highlight.test.ts` use the devtools that way.
 
@@ -64,7 +66,7 @@ The panel is small, dark and quiet. It opens at its smallest and has two lines i
 - A `Fold` is a row that opens. The arrow of anything that opens is in the first column, where other rows have their icon. It is darker than the arrow of a section, so that a flat list still shows what is inside of what. The rows inside it keep to its columns, with a little space after the last, and only what is inside of those is set in. Under the mouse, a row that leads to a page or can be edited lights up from edge to edge, and one that opens in place only has its arrow and grey text lighten. An arrow means that rows appear below it. A row that shows more of a list has an `UnfoldIcon` and says so, as in `show empty`, with how many in a `Chip`. A relation of an entity has the number of its targets in one as well.
 - The values of fields are one column, however deep a field is, so they can be read down. The schema of a trait is laid out like its values. What can be edited has the color of its type, and everything else is grey. A click anywhere on the row turns its values into inputs, with the text where it was. Enter hands over what was typed and Escape does not. A boolean flips instead. A number is rounded to what fits, and the input holds all of it. A field that is always the same few numbers, such as a position, has them on its line, each in a place of its own so that they hold still while they change. A list that can grow is a `Fold`, so rows do not come and go while the app runs.
 - A `Branch` joins the rows of a tree where each row comes from the one it hangs under, such as archetypes. A path goes straight down and steps to the side only where it parts. The dot of a row is filled when there is something in it.
-- A `Canvas` holds a drawing, for a graph. A drag or two fingers move it, and a pinch or the wheel with the control or command key zooms it. It is fit into view until the user moves it, and a button fits it again. It fills a `PageView`, which is the rest of a page that does not scroll. A graph is laid out again only when its structure changes, and its nodes slide to their new places.
+- A graph is a `GraphView`, which fills a `PageView`, the rest of a page that does not scroll. A page says which nodes and links there are, and `frontends/webgpu` draws them. They are entities, and what lays them out, moves and draws them are systems. A drag or two fingers move the graph, and a pinch or the wheel with the control or command key zooms it. It is fit into view until the user moves it, and a button fits it again. It is laid out again only when its nodes or links change, and its nodes slide to their new places. Nothing is drawn while it holds still. A page without WebGPU says so where the graph would be, and has the list or the tree. It is only there for a page on `https` or `localhost`.
 - A `Strip` is a row of parts in order, for time. Their widths or heights are what they compare, the longest are the brightest, and each says what it is as soon as the mouse is on it.
 - A `RowStack` is the text of a row with a bar below it, which starts where the text does. Only the archetype of an entity goes on over several lines, since its page is where to read all of it.
 - Color carries meaning. The accent is an entity, a badge is the type of a trait, gold is time, and everything secondary is grey, as every count is. What one thing has and another has not is in muted green and red with a plus and a minus, as in a diff. A count has three digits at most, as in `9.2k`.
@@ -93,6 +95,7 @@ The pages follow how koota stores a world, and every row opens what it stands fo
 - An archetype has no name of its own, and one of its traits would pass for the trait. Its page goes by its id, as in `Archetype 9`, and so does a group of entities in the relations graph. The picker of a group has an icon that opens the page of its archetype. Everywhere else an archetype goes by all of its traits. A tag that all of its kind hold comes first, or else what sets it apart from the others of its kind.
 - The page of an archetype draws its table as the storage diagram does. Pointing at the rows in use, the spare ones or the sparse traits says how many there are, and what the rows take in memory.
 - A sparse trait is not part of the archetype, so the archetype of an entity does not list it among the others. The page of a trait names its storage, and says "moved to sparse" when the world took it out of the tables on its own.
+- The relations graph has a circle for each entity that relates to another. Those that cannot be told apart share one, which is larger the more there are. Entities differ by their traits, by what they relate to and by what that relates to in turn. A graph that would have more than 60 circles that way is drawn with fewer of these differences, down to one circle for each archetype.
 - A query is listed once the app has run it, by the terms it was written with.
 - A system is listed once it has run while the panel was on the page, below the system that calls it and in the order they run. A place it is rarely called from is left out, such as an event that also runs the schedule. The strip above the list has a part for each system, as wide as the time it takes without the systems it calls. A flame marks one that is hot, which takes at least three times an even part of that time, and at least a tenth of it. A time is the average of the last hundred calls. Browsers round their clock, some to a tenth of a millisecond, so a single short call can say little.
 - The page of a system lists the traits its queries hand over to be written, and those that changed while it ran, such as with `entity.set`. An object that is changed in place shows no change. A trait it reads is marked "last frame" when only systems that run later write it, so it reads what they left in the frame before, or in the pass before when they run several times a frame. It also says how many entities the system spawns and destroys, and which traits it removes, which adds to their churn.

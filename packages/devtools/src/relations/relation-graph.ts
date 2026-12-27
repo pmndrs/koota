@@ -47,9 +47,10 @@ function getShape(world: World, entity: Entity): string {
 }
 
 /** The traits of an entity's shape, in the order its archetype goes by and then the sparse ones. */
-function readShapeTraits(world: World, entity: Entity): Trait[] {
+function readShapeTraits(world: World, entity: Entity, withSparse: boolean): Trait[] {
   const stored = sortArchetypeTraits(world, getEntityArchetype(world, entity));
-  const sparse = readEntityTraits(world, entity).filter((trait) => !stored.includes(trait));
+  const others = withSparse ? readEntityTraits(world, entity) : [];
+  const sparse = others.filter((trait) => !stored.includes(trait));
   return [...stored, ...sparse].filter(isShapeTrait);
 }
 
@@ -81,14 +82,9 @@ export interface EntityGraphEdge {
 export interface EntityGraph {
   nodes: EntityGroup[];
   edges: EntityGraphEdge[];
+  /** How many steps its entities were told apart by. */
+  detail: number;
 }
-
-/**
- * How many rounds of neighborhood refinement decide equivalence. One round merges entities
- * with the same traits and the same relations to the same kinds of entity; a second round
- * also looks at what those neighbors relate to. More rounds split hairs nobody can see.
- */
-const REFINEMENT_ROUNDS = 2;
 
 /** FNV-1a, so group ids stay short and stable across rebuilds. */
 function hash(text: string): string {
@@ -101,14 +97,19 @@ function hash(text: string): string {
 }
 
 /**
- * Every entity that takes part in a relation is a node. Entities that cannot be told apart
- * by their traits and their relations collapse into one group node, so a hundred bullets
- * fired by the player are one node while an enemy chasing something else stands alone.
+ * Every entity that takes part in a relation is in a node, together with those that cannot be told
+ * apart from it. So a hundred bullets fired by the player are one node while an enemy chasing
+ * something else stands alone.
+ *
+ * Entities are told apart in steps: by archetype, by all of their traits, by what they relate to,
+ * and by what that relates to in turn. A step that would make the graph too large to read is left
+ * out. It takes a smaller graph to add one again, so that it does not go back and forth.
  */
 export function buildEntityGraph(
   world: World,
   relations: RelationRecord[],
-  pinned: ReadonlySet<Entity>
+  pinned: ReadonlySet<Entity>,
+  lastDetail = 3
 ): EntityGraph {
   const pairs: { source: Entity; relation: RelationRecord; target: Entity }[] = [];
   const entities = new Set<Entity>();
@@ -124,37 +125,41 @@ export function buildEntityGraph(
     }
   }
 
-  // Color refinement: start from the shape, then fold in the neighbors' colors.
-  let color = new Map<Entity, string>();
-  for (const entity of entities) {
-    color.set(entity, pinned.has(entity) ? `pin:${entity}` : `shape:${getShape(world, entity)}`);
-  }
+  const colorBy = (getColor: (entity: Entity) => string) =>
+    new Map(
+      [...entities].map((entity) => [entity, pinned.has(entity) ? `pin:${entity}` : getColor(entity)])
+    );
 
-  for (let round = 0; round < REFINEMENT_ROUNDS; round++) {
-    const outgoing = new Map<Entity, Set<string>>();
-    const incoming = new Map<Entity, Set<string>>();
+  /** Folds the colors of what each entity relates to into its own. */
+  const foldNeighbors = (color: Map<Entity, string>) => {
+    const neighbors = new Map<Entity, Set<string>>();
+    const add = (entity: Entity, neighbor: string) => {
+      if (!neighbors.has(entity)) neighbors.set(entity, new Set());
+      neighbors.get(entity)!.add(neighbor);
+    };
     for (const { source, relation, target } of pairs) {
-      const relId = relation.trait.id;
-      let out = outgoing.get(source);
-      if (!out) outgoing.set(source, (out = new Set()));
-      out.add(`${relId}>${color.get(target)}`);
-      let inc = incoming.get(target);
-      if (!inc) incoming.set(target, (inc = new Set()));
-      inc.add(`${relId}<${color.get(source)}`);
+      add(source, `${relation.trait.id}>${color.get(target)}`);
+      add(target, `${relation.trait.id}<${color.get(source)}`);
     }
+    return colorBy(
+      (entity) => `g${hash([color.get(entity), ...[...neighbors.get(entity)!].sort()].join('|'))}`
+    );
+  };
 
-    const next = new Map<Entity, string>();
-    for (const entity of entities) {
-      const own = color.get(entity)!;
-      if (own.startsWith('pin:')) {
-        next.set(entity, own);
-        continue;
-      }
-      const out = [...(outgoing.get(entity) ?? [])].sort().join(',');
-      const inc = [...(incoming.get(entity) ?? [])].sort().join(',');
-      next.set(entity, `g${hash(`${own}|${out}|${inc}`)}`);
-    }
+  /** What a group is, before its members are told apart by what they relate to. */
+  let kind = colorBy((entity) => `table:${getEntityArchetype(world, entity).id}`);
+  let color = kind;
+  let detail = 0;
+  for (const step of [
+    () => colorBy((entity) => getShape(world, entity)),
+    foldNeighbors,
+    foldNeighbors,
+  ]) {
+    const next = step(color);
+    if (new Set(next.values()).size > (detail < lastDetail ? 60 : 45)) break;
+    if (detail === 0) kind = next;
     color = next;
+    detail++;
   }
 
   const groups = new Map<string, Entity[]>();
@@ -166,37 +171,36 @@ export function buildEntityGraph(
   }
 
   // Node ids must survive changes elsewhere in the graph, or lingering shows stale ghosts
-  // and React remounts circles. A lone entity is its own identity: its traits may change
-  // under it (a blinking tag, a temporary state) without it becoming a different node. A
-  // group is defined by what its members share, so it is keyed by shape; only when one
-  // shape splits into several groups does the refined signature tell them apart.
-  const groupsPerShape = new Map<string, number>();
-  for (const [key, members] of groups) {
-    if (key.startsWith('pin:') || members.length === 1) continue;
-    const shape = getShape(world, members[0]);
-    groupsPerShape.set(shape, (groupsPerShape.get(shape) ?? 0) + 1);
+  // and nodes jump. A lone entity is its own identity: its traits may change under it (a
+  // blinking tag, a temporary state) without it becoming a different node. A group is defined
+  // by what its members share, so it goes by its kind. Only when one kind splits into several
+  // groups does what they relate to tell them apart.
+  const groupsPerKind = new Map<string, number>();
+  for (const members of groups.values()) {
+    if (members.length === 1) continue;
+    const own = kind.get(members[0])!;
+    groupsPerKind.set(own, (groupsPerKind.get(own) ?? 0) + 1);
   }
 
   const nodeIdOf = new Map<Entity, string>();
   const nodes: EntityGroup[] = [];
   for (const [key, members] of groups) {
     members.sort((a, b) => a - b);
-    const isPinned = key.startsWith('pin:');
-    const shape = getShape(world, members[0]);
-    const id =
-      members.length === 1
-        ? `ent:${members[0]}`
-        : (groupsPerShape.get(shape) ?? 1) > 1
-          ? `grp:${shape}:${key}`
-          : `grp:${shape}`;
+    const isLone = members.length === 1;
+    const own = kind.get(members[0])!;
+    const id = isLone
+      ? `ent:${members[0]}`
+      : groupsPerKind.get(own)! > 1
+        ? `grp:${own}:${key}`
+        : `grp:${own}`;
     for (const entity of members) nodeIdOf.set(entity, id);
     nodes.push({
       id,
       archetype: getEntityArchetype(world, members[0]),
-      traits: readShapeTraits(world, members[0]),
+      traits: readShapeTraits(world, members[0], isLone || detail > 0),
       entities: members,
-      entity: members.length === 1 ? members[0] : null,
-      pinned: isPinned,
+      entity: isLone ? members[0] : null,
+      pinned: pinned.has(members[0]),
     });
   }
 
@@ -213,6 +217,7 @@ export function buildEntityGraph(
   return {
     nodes: nodes.sort((a, b) => a.id.localeCompare(b.id)),
     edges: [...edges.values()].sort((a, b) => a.id.localeCompare(b.id)),
+    detail,
   };
 }
 

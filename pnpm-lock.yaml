@@ -716,9 +716,6 @@ importers:
 
   packages/devtools:
     dependencies:
-      '@dagrejs/dagre':
-        specifier: ^3.1.5
-        version: 3.1.5
       '@koota/core':
         specifier: workspace:*
         version: link:../core
@@ -744,6 +741,9 @@ importers:
       '@types/react-dom':
         specifier: 'catalog:'
         version: 19.3.0(@types/react@19.3.4)
+      '@webgpu/types':
+        specifier: 0.1.74
+        version: 0.1.74
       jsdom:
         specifier: 'catalog:'
         version: 31.3.0(@noble/hashes@2.5.1)
@@ -1001,12 +1001,6 @@ packages:
   '@clack/prompts@1.9.0':
     resolution: {integrity: sha512-tEj8X2No2A1c9NDnZECxiiJ8TP3vmFlN9tLlLeSaMqVW4tUmVG2R4qpv/eP4zymWxnymYLkLcIYVV0VcWj3RCQ==}
     engines: {node: '>= 20.12.0'}
-
-  '@dagrejs/dagre@3.1.5':
-    resolution: {integrity: sha512-KPbJ8C3/hnevW2itK2B9+xXd8lL6Z6zYqQiMWQ1syhSPSpjP//JOAGPz+jK2aJpfdc6JFAF8gAXIZEohacVJrw==}
-
-  '@dagrejs/graphlib@4.1.0':
-    resolution: {integrity: sha512-7oFU4fumrAOl2Rb2Gj9IjxYPyhZNqBd5upBVy/uYjQ3dRaPBccjmgvEeaWTAcFBemhFzUkv6EvPUhCiYrpZIpg==}
 
   '@dimforge/rapier3d-compat@0.21.0':
     resolution: {integrity: sha512-tCl1HPGwOhn5aCQbgqWbOH+Nx/5fnr3IPAnzQuR7zIhC/raqi2yxC6LhvZqjdI2El5hQgY5RDAwDrAjAi2FdPA==}
@@ -3138,12 +3132,6 @@ snapshots:
       fast-string-width: 3.0.2
       fast-wrap-ansi: 0.2.4
       sisteransi: 2.0.1
-
-  '@dagrejs/dagre@3.1.5':
-    dependencies:
-      '@dagrejs/graphlib': 4.1.0
-
-  '@dagrejs/graphlib@4.1.0': {}
 
   '@dimforge/rapier3d-compat@0.21.0': {}
 

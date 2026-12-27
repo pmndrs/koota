@@ -1,0 +1,116 @@
+import { type Entity, R, Self, system } from '@koota/core';
+import { Graph, Label, LeadsFrom, LeadsTo, Link, Node, Part, Place } from './traits';
+
+/** How many pixels a label takes, by the width of a letter in the font of the devtools. */
+export function measureLabel({ text, count }: { text: string; count: number }): number {
+  return (count > 1 ? `${text} ×${count}` : text).length * 4.8;
+}
+
+interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+const meets = (a: Box, b: Box) =>
+  a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+const holds = ({ left, top, right, bottom }: Box, { x, y }: { x: number; y: number }) =>
+  left < x && x < right && top < y && y < bottom;
+
+interface Circle {
+  x: number;
+  y: number;
+  radius: number;
+}
+
+/** The way of a link from the rim of one node to that of another, as a frontend draws it. */
+function traceLink(from: Circle, to: Circle, bend: number) {
+  if (from === to) {
+    const [x, y] = [from.x + from.radius, from.y];
+    const reach = 22 + Math.abs(bend) * 2;
+    const half = from.radius / 2;
+    return { x: [x, x + reach, x + reach, x], y: [y - half, y - half - 8, y + half + 8, y + half] };
+  }
+  const [dx, dy] = [to.x - from.x, to.y - from.y];
+  const length = Math.hypot(dx, dy) || 1;
+  const [x0, x3] = [from.x + (dx / length) * from.radius, to.x - (dx / length) * to.radius];
+  const [y0, y3] = [from.y + (dy / length) * from.radius, to.y - (dy / length) * to.radius];
+  const reach = Math.max(Math.abs(y3 - y0) / 2, 16) * (y3 < y0 ? -1 : 1);
+  const [a, d] = [x0 + bend * 0.4, x3 + bend * 0.4];
+  return { x: [a, a + bend, d + bend, d], y: [y0, y0 + reach, y3 - reach, y3] };
+}
+
+function pointAt({ x, y }: ReturnType<typeof traceLink>, t: number) {
+  const u = 1 - t;
+  const [a, b, c, d] = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
+  return {
+    x: a * x[0] + b * x[1] + c * x[2] + d * x[3],
+    y: a * y[0] + b * y[1] + c * y[2] + d * y[3],
+  };
+}
+
+/** What a label has to stay clear of: all that is in the same part of the graph. */
+interface Surroundings {
+  circles: Circle[];
+  links: { points: { x: number; y: number }[]; around: Box }[];
+  labels: Box[];
+}
+
+/**
+ * Picks how far along its link each label is. A label takes the first of a few spots that is free of
+ * other labels, links and nodes, or else the one with the least in it. One that has a free spot
+ * keeps it.
+ */
+export const placeLabels = system((world) => {
+  if (world.get(world.queryFirst(Graph)!, Graph)!.leads !== 'down') return;
+  const circles = new Map<Entity, Circle>();
+  const parts = new Map<number, Surroundings>();
+  world.query(Self, R(Node, Place, Part)).each((node, { height }, { x, y }, { value: part }) => {
+    const circle = { x, y, radius: height / 2 };
+    circles.set(node, circle);
+    if (!parts.has(part)) parts.set(part, { circles: [], links: [], labels: [] });
+    parts.get(part)!.circles.push(circle);
+  });
+
+  const links = world.query(Label, LeadsFrom('*'), LeadsTo('*')).map((link) => {
+    const [from, to] = [world.targetFor(link, LeadsFrom)!, world.targetFor(link, LeadsTo)!];
+    const way = traceLink(circles.get(from)!, circles.get(to)!, world.get(link, Link)!.bend);
+    const others = parts.get(world.get(from, Part)!.value)!;
+    const [left, right] = [Math.min(...way.x), Math.max(...way.x)];
+    const [top, bottom] = [Math.min(...way.y), Math.max(...way.y)];
+    const own = {
+      points: Array.from({ length: 13 }, (_, i) => pointAt(way, i / 12)),
+      around: { left, top, right, bottom },
+    };
+    others.links.push(own);
+    return { link, way, own, others, isLoop: from === to };
+  });
+
+  for (const { link, way, own, others, isLoop } of links) {
+    const label = world.get(link, Label)!;
+    const width = measureLabel(label) + 6;
+    const spots = isLoop ? [0.5] : [label.along, 0.2, 0.34, 0.48, 0.62, 0.76, 0.1];
+    let best = { along: 0, box: own.around, taken: Infinity };
+    for (const along of spots) {
+      const { x, y } = pointAt(way, along);
+      const box = { left: x - width / 2, top: y - 6, right: x + width / 2, bottom: y + 6 };
+      let taken = 10 * others.labels.filter((other) => meets(box, other)).length;
+      for (const { x, y, radius } of others.circles) {
+        const dx = x - Math.max(box.left, Math.min(x, box.right));
+        const dy = y - Math.max(box.top, Math.min(y, box.bottom));
+        if (dx * dx + dy * dy < radius * radius) taken += 5;
+      }
+      for (const other of others.links) {
+        if (taken >= best.taken) break;
+        if (other === own || !meets(box, other.around)) continue;
+        for (const point of other.points) if (holds(box, point)) taken++;
+      }
+      if (taken < best.taken) best = { along, box, taken };
+      if (taken === 0) break;
+    }
+    others.labels.push(best.box);
+    world.set(link, Label, { along: best.along });
+  }
+});
