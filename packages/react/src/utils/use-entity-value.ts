@@ -123,10 +123,9 @@ function subscribeEntity<T, I>(
     }
     return;
   }
-  let attached = true;
   const push = (value: T | undefined) => {
     // A refresh that was waiting when this detached would report an entity it no longer follows.
-    if (!attached) return;
+    if (entity !== binding.entity) return;
     binding.value = value;
     binding.version = binding.source?.version ?? 0;
     publish({ binding, value });
@@ -142,10 +141,7 @@ function subscribeEntity<T, I>(
     const latest = read(world, entity, input, binding.value);
     if (latest !== binding.value) push(latest);
   }
-  return () => {
-    attached = false;
-    detach();
-  };
+  return detach;
 }
 
 /**

@@ -22,13 +22,12 @@ export function useTargets<T extends Trait>(
       }
 
       const { world, entity } = resolved;
+      let attached = true;
       const update = () => {
+        if (!attached) return;
         value = world.has(entity) ? world.targetsFor(entity, resolvedRelation) : [];
       };
-      let attached = true;
-      const refresh = world.whenSettled(() => {
-        if (attached) update();
-      });
+      const refresh = world.whenSettled(update);
       const onChange = world.onChange(entity, resolvedRelation, refresh);
       const onRemove = world.onRemove(entity, resolvedRelation, refresh);
       update();

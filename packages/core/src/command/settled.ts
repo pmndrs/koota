@@ -2,9 +2,9 @@ import type { WorldContext } from '../world/types';
 
 /**
  * Backs world.whenSettled. The function it returns is its own listener, so a hook stores it as
- * it stores any callback. Called while the world applies changes it joins the queue once for
- * the pass, however many times it is called, and the settle loop then calls it with the world
- * to run the update. Called at any other time it runs the update at once.
+ * it stores any callback. Called inside an open defer scope it joins the queue, once until it
+ * runs however many times it is called, and the settle loop then calls it with the world to run
+ * the update. Called at any other time it runs the update at once.
  */
 export function createSettledCallback(ctx: WorldContext, update: () => void): () => void {
   // The pass it is queued in, or -1.

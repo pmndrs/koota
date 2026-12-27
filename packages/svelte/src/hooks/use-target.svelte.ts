@@ -38,15 +38,14 @@ export function useTarget(
       }
 
       const { world, entity } = resolved;
+      let attached = true;
       const update = () => {
+        if (!attached) return;
         value = world.has(entity)
           ? world.targetFor(entity, resolvedRelation as Relation<Trait>)
           : undefined;
       };
-      let attached = true;
-      const refresh = world.whenSettled(() => {
-        if (attached) update();
-      });
+      const refresh = world.whenSettled(update);
       const onChange = world.onChange(entity, resolvedRelation[internal].trait, refresh);
       const onRemove = world.onRemove(entity, resolvedRelation[internal].trait, refresh);
       update();

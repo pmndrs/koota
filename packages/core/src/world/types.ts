@@ -258,10 +258,10 @@ export type World = {
    */
   defer<T>(fn: () => T): T;
   /**
-   * Returns a callback for hooks that waits for structural changes to finish. Called while the
-   * world applies changes, it runs once when they have settled, however many times it was called.
-   * Called at any other time, it runs at once. Ending a subscription does not cancel a run that
-   * is waiting. Subscribe it to hooks of this world.
+   * Returns a callback for hooks that waits for structural changes to finish. Called inside a
+   * walk, a hook or world.defer, it runs once when the outermost one has settled, however many
+   * times it was called. Called at any other time, it runs at once. Ending a subscription does
+   * not cancel a run that is waiting. Subscribe it to hooks of this world.
    */
   whenSettled(update: () => void): () => void;
   query<T extends QueryParameter[]>(key: Query<T>): QueryView<T>;

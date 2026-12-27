@@ -323,7 +323,6 @@ function subscribeTrait(
     event !== 'changeHook' && isRelationPair(input) && input.targetQuery
       ? subscribeRelationFilter(ctx, instance, input, event === 'addHook', callback, entity)
       : undefined;
-  // One function ends the subscription, so a subscription holds no closure but this one.
   return () => {
     removeSubscriber(hook, ctx.entityIndex, entity, resolved);
     syncTraitQuiet(instance);

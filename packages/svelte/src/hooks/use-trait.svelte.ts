@@ -49,7 +49,9 @@ export function useTrait(
     const current = binding;
     if (!current) return;
     return subscribeTarget(resolveTarget, current.subject, (resolved) => {
+      let attached = true;
       const update = () => {
+        if (!attached) return;
         const next = current.read(resolved);
         if (current.ordered && next === current.value) return;
         current.value = next;
@@ -60,10 +62,7 @@ export function useTrait(
         return;
       }
       const { world, entity } = resolved;
-      let attached = true;
-      const refresh = world.whenSettled(() => {
-        if (attached) update();
-      });
+      const refresh = world.whenSettled(update);
       const onChange = world.onChange(entity, current.input, refresh);
       const onRemove = world.onRemove(entity, current.input, refresh);
       update();

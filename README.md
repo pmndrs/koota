@@ -969,6 +969,9 @@ child.onAdd(ChildOf, refresh)
 child.onRemove(ChildOf, refresh)
 ```
 
+> [!NOTE]
+> Outside of any walk, hook or `world.defer` the callback runs immediately. Unsubscribing does not cancel a call that is waiting. Use it with the hooks of the world that made it.
+
 When subscribing to relations, callbacks receive `(entity, target)` so you know which relation pair changed. Relation `onChange` events report pair additions and writes to relation store data.
 
 ```js

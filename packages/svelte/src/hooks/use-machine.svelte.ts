@@ -24,7 +24,9 @@ export function useMachine<S extends MachineStates>(
   $effect(() => {
     const current = binding;
     return subscribeTarget(resolveTarget, current.subject, (resolved) => {
+      let attached = true;
       const update = () => {
+        if (!attached) return;
         current.value =
           resolved && resolved.world.has(resolved.entity)
             ? current.selected.current(resolved.world, resolved.entity)
@@ -34,10 +36,7 @@ export function useMachine<S extends MachineStates>(
       update();
       if (resolved === undefined) return;
       const { world, entity } = resolved;
-      let attached = true;
-      const refresh = world.whenSettled(() => {
-        if (attached) update();
-      });
+      const refresh = world.whenSettled(update);
       const stop = world.onTransition(entity, current.selected, refresh);
       return () => {
         attached = false;

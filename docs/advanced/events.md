@@ -185,4 +185,4 @@ child.onRemove(ChildOf, refresh)
 ```
 
 > [!NOTE]
-> The callback runs synchronously, before the outermost operation returns. Outside of any walk, hook or `world.defer` it runs immediately, and you can call it yourself the same way. Unsubscribing does not cancel a call that is waiting. Use it with the hooks of the world that made it.
+> The callback runs synchronously, before the outermost operation returns. Outside of any walk, hook or `world.defer` it runs immediately. You can also call it yourself, under the same rules. Unsubscribing does not cancel a call that is waiting. Use it with the hooks of the world that made it.
