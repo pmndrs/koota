@@ -40,9 +40,9 @@ export function Settings(): Child {
         label: 'Record systems',
         info: Info('About recording', () =>
           InfoText(
-            'Times every system and sees what it changes. This takes about half a microsecond for ',
-            'each call while the panel is on the page, so turn it off to profile your app. The ',
-            'systems tab then only lists them.'
+            'Times every system and counts what it spawns and destroys. This takes about a quarter ',
+            'of a microsecond for each call while the panel is on the page, so turn it off to ',
+            'profile your app. The systems tab then only lists them.'
           )
         ),
         on: () => world.has(RecordsSystems),

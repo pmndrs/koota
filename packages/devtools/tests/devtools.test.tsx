@@ -761,8 +761,16 @@ describe('Devtools', () => {
       shoot(world);
     });
     const names = { frame, hit, move, accelerate, shoot };
+    // The koota Vite plugin names the systems and has them tell what their code does.
+    const spawnShot = Object.assign(() => {}, {
+      [Symbol.for('koota.effects')]: () => ({ adds: [Position, Velocity, Damage] }),
+    });
+    const effects = { hit: { sets: [Health] }, shoot: { calls: [spawnShot] } };
     for (const [name, system] of Object.entries(names)) {
-      Object.assign(system, { meta: { name, source: { file: '/app.ts', line: 1, column: 1 } } });
+      Object.assign(system, {
+        meta: { name, source: { file: '/app.ts', line: 1, column: 1 } },
+        [Symbol.for('koota.effects')]: () => ({ ...effects[name as keyof typeof effects] }),
+      });
     }
 
     render(world);
@@ -785,13 +793,14 @@ describe('Devtools', () => {
     const read = getSection('Reads').getByText(getTraitName(Velocity));
     expect(read.parentElement!.textContent).toContain('last frame');
 
-    // A write to a single entity counts as well.
+    // A write to a single entity counts as well, and so does what a function it calls does.
     fireEvent.click(screen.getByLabelText('Back to Systems'));
     fireEvent.click(screen.getByText('hit'));
     expect(getSection('Writes').getByText(getTraitName(Health))).toBeTruthy();
     fireEvent.click(screen.getByLabelText('Back to Systems'));
     fireEvent.click(screen.getByText('shoot'));
     expect(getSection('Changes').getByText('10 a second')).toBeTruthy();
+    expect(getSection('Changes').getByText(getTraitName(Damage))).toBeTruthy();
   });
 
   it('marks a system that takes far more time than the others', () => {

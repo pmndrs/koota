@@ -110,7 +110,7 @@ The pages follow how koota stores a world, and every row opens what it stands fo
 - The relations graph has a circle for each entity that relates to another. Those that cannot be told apart share one, which is larger the more there are. Entities differ by their traits, by what they relate to and by what that relates to in turn. A graph that would have more than 60 circles that way is drawn with fewer of these differences, down to one circle for each archetype.
 - A query is listed once the app has run it, by the terms it was written with.
 - A system is listed once it has run while the panel was on the page, below the system that calls it and in the order they run. A place it is rarely called from is left out, such as an event that also runs the schedule. The strip above the list has a part for each system, as wide as the time it takes without the systems it calls. A flame marks one that is hot, which takes at least three times an even part of that time, and at least a tenth of it. A time is the average of the last hundred calls. Browsers round their clock, some to a tenth of a millisecond, so a single short call can say little.
-- The page of a system lists the traits its queries hand over to be written, and those that changed while it ran, such as with `entity.set`. An object that is changed in place shows no change. A trait it reads is marked "last frame" when only systems that run later write it, so it reads what they left in the frame before, or in the pass before when they run several times a frame. It also says how many entities the system spawns and destroys, and which traits it removes, which adds to their churn.
+- The page of a system lists the traits that it reads and writes, and those that it adds and removes. Its queries tell what they hand over once it has walked them. The rest, such as `entity.set`, is read from its code and from that of the functions and actions it calls, so it shows before it happens. The `koota()` plugin does that in the dev server. A trait that a function is handed under another name is not found, and without the plugin only the queries tell. A trait it reads is marked "last frame" when only systems that run later write it, so it reads what they left in the frame before, or in the pass before when they run several times a frame. It also says how many entities the system spawns and destroys. A trait that is removed often adds to its churn.
 
 Hovering a tab names it. A tab shortens a large count, as in 9.2k. Archetypes, queries and relations are used less, so they are the first to go behind the more button at the end of the row when it runs out of room, and so are the settings of the devtools and the systems of an app that has run none. One of them joins the row while it is on screen, and a wider panel has room for more of them. Picking the tab that is already on screen shrinks the panel to that tab, and picking it again brings the panel back.
 
@@ -151,11 +151,11 @@ The search field of the entity list names the key for inspecting and says when i
 
 The gear behind the more button leads to the settings, which are in the middle of a wide panel. The browser keeps them for every visit to the page.
 
-| Setting        | What it does                                                                                       |
-| -------------- | -------------------------------------------------------------------------------------------------- |
-| Open source in | The editor for the source of a trait or a system.                                                  |
-| Scale          | How large the panel shows, from 50% to 300%. The page keeps its own zoom.                          |
-| Record systems | Times the systems and sees what they change. Turned off, they are only listed, to profile the app. |
+| Setting        | What it does                                                                                                   |
+| -------------- | -------------------------------------------------------------------------------------------------------------- |
+| Open source in | The editor for the source of a trait or a system.                                                              |
+| Scale          | How large the panel shows, from 50% to 300%. The page keeps its own zoom.                                      |
+| Record systems | Times the systems, and counts what they spawn and destroy. Turned off, it leaves that out, to profile the app. |
 
 ## Highlighting
 
@@ -185,4 +185,4 @@ The panel sits next to a real-time loop, so it follows five rules.
 - Never run a query of the app. A run takes the changes a `Changed` or `Added` query holds. `queries/queries.ts` works out what a query finds from its archetypes.
 - Never move the app's rows. The highlight tags use sparse storage, so pointing at an entity leaves it in its archetype.
 
-Koota tells the devtools when a system starts and ends, through a slot of the world that is empty without them, and measures nothing itself. `systems/recording.ts` reads the clock and the same counters between two of these, and puts what has moved down to the system that ran. That takes about half a microsecond for each call of a system, and none of it counts as the time of the system. With "Record systems" off in the settings it only notes which systems run and in what order, which takes about 25 nanoseconds for each call.
+Koota tells the devtools when a system starts and ends, through a slot of the world that is empty without them, and measures nothing itself. `systems/recording.ts` reads the clock and the number of entities between two of these, and puts the difference down to the system that ran. That takes about a quarter of a microsecond for each call of a system, however many traits there are. What a system does to traits is never watched. `systems/effects.ts` reads it from what the `koota()` plugin leaves on each function, once a page asks for it. With "Record systems" off in the settings it only notes which systems run and in what order, which takes about 25 nanoseconds for each call.

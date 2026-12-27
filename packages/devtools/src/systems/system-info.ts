@@ -4,6 +4,7 @@ import { type Query, readQueries, readQueryEntities } from '../queries/queries';
 import { devtoolsTraits } from '../tags/traits';
 import { compareTraitNames } from '../traits/trait-info';
 import type { Source } from '../source/source';
+import { readEffects } from './effects';
 import type { Recording, Selection, Step, System, SystemRecord } from './recording';
 
 /** The koota Vite plugin names each declaration. */
@@ -134,36 +135,48 @@ export function countQueryEntities(world: World, queries: Query[]): number {
 const sortTraits = (traits: Iterable<Trait>) =>
   [...new Set(traits)].filter((trait) => !devtoolsTraits.has(trait)).sort(compareTraitNames);
 
-/** Traits the system takes from entities that live on. */
-export function readRemoves({ removed }: SystemRecord): Trait[] {
-  return sortTraits(removed);
+/** Traits that the system gives to entities, new ones as well. */
+export function readAdds({ system }: SystemRecord): Trait[] {
+  return sortTraits(readEffects(system)?.adds ?? []);
 }
 
-/** What a query hands over to be written, and what the system was seen to write in any other way. */
+/** Traits that the system takes from entities that live on. */
+export function readRemoves({ system }: SystemRecord): Trait[] {
+  return sortTraits(readEffects(system)?.removes ?? []);
+}
+
+/** The traits that the queries of a system hand over, for writing or only for reading. */
+function readHandedOver(recording: Recording, record: SystemRecord, forWriting: boolean): Trait[] {
+  const selections = readQueries(recording.world)
+    .flatMap((query) => getSelections(recording, record, query))
+    .filter((selection) => recording.hasHandedOver(selection));
+  const types = forWriting ? ['global'] : ['read', 'globalRead'];
+  return selections.flatMap(({ written, projection }) => [
+    ...(forWriting ? written.map(({ trait }) => trait) : []),
+    ...projection.flatMap((part) =>
+      typeof part !== 'function' && 'instance' in part && types.includes(part.type)
+        ? [part.instance.trait]
+        : []
+    ),
+  ]);
+}
+
+/** What queries hand over to be written, and what the code of the system sets in any other way. */
 export function readWrites(recording: Recording, record: SystemRecord): Trait[] {
-  const selections = readQueries(recording.world).flatMap((query) =>
-    getSelections(recording, record, query)
-  );
-  const handedOver = selections.flatMap(({ written }) => written.map(({ trait }) => trait));
-  return sortTraits([...handedOver, ...record.written]);
+  const sets = readEffects(record.system)?.sets ?? [];
+  return sortTraits([...readHandedOver(recording, record, true), ...sets]);
 }
 
 /**
- * What the queries of a system hand over only to be read. A trait of the world can be written as
- * well, and is among the writes once it was.
+ * What queries hand over only to be read, and what the code of the system gets from an entity or
+ * the world. Those that it writes as well are among the writes.
  */
 export function readReads(recording: Recording, record: SystemRecord): Trait[] {
-  const selections = readQueries(recording.world).flatMap((query) =>
-    getSelections(recording, record, query)
-  );
-  const read = selections.flatMap(({ projection }) =>
-    projection.flatMap((part) => {
-      if (typeof part === 'function' || !('instance' in part)) return [];
-      return ['read', 'global', 'globalRead'].includes(part.type) ? [part.instance.trait] : [];
-    })
-  );
   const writes = new Set(readWrites(recording, record));
-  return sortTraits(read).filter((trait) => !writes.has(trait));
+  const gets = readEffects(record.system)?.gets ?? [];
+  return sortTraits([...readHandedOver(recording, record, false), ...gets]).filter(
+    (trait) => !writes.has(trait)
+  );
 }
 
 /**
@@ -171,9 +184,9 @@ export function readReads(recording: Recording, record: SystemRecord): Trait[] {
  * the last time round.
  */
 export function findLateReads(recording: Recording, record: SystemRecord): Set<Trait> {
-  const { measures, systems, steps, writtenOutside } = recording;
+  const { systems, steps } = recording;
   // A write that no query tells of could be anywhere.
-  if (!measures) return new Set();
+  if ([...systems.keys()].some((system) => !readEffects(system))) return new Set();
   const order = listSteps(steps).map(({ step }) => step.record);
   const last = order.lastIndexOf(record);
   const writers = [...systems.values()].map((other) => ({
@@ -183,7 +196,6 @@ export function findLateReads(recording: Recording, record: SystemRecord): Set<T
 
   return new Set(
     readReads(recording, record).filter((trait) => {
-      if (writtenOutside.has(trait)) return false;
       const own = writers.filter(({ traits }) => traits.includes(trait));
       return own.length > 0 && own.every(({ isLater }) => isLater);
     })

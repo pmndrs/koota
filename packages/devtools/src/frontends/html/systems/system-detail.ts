@@ -8,6 +8,7 @@ import {
   getSystemName,
   getSystemSource,
   listCalled,
+  readAdds,
   readReads,
   readRemoves,
   readSystemQueries,
@@ -38,7 +39,8 @@ function formatRate({ perSecond }: Tally) {
 function WritesInfo(): Child {
   return Info('About writes', () => [
     InfoText(
-      'Traits that its queries hand over to be written, and any other that changed while it ran.'
+      'Traits that its queries hand over to be written, and those that its code sets in any other ',
+      'way.'
     ),
     InfoNote('Read in a query marks a trait that is only read.'),
   ]);
@@ -47,8 +49,8 @@ function WritesInfo(): Child {
 function ReadsInfo(): Child {
   return Info('About reads', () => [
     InfoText(
-      'Traits that its queries hand over only to be read. What it gets from a single entity does ',
-      'not show here.'
+      'Traits that its queries hand over only to be read, and those that its code gets from an ',
+      'entity or the world.'
     ),
     InfoNote('Last frame: only systems that run later write it.'),
   ]);
@@ -65,6 +67,7 @@ const readAll = (recording: Recording, record: SystemRecord) => ({
   spawned: formatRate(record.spawned),
   destroyed: formatRate(record.destroyed),
   queries: readSystemQueries(recording, record),
+  adds: readAdds(record),
   removes: readRemoves(record),
   writes: readWrites(recording, record),
   reads: readReads(recording, record),
@@ -120,7 +123,9 @@ function SystemPage(record: SystemRecord): Child {
       ),
 
       when(
-        () => record.spawned.total + record.destroyed.total + read().removes.length > 0,
+        () =>
+          record.spawned.total + record.destroyed.total + read().adds.length + read().removes.length >
+          0,
         () =>
           Section({ label: 'Changes' }, () => [
             when(
@@ -130,6 +135,10 @@ function SystemPage(record: SystemRecord): Child {
             when(
               () => record.destroyed.total > 0,
               () => RateRow(DestroyIcon(), 'destroys', () => read().destroyed)
+            ),
+            TraitRows(
+              () => read().adds,
+              () => RowCount('adds', { title: 'Given to entities, new ones as well' })
             ),
             TraitRows(
               () => read().removes,

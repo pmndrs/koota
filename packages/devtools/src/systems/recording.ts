@@ -1,4 +1,4 @@
-import { $internal, type System as AppSystem, type Trait, type World } from '@koota/core';
+import { $internal, type System as AppSystem, type World } from '@koota/core';
 import { isQuery } from '@koota/core/src/query/query';
 import type { SystemWatcher } from '@koota/core/src/system/types';
 import { type Query, readQueries } from '../queries/queries';
@@ -19,10 +19,6 @@ export interface SystemRecord {
    * end, and there are none while nothing is measured.
    */
   times: number[];
-  /** Traits it was seen to write, by a query or on one entity. */
-  written: Set<Trait>;
-  /** Traits it was seen to remove from entities that live on. */
-  removed: Set<Trait>;
   spawned: Tally;
   destroyed: Tally;
 }
@@ -67,8 +63,6 @@ const createRecord = (system: System, id: number): SystemRecord => ({
   id,
   calls: 0,
   times: [],
-  written: new Set(),
-  removed: new Set(),
   spawned: createTally(),
   destroyed: createTally(),
 });
@@ -88,15 +82,18 @@ const createCall = (record: SystemRecord, parent: Call | null): Call => ({
 /** What the systems of a world have done since the recording started. */
 export interface Recording {
   world: World;
-  /** False if only the systems and their order are known, and not their times and changes. */
+  /** False if only the systems and their order are known, and not how long they take. */
   readonly measures: boolean;
   systems: ReadonlyMap<System, SystemRecord>;
   /** The systems that no other calls, in order. */
   steps: readonly Step[];
-  /** Traits that were written while no system ran. */
-  writtenOutside: ReadonlySet<Trait>;
   /** False for what is left of code that was edited or is no longer called. */
   isInUse(selection: Selection): boolean;
+  /**
+   * Whether a system was handed what the selection holds. A query that is only narrowed, or gone
+   * through for its entities, hands over nothing.
+   */
+  hasHandedOver(selection: Selection): boolean;
   /** Moves when a step comes or moves, and when a second ends. */
   readonly version: number;
   /** Starts or stops measuring. The systems stay, and what was measured of them goes. */
@@ -108,9 +105,9 @@ export interface Recording {
 
 /**
  * Follows the systems of a world. Koota says when one starts and ends, and the rest is worked out
- * here. Whatever has changed since the last start or end is the work of the system in between, so
- * a system never answers for those it calls. That is most of what a recording costs, and one that
- * does not measure leaves it out.
+ * here. The time that has passed since the last start or end is that of the system in between, so
+ * a system never answers for those it calls. Reading the clock is most of what a recording costs,
+ * and one that does not measure leaves it out.
  */
 export function recordSystems(world: World, measures: boolean): Recording {
   const ctx = world[$internal];
@@ -136,42 +133,26 @@ export function recordSystems(world: World, measures: boolean): Recording {
   let current = outside;
   let version = 0;
 
-  // What koota had counted at the last start or end.
-  let revision = -1;
-  let alive = 0;
+  // The time and how many entities there were at the last start or end.
   let time = 0;
-  const versions: number[] = [];
-  const removes: number[] = [];
+  let alive = ctx.entityIndex.aliveCount;
 
-  /** Puts what has changed since the last start or end down to the step that ran. */
+  /**
+   * Puts the time since the last start or end down to the step that ran, and the entities that came
+   * or went. The next start or end counts from here.
+   */
   const settle = () => {
     if (!measures) return;
-    const passed = performance.now() - time;
-    const { record } = current;
-    current.elapsed += passed;
-    current.time.total += passed;
+    const now = performance.now();
+    current.elapsed += now - time;
+    current.time.total += now - time;
+    time = now;
 
     const change = ctx.entityIndex.aliveCount - alive;
-    if (change > 0) record.spawned.total += change;
-    else record.destroyed.total -= change;
+    if (change > 0) current.record.spawned.total += change;
+    else current.record.destroyed.total -= change;
     alive += change;
-
-    // A row that comes or goes moves the version of every trait in it, so a write shows only while
-    // no row does.
-    const hasSameRows = ctx.archetypes.revision === revision;
-    revision = ctx.archetypes.revision;
-    for (let id = 0; id < ctx.traitInstances.length; id++) {
-      const instance = ctx.traitInstances[id];
-      if (instance === undefined || instance.version === (versions[id] ?? 0)) continue;
-      if (instance.removes > (removes[id] ?? 0)) record.removed.add(instance.trait);
-      else if (hasSameRows) record.written.add(instance.trait);
-      versions[id] = instance.version;
-      removes[id] = instance.removes;
-    }
-    // The time that this took is nobody's.
-    time = performance.now();
   };
-  settle();
 
   /** Whether the app is still in the same task, such as a frame, as the last system it called. */
   let isInTask = false;
@@ -186,8 +167,8 @@ export function recordSystems(world: World, measures: boolean): Recording {
 
   /** Systems that were edited, until they run again. */
   const edited = new Set<System>();
-  /** Systems that have run since the last edit of what they walk, by id. */
-  const caughtUp = new Set<number>();
+  /** Systems that have not run since the last edit of what they walk, by id. */
+  const behind = new Set<number>();
   const walked = new WeakSet<Selection>();
   /** What was walked before an edit and not since. */
   const old = new WeakSet<Selection>();
@@ -224,17 +205,16 @@ export function recordSystems(world: World, measures: boolean): Recording {
     for (const [system, { id }] of systems) {
       if (!definitions.includes(system)) continue;
       edited.add(system);
-      caughtUp.delete(id);
+      behind.add(id);
     }
-    // An edited trait moves its version, which is no write.
-    settle();
-    outside.record.written.clear();
     // Koota drops the buffers of an edited system, and they come back with its next walk. The
     // same tells whether a system still walks the old terms of an edited query.
     if (definitions.some(isQuery)) {
       markWalked();
-      caughtUp.clear();
-      for (const { walkBuffers } of selections()) walkBuffers.length = 0;
+      for (const { walkBuffers, system } of selections()) {
+        walkBuffers.length = 0;
+        behind.add(system?.id ?? -1);
+      }
     }
     for (const selection of selections()) {
       if (walked.has(selection) && !isWalked(selection)) old.add(selection);
@@ -245,7 +225,6 @@ export function recordSystems(world: World, measures: boolean): Recording {
 
   const watcher: SystemWatcher = {
     start(system) {
-      settle();
       if (edited.delete(system)) startOver(system);
       for (let step: Call | null = current; step !== null; step = step.parent) {
         if (step.record.system !== system) continue;
@@ -273,22 +252,23 @@ export function recordSystems(world: World, measures: boolean): Recording {
       }
       current.cursor = at;
       steps[at].ranIn = calls.total;
+      settle();
       current = steps[at];
       current.cursor = -1;
       current.elapsed = 0;
     },
 
     end() {
-      settle();
       if (current.again > 0) {
         current.again--;
         return;
       }
+      settle();
       const { elapsed, parent, record } = current;
       if (measures) record.times.push(elapsed);
       if (record.times.length > 100) record.times.shift();
       record.calls++;
-      caughtUp.add(record.id);
+      if (behind.size > 0) behind.delete(record.id);
       current.calls.total++;
       parent!.elapsed += elapsed;
       current = parent!;
@@ -316,12 +296,14 @@ export function recordSystems(world: World, measures: boolean): Recording {
     },
     systems,
     steps: outside.steps,
-    writtenOutside: outside.record.written,
     isInUse(selection) {
       const id = selection.system?.id ?? -1;
       if (dropped.has(id)) return false;
       // Nothing is known of a system until it has run again, such as while the app is paused.
-      return isWalked(selection) || !old.has(selection) || !caughtUp.has(id);
+      return isWalked(selection) || !old.has(selection) || behind.has(id);
+    },
+    hasHandedOver(selection) {
+      return isWalked(selection) || walked.has(selection) || !!selection.layout?.tables;
     },
     get version() {
       return version;
@@ -332,9 +314,8 @@ export function recordSystems(world: World, measures: boolean): Recording {
         const { system, id, calls } = record;
         Object.assign(record, createRecord(system, id), { calls });
       }
-      // What changed in the meantime is nobody's.
-      settle();
-      outside.record.written.clear();
+      // What came and went in the meantime is nobody's.
+      alive = ctx.entityIndex.aliveCount;
       version++;
     },
     tick() {
