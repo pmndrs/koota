@@ -12,7 +12,8 @@ import {
 import { readArchetypeId } from '../archetype/row-pages';
 import { assertsEnabled } from '../build-flags';
 import { publishBatch, returnTraitList, startList } from '../command/batch';
-import { deferCommand, runCommand, runRootCommand, settleWorld } from '../command/buffer';
+import { deferCommand, runCommand, runRootCommand } from '../command/buffer';
+import { DETACH_TRAIT, REMOVE_ONE } from '../command/ops';
 import type { WriteBatch } from '../command/types';
 import { assertAllocatedOrWorldDestroyed } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
@@ -79,7 +80,7 @@ function deferRemoveOne(
   trait: Trait | RelationPair | Identifier | IdentifierPair
 ) {
   const plain = typeof trait === 'function' && (trait as Trait)[$internal].kind === 'trait';
-  deferCommand(ctx, plain ? applyDetachTrait : applyRemoveOne, entity, trait, undefined);
+  deferCommand(ctx, plain ? DETACH_TRAIT : REMOVE_ONE, entity, trait, undefined);
 }
 
 function removeQuietTableTrait(
@@ -90,7 +91,7 @@ function removeQuietTableTrait(
 ) {
   if (instance.inArchetype[readArchetypeId(ctx.archetypes.rows, eid)] !== true) return;
   removeTableTrait(ctx, entity, instance);
-  if (ctx.unsettled) settleWorld(ctx);
+  if (ctx.unsettled) ctx.settle(ctx);
 }
 
 function removeOneLoud(
@@ -129,7 +130,7 @@ export /* @inline */ function removeTrait(
   if (assertsEnabled) {
     assertAllocatedOrWorldDestroyed(ctx, entity);
   }
-  if (traits.length === 1) runCommand(ctx, applyRemoveOne, entity, traits[0], undefined);
+  if (traits.length === 1) removeOneTrait(ctx, entity, traits[0]);
   else if (traits.length !== 0) runRemoveRest(ctx, entity, ...traits);
 }
 
@@ -370,7 +371,7 @@ export function detachEntityTrait(entity: Entity, trait: Trait) {
   // A released page has no owner. Its world was destroyed, so nothing is left to remove.
   if (ctx === null) return;
   if (ctx.deferDepth !== 0) {
-    deferCommand(ctx, applyDetachTrait, entity, trait, undefined);
+    deferCommand(ctx, DETACH_TRAIT, entity, trait, undefined);
     return;
   }
   const instance = getTraitInstance(ctx.traitInstances, trait);
@@ -391,15 +392,14 @@ export function detachEntityTrait(entity: Entity, trait: Trait) {
     instance.version++;
     return;
   }
-  runCommand(ctx, applyDetachTrait, entity, trait, undefined);
+  runRootCommand(ctx, applyDetachTrait, entity, trait, undefined);
 }
 
 /**
- * Deferred single-trait removal shared by both storages so settleWorld sees one call target
- * before and after promotion. The quiet sparse path clears masks and marks inline so settleWorld
- * never pays an out-of-line call even if pre-promotion table removes filled its inlining budget.
+ * The logged removal of one plain trait, for both storages. The quiet sparse path clears masks
+ * and marks inline, so it needs no call of its own where the log is applied.
  */
-function applyDetachTrait(ctx: WorldContext, entity: Entity, trait: Trait) {
+export function applyDetachTrait(ctx: WorldContext, entity: Entity, trait: Trait) {
   const instance = getTraitInstance(ctx.traitInstances, trait);
   if (instance === undefined) return;
   const eid = getEntityId(entity);

@@ -3,7 +3,8 @@ import { getArchetype, holdDyingRow, releaseDyingRow, releaseRow } from '../arch
 import type { Archetype } from '../archetype/types';
 import { assertsEnabled } from '../build-flags';
 import { runHeldHooks } from '../command/batch';
-import { runCommand } from '../command/buffer';
+import { deferCommand, runRootCommand } from '../command/buffer';
+import { DESTROY_ENTITY } from '../command/ops';
 import { removeDyingIdentifier } from '../identifier/ownership';
 import { $internal } from '../internal';
 import { removeDyingState } from '../machine/transitions';
@@ -58,7 +59,8 @@ export function destroyEntity(ctx: WorldContext, entity: Entity) {
   if (assertsEnabled) {
     assertAllocatedOrWorldDestroyed(ctx, entity);
   }
-  runCommand(ctx, applyDestroyEntity, entity, undefined, undefined);
+  if (ctx.deferDepth !== 0) deferCommand(ctx, DESTROY_ENTITY, entity, undefined, undefined);
+  else runRootCommand(ctx, applyDestroyEntity, entity, undefined, undefined);
 }
 
 /** The destroy as a command. Most entities leave by the short path and the rest by the cascade. */

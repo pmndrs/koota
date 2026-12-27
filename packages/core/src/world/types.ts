@@ -12,6 +12,7 @@ import type { holdsInTables } from '../query/archetypes';
 import type { relocateQueries } from '../query/sources';
 import type { createQueryStore } from '../query/store';
 import type { runTargetQuery, runTargetQueryFirst } from '../query/view';
+import type { settleWorld } from './settle';
 import type {
   InlineQueryNode,
   Query,
@@ -175,6 +176,8 @@ export type WorldContext = {
   settledCount: number;
   /** Advances when a settle ends with callbacks still queued, so they no longer count as queued. */
   settledPass: number;
+  /** Applies the log and runs the callbacks that wait for it. Scopes of every domain end here. */
+  settle: typeof settleWorld;
   createQueryStore: typeof createQueryStore;
   /** Run a query the Vite plugin found that names a target known when it runs. */
   runTargetQuery: typeof runTargetQuery;

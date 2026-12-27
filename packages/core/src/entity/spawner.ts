@@ -1,7 +1,7 @@
 import { isArchetypeQuiet } from '../archetype/graph';
 import { holdPlacedTrait, stampPlacement } from '../archetype/move';
 import { compileRow, type RowRecord } from '../archetype/row-writer';
-import { failDefer, settleWorld } from '../command/buffer';
+import { failDefer } from '../command/buffer';
 import { compileFunction } from '../compile-function';
 import { canClaimIdentifier, findIdentifierOwners, takeIdentifier } from '../identifier/ownership';
 import { $internal } from '../internal';
@@ -60,7 +60,7 @@ export function compileSpawner(ctx: WorldContext, site: SpawnSite) {
     release: releaseUnpublishedEntity,
     publish: publishPlaced,
     fail: failDefer,
-    settle: settleWorld,
+    settle: ctx.settle,
     hold: holdPlacedTrait,
     activate: activateEntity,
     isSpawnQuiet,
