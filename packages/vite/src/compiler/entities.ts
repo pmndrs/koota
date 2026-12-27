@@ -2,7 +2,7 @@ import type { Reference, Variable } from 'eslint-scope';
 import type { Node } from 'estree';
 import type { ESTree } from 'vite';
 import type { Compilation, Definition, Run, Slots } from './types.ts';
-import { destructuresScalars, readPosition } from './uses.ts';
+import { chained, destructuresScalars, readPosition } from './uses.ts';
 import { walkSlots } from './views.ts';
 
 type Parents = WeakMap<Node, Node>;
@@ -347,11 +347,6 @@ function isQuery(node: ESTree.Node) {
 function isWorld({ module }: Compilation, node: ESTree.Expression) {
   const variable = module.variables.get(node);
   return !!variable && (module.worlds.has(variable) || variable.name === 'world');
-}
-
-function chained(node: ESTree.Node): boolean {
-  if (node.type === 'MemberExpression') return node.optional || chained(node.object);
-  return node.type === 'CallExpression' && (node.optional || chained(node.callee));
 }
 
 /**

@@ -1,6 +1,11 @@
 import { compileFunction } from '../compile-function';
 import { createSlotPage, setPage } from '../entity/page-table';
-import { createInitializerReads, storesDirectly, tupleLengthCheck } from '../storage/accessors';
+import {
+  createInitializerReads,
+  readValue,
+  storesDirectly,
+  tupleLengthCheck,
+} from '../storage/accessors';
 import { getStride, isRequired } from '../storage/schema';
 import type { AoSFactory, Schema, StoreType } from '../storage/types';
 import type { PairRecordAccessors } from './types';
@@ -31,6 +36,7 @@ function createFieldAccessors(schema: Schema, exclusive: boolean): PairRecordAcc
       name,
       pages,
       local: `v${k}`,
+      made: readValue(schema, key, k),
       held: exclusive ? `${pages}[p][o]` : `${pages}[p][o][index]`,
       elements,
       check: tupleLengthCheck('from', elements.length, key),
@@ -44,10 +50,10 @@ function createFieldAccessors(schema: Schema, exclusive: boolean): PairRecordAcc
   // Every value is read before the first is written, so a default that throws changes nothing.
   // A list made with its first value has room for just that one, and an empty list grows to 17.
   const reads = createInitializerReads(schema, Object.keys(schema));
-  const writes = each(({ pages, local }) =>
+  const writes = each(({ pages, made }) =>
     exclusive
-      ? `(${pages}[p] ?? setPage(${pages}, p, createSlotPage()))[o] = ${local};`
-      : `slot = ${pages}[p] ?? setPage(${pages}, p, createSlotPage()); if (slot[o] === undefined) slot[o] = [${local}]; else slot[o][index] = ${local};`
+      ? `(${pages}[p] ?? setPage(${pages}, p, createSlotPage()))[o] = ${made};`
+      : `slot = ${pages}[p] ?? setPage(${pages}, p, createSlotPage()); if (slot[o] === undefined) slot[o] = [${made}]; else slot[o][index] = ${made};`
   );
   const held = each(({ local, held }) => `var ${local} = ${held};`);
 

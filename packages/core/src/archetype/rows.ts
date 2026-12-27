@@ -80,6 +80,13 @@ function growArchetype(archetype: Archetype, capacity: number) {
   if (archetype.marks.length !== 0) growMarks(archetype);
 }
 
+/** Makes room for a number of rows to come, so the columns grow once for all of them. */
+export function makeRoom(archetype: Archetype, count: number) {
+  const { capacity, entities } = archetype;
+  const needed = entities.length + count;
+  if (needed > capacity) growArchetype(archetype, Math.max(4, capacity * 2, needed));
+}
+
 /** The last row of the archetype fills the vacated one, so its rows stay adjacent. */
 function removeRow(graph: ArchetypeGraph, archetype: Archetype, row: number) {
   const entities = archetype.entities;
@@ -152,6 +159,30 @@ export function moveRow(
   return row;
 }
 
+/** Gives a run of the entities listed the next rows of an archetype that has room for them. */
+export function placeRows(
+  graph: ArchetypeGraph,
+  archetype: Archetype,
+  listed: readonly Entity[],
+  from: number,
+  count: number
+) {
+  const { id, entities } = archetype;
+  const pages = graph.rows;
+  const first = entities.length;
+  for (let i = 0; i < count; i++) {
+    const entity = listed[from + i];
+    const eid = getEntityId(entity);
+    const rows = pages[eid >>> 10];
+    const slot = (eid & 1023) << 1;
+    rows[slot] = id;
+    rows[slot + 1] = first + i;
+    entities.push(entity);
+  }
+  archetype.version++;
+  graph.revision++;
+}
+
 /**
  * Moves every row of an archetype to the end of another, in order, and returns the first row
  * they take. The columns of the archetype given as shared, which both have, are copied a column
@@ -167,23 +198,9 @@ export function moveRows(
   const { id: from, entities } = source;
   const count = entities.length;
   const to = target.id;
-  const arrived = target.entities;
-  const first = arrived.length;
-  if (first + count > target.capacity) {
-    let capacity = target.capacity === 0 ? 4 : target.capacity;
-    while (capacity < first + count) capacity *= 2;
-    growArchetype(target, capacity);
-  }
-  const pages = graph.rows;
-  for (let i = 0; i < count; i++) {
-    const entity = entities[i];
-    const eid = getEntityId(entity);
-    const rows = pages[eid >>> 10];
-    const slot = (eid & 1023) << 1;
-    rows[slot] = to;
-    rows[slot + 1] = first + i;
-    arrived.push(entity);
-  }
+  const first = target.entities.length;
+  makeRoom(target, count);
+  placeRows(graph, target, entities, 0, count);
   if (source.markCount !== 0) {
     for (let i = 0; i < count; i++) carryMarks(source, i, target, first + i);
     clearMarks(source);
@@ -208,8 +225,6 @@ export function moveRows(
   }
   entities.length = 0;
   source.version++;
-  target.version++;
-  graph.revision++;
   return first;
 }
 

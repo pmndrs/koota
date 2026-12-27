@@ -1,6 +1,6 @@
 import { isArchetypeQuiet } from '../archetype/graph';
 import { holdPlacedTrait, stampPlacement } from '../archetype/move';
-import { placeRow } from '../archetype/rows';
+import { compileRow, type RowRecord } from '../archetype/row-writer';
 import { failDefer, settleWorld } from '../command/buffer';
 import { compileFunction } from '../compile-function';
 import { canClaimIdentifier, findIdentifierOwners, takeIdentifier } from '../identifier/ownership';
@@ -8,16 +8,15 @@ import { $internal } from '../internal';
 import { commitInitialState, prepareInitialState } from '../machine/transitions';
 import { commitRelationPair } from '../relation/pairs';
 import { preparePairRecord } from '../relation/records';
-import { compileFieldReads, compileFieldWrites, noop } from '../storage/accessors';
-import type { Schema } from '../storage/types';
+import { noop } from '../storage/accessors';
 import type { SpawnSite } from '../trait/spawner';
 import type { ConfigurableTrait } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { releaseUnpublishedEntity } from './destroy';
-import { reserveEntity } from './entity-index';
+import { activateEntity, reserveEntity } from './entity-index';
 import { ENTITY_ID_MASK } from './handle';
 import { discardPart } from './placement';
-import { publishPlaced } from './spawn';
+import { isSpawnQuiet, publishPlaced } from './spawn';
 import { getSpawnPlan, type SpawnPart, type SpawnPlan } from './spawn-plan';
 import type { Entity } from './types';
 
@@ -45,66 +44,53 @@ export function compileSpawner(ctx: WorldContext, site: SpawnSite) {
   }
 
   const { archetype, instances, partIndices } = plan;
-  const bound: Record<string, unknown> = {
-    reserve: reserveEntity,
-    place: placeRow,
-    release: releaseUnpublishedEntity,
-    publish: publishPlaced,
-    isHeard,
-    hold: holdPlacedTrait,
-    fail: failDefer,
-    settle: settleWorld,
-    plan,
-    archetype,
-  };
-  const binds: string[] = [];
-  const reads: string[] = [];
-  const writes: string[] = [];
-  const holds: string[] = [];
-  traits.forEach((_, t) => {
+  const records: RowRecord[] = [];
+  values.forEach((value, t) => {
     if (partIndices.includes(t)) return;
-    const instance = instances[holds.length];
-    const schema = instance.schema as Schema;
-    const value = values[t];
-    const tag = `${t}_`;
-    bound[`instance${tag}`] = instance;
-    bound[`schema${tag}`] = schema;
-    bound[`store${tag}`] = instance.store;
+    const instance = instances[records.length];
     // A record's fields are taken from the literal. Any other value is read as spawn reads it.
     const known = value === undefined || value.fields !== undefined;
-    const given = known && typeof schema !== 'function' ? (value?.fields ?? new Map()) : undefined;
-    if (given === undefined) reads.push(`var value${tag} = ${value?.source};`);
-    const source = compileFieldReads(schema, tag, given);
-    binds.push(source.binds);
-    reads.push(source.reads);
-    writes.push(compileFieldWrites(schema, tag), `instance${tag}.version++;`);
-    holds.push(`hold(ctx, instance${tag});`);
+    if (!known || typeof instance.schema === 'function') {
+      records.push({ instance, value: value?.source ?? 'undefined' });
+    } else records.push({ instance, given: value?.fields ?? new Map() });
   });
-  const parts = compileParts(plan, site, bound, holds);
+  const { bound, binds, reads, writes } = compileRow(archetype, records);
+  Object.assign(bound, {
+    reserve: reserveEntity,
+    release: releaseUnpublishedEntity,
+    publish: publishPlaced,
+    fail: failDefer,
+    settle: settleWorld,
+    hold: holdPlacedTrait,
+    activate: activateEntity,
+    isSpawnQuiet,
+    isHeard,
+    plan,
+  });
+  const parts = compileParts(plan, site, bound);
 
   spawners[site.id] = compileFunction(
     ...Object.keys(bound),
     `// ${site.id}
-    ${binds.join('\n')}
+    ${binds}
     return function (ctx${site.params}) {
-      var entity = reserve(ctx.entityIndex), eid = entity & ${ENTITY_ID_MASK}, prepared = 0;
+      var graph = ctx.archetypes, entity = reserve(ctx.entityIndex), eid = entity & ${ENTITY_ID_MASK}, prepared = 0;
       ctx.deferDepth = 1;
       try {
         try {
           ${parts.prepare}
-          ${reads.join('\n')}
+          ${reads}
           ${parts.check}
-          var row = place(ctx.archetypes, archetype, entity, eid), id = archetype.id, column, base;
+          ${writes}
           prepared = 0;
-          ${writes.join('\n')}
-          var heard = isHeard(ctx, entity, plan);
+          var quiet = ${plan.parts === undefined} && isSpawnQuiet(ctx, archetype), heard = !quiet && isHeard(ctx, entity, plan);
           ${parts.commit}
         } catch (error) {
           ${parts.discard}
           release(ctx, entity);
           throw error;
         }
-        publish(ctx, entity);
+        if (quiet) activate(ctx.entityIndex, entity); else publish(ctx, entity);
       } catch (error) {
         fail(ctx, error);
       }
@@ -128,13 +114,13 @@ function isHeard(ctx: WorldContext, entity: Entity, plan: SpawnPlan) {
 function compileParts(
   { parts = [], instances, partIndices }: SpawnPlan,
   { values }: SpawnSite,
-  bound: Record<string, unknown>,
-  holds: string[]
+  bound: Record<string, unknown>
 ) {
   const sourceAt = (slot: number) => values[partIndices[slot - instances.length]]?.source;
   const prepare: string[] = [];
   const check: string[] = [];
   const commit: string[] = [];
+  const holds = instances.map((_, t) => `hold(ctx, instance${t}_);`);
   const holdTraits = (from: number, to: number) =>
     from === to ? '' : `if (heard) { ${holds.slice(from, to).join(' ')} }`;
   let told = 0;

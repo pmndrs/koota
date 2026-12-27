@@ -10,7 +10,7 @@ import { lookupOwners } from './lookups.ts';
 import { declared, learnDefinitions, readModule } from './module.ts';
 import { compileQuery, compileSelection } from './queries.ts';
 import { noteCallbackReads, noteReads } from './reads.ts';
-import { compileSpawn } from './spawns.ts';
+import { compileSpawn, compileSpawnLoop } from './spawns.ts';
 import { queryByTarget } from './targets.ts';
 import { leanElements } from './tuples.ts';
 import type { Compilation, Host, Module, Optimizations, ReadSource, Run } from './types.ts';
@@ -50,6 +50,7 @@ export async function compileModule(
     inputs: new Map(),
     converted: new WeakMap(),
     projected: new WeakSet(),
+    spawns: new WeakSet(),
     totals: new Map(),
     kernels: [],
   };
@@ -82,6 +83,7 @@ export async function compileModule(
   if (!/\beval\b/.test(output.original)) {
     walk(module.ast, {
       enter(node) {
+        if (on.spawns) compileSpawns(c, node);
         if (node.type !== 'CallExpression') return;
         if (on.entities) {
           readEntity(c, node as unknown as ESTree.CallExpression);
@@ -94,6 +96,11 @@ export async function compileModule(
   }
   writeKernels(c);
   emit.finish();
+}
+
+function compileSpawns(c: Compilation, node: Node) {
+  if (node.type === 'ForStatement') compileSpawnLoop(c, node as unknown as ESTree.ForStatement);
+  else if (node.type === 'CallExpression') compileSpawn(c, node as unknown as ESTree.CallExpression);
 }
 
 /** Compiles the function a system or a set of actions is made from. */
@@ -125,8 +132,7 @@ function compileFunction(c: Compilation, run: Run, isSystem: boolean, start: num
   const host: Host = { world, start, lazy, walks: new WeakSet() };
   walk(run.body as unknown as Node, {
     enter(node) {
-      if (on.spawns && node.type === 'CallExpression')
-        compileSpawn(c, host, node as unknown as ESTree.CallExpression);
+      if (on.spawns) compileSpawns(c, node);
     },
   });
   // Neither can lexical receiver state, once a callback moves out of the system.

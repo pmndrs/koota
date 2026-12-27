@@ -119,6 +119,70 @@ it.each(['production', 'development'])(
   }
 );
 
+it('spawns from wherever a world is at hand', async () => {
+  const core = await import('@koota/core');
+  const { app, code } = await compileWith(core)(`
+    import {createWorld, trait} from 'koota'
+    export const Position=trait({x:0}), IsEnemy=trait(), InLevel=trait(()=>({level:null}))
+    export const world=createWorld()
+    export const fromList=(points)=>points.map((point)=>world.spawn(Position(point), IsEnemy))
+    export class Level {
+      world = world
+      add(x) { return this.world.spawn(Position({ x })) }
+    }
+    export const follow=(entity)=>entity.get(InLevel).level.world.spawn(Position({ x: entity.get(Position).x }), IsEnemy)
+    export const pool={ spawned: [], spawn(...traits) { this.spawned.push(traits); return this } }
+    export const fromPool=()=>pool.spawn(IsEnemy)
+  `);
+  expect(code.match(/createSpawner\(/g)).toHaveLength(3);
+  const enemies = app.fromList([{ x: 1 }, { x: 2 }]);
+  expect(enemies.map((entity: any) => entity.get(app.Position).x)).toEqual([1, 2]);
+  expect(app.world.query(app.Position, app.IsEnemy).length).toBe(2);
+  expect(new app.Level().add(3).get(app.Position)).toEqual({ x: 3 });
+  const leader = app.world.spawn(app.Position({ x: 4 }), app.InLevel({ level: new app.Level() }));
+  expect(app.follow(leader).get(app.Position)).toEqual({ x: 4 });
+  // Something else with a spawn of its own gets the call as it is written.
+  expect(app.fromPool()).toBe(app.pool);
+  expect(app.pool.spawned).toEqual([[app.IsEnemy]]);
+  app.world.destroy();
+});
+
+it('spawns every entity of a loop', async () => {
+  const core = await import('@koota/core');
+  const { app, code } = await compileWith(core)(`
+    import {trait} from 'koota'
+    export const Tile=trait({height:1, kind:'grass'}), IsSolid=trait(), Items=trait({list:()=>[]})
+    export function tiles(world, count) { for (let i = 0; i < count; i++) world.spawn(Tile, IsSolid) }
+    export function chests(world, count) { for (let i = 0; i < count; i++) world.spawn(Tile, Items) }
+    export function fill(world, from, to, traits) { for (let i = from; i < to; i++) { world.spawn(...traits) } }
+  `);
+  expect(code.match(/spawnRows\(/g)).toHaveLength(3);
+  const world = core.createWorld();
+  app.tiles(world, 3);
+  app.tiles(world, 100);
+  app.fill(world, 20, 120, [app.IsSolid, app.Tile]);
+  const tiles = [...world.query(app.Tile, app.IsSolid)];
+  expect(new Set(tiles).size).toBe(203);
+  tiles[150].set(app.Tile, { height: 5 });
+  tiles[10].destroy();
+  expect(tiles[150].get(app.Tile)).toEqual({ height: 5, kind: 'grass' });
+  expect(tiles[202].get(app.Tile)).toEqual({ height: 1, kind: 'grass' });
+  expect(world.query(app.Tile).length).toBe(202);
+
+  // Each chest has a list of its own.
+  app.chests(world, 50);
+  const [first, second] = world.query(app.Items);
+  first.get(app.Items).list.push('key');
+  expect(second.get(app.Items).list).toEqual([]);
+
+  // A subscriber hears of each entity.
+  const added = vi.fn();
+  world.onAdd(app.IsSolid, added);
+  app.tiles(world, 40);
+  expect(added).toHaveBeenCalledTimes(40);
+  world.destroy();
+});
+
 const parts = `
   import {system, trait, relation, identifier, machine, createAdded} from 'koota'
   export const Position=trait({x:0}), Extra=trait({at:()=>[]}), Slot=trait({id:0}).setStorage('sparse')

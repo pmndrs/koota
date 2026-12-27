@@ -220,7 +220,7 @@ export function createInitializer(schema: Schema): (value: unknown) => any {
   const keys = Object.keys(schema);
   if (keys.length === 0) return () => undefined;
 
-  const fields = keys.map((key, k) => `${JSON.stringify(key)}: v${k}`);
+  const fields = keys.map((key, k) => `${JSON.stringify(key)}: ${readValue(schema, key, k)}`);
   return compileFunction(
     'schema',
     `${bindDefaults(schema)} return function (value) { ${createInitializerReads(schema, keys)} return { ${fields.join(', ')} }; };`
@@ -228,7 +228,8 @@ export function createInitializer(schema: Schema): (value: unknown) => any {
 }
 
 /**
- * Read defaults, overrides and tuple elements into locals before writing any field. Code that
+ * Read defaults, overrides and tuple elements into locals before writing any field. The elements
+ * of a tuple each get their own, so a row is written without a copy of the tuple. Code that
  * reads several traits gives each a tag, which ends the names of its value, schema and locals.
  * Code that knows which fields it is given names the source of each, and every other field takes its
  * default.
@@ -249,43 +250,60 @@ export function createInitializerReads(
         given === undefined
           ? `var ${local} = ${value} != null && ${name} in ${value} ? ${value}[${name}] : ${fallback};`
           : `var ${local} = ${given.get(key) ?? fallback};`;
-      const stride = getStride(schema, key);
+      const elements = elementLocals(schema, key, k, tag);
       // Typed array writes coerce their input. Do that while a failure still leaves the row intact.
-      const numeric = (schema as Record<string, unknown>)[key] instanceof NumericField;
-      if (stride !== 0) {
-        read += ` ${tupleLengthCheck(local, stride, key)}`;
-        read += ` ${local} = [${Array.from({ length: stride }, (_, c) => `${numeric ? '+' : ''}${local}[${c}]`).join(', ')}];`;
+      const numeric = (schema as Record<string, unknown>)[key] instanceof NumericField ? '+' : '';
+      if (elements) {
+        const values = elements.map((element, c) => `${element} = ${numeric}${local}[${c}]`);
+        read += ` ${tupleLengthCheck(local, elements.length, key)} var ${values.join(', ')};`;
       } else if (numeric) read += ` ${local} = +${local};`;
       return read;
     })
     .join('\n');
 }
 
-/** Source that reads what a record starts with into locals, and the defaults it binds once. */
-export function compileFieldReads(schema: Schema, tag: string, given?: Map<string, string>) {
-  if (typeof schema === 'function') {
-    return { binds: '', reads: `var v${tag} = value${tag} ?? schema${tag}();` };
-  }
-  return {
-    binds: bindDefaults(schema, tag),
-    reads: createInitializerReads(schema, Object.keys(schema), tag, given),
-  };
+/** Source that makes a value out of the locals its field was read into. */
+export function readValue(schema: Schema, key: string, k: number, tag = ''): string {
+  const elements = elementLocals(schema, key, k, tag);
+  return elements ? `[${elements.join(', ')}]` : `v${tag}${k}`;
 }
 
-/** Source that writes those locals to a row of the archetype id. */
-export function compileFieldWrites(schema: Schema, tag: string): string {
-  if (typeof schema === 'function') return `store${tag}[id][row] = v${tag};`;
-  return Object.keys(schema)
-    .map((key, k) => {
-      const column = `store${tag}[${JSON.stringify(key)}][id]`;
-      const stride = getStride(schema, key);
-      if (stride === 0) return `${column}[row] = v${tag}${k};`;
-      return `column = ${column}; base = row * ${stride}; ${unroll(
-        stride,
-        (c) => `column[base + ${c}] = v${tag}${k}[${c}];`
-      )}`;
-    })
-    .join(' ');
+function elementLocals(schema: Schema, key: string, k: number, tag: string) {
+  const stride = getStride(schema, key);
+  if (stride !== 0) return Array.from({ length: stride }, (_, c) => `v${tag}${k}_${c}`);
+}
+
+/**
+ * Source that reads what a record starts with into locals and writes them to a row of the columns
+ * it names, which it takes from the store by archetype id.
+ */
+export function compileFieldRow(schema: Schema, tag: string, given?: Map<string, string>) {
+  const column = `c${tag}`;
+  if (typeof schema === 'function') {
+    return {
+      binds: '',
+      reads: `var v${tag} = value${tag} ?? schema${tag}();`,
+      columns: [{ name: column, source: `store${tag}[id]` }],
+      writes: `${column}[row] = v${tag};`,
+    };
+  }
+  const keys = Object.keys(schema);
+  return {
+    binds: bindDefaults(schema, tag),
+    reads: createInitializerReads(schema, keys, tag, given),
+    columns: keys.map((key, k) => ({
+      name: column + k,
+      source: `store${tag}[${JSON.stringify(key)}][id]`,
+    })),
+    writes: keys
+      .map((key, k) => {
+        const elements = elementLocals(schema, key, k, tag);
+        if (!elements) return `${column}${k}[row] = v${tag}${k};`;
+        const writes = elements.map((element, c) => `${column}${k}[base + ${c}] = ${element};`);
+        return `base = row * ${elements.length}; ${writes.join(' ')}`;
+      })
+      .join(' '),
+  };
 }
 
 /**
