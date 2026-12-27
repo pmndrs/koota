@@ -181,6 +181,7 @@
   font-size: var(--text-sm);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
+  -webkit-user-select: text;
   user-select: text;
 }
 

@@ -18,6 +18,7 @@
 .preview {
   flex: 0 0 calc(57cqw - 2px);
   margin-left: auto;
+  -webkit-user-select: text;
   user-select: text;
 }
 

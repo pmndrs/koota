@@ -93,6 +93,8 @@ export function Panel(props: PanelProps, header: () => Child, build: () => Child
       },
       'data-koota-devtools-root': '',
       onkeydown: keepTyping,
+      // Firefox would drag the text of a page that is selected in place of the panel.
+      ondragstart: (e: DragEvent) => e.preventDefault(),
     },
     panel
   );
