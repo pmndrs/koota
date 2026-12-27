@@ -254,7 +254,11 @@ export /* @inline @pure */ function isQuery(value: unknown): value is Query<any>
 /** These terms supply arguments without adding membership conditions. */
 export function isSelectionModifier(param: QueryParameter): param is SelectionModifier {
   return (
-    isModifier(param) && (param.type === 'row' || param.type === 'self' || param.type === 'index')
+    isModifier(param) &&
+    (param.type === 'row' ||
+      param.type === 'table' ||
+      param.type === 'self' ||
+      param.type === 'index')
   );
 }
 

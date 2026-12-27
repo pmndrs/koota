@@ -810,12 +810,12 @@ world.query(Position, R(Velocity, Global(Time))).each((position, velocity, time)
 
 `Read(Velocity)` matches the same entities as `Velocity`. See the [query modifier API](docs/advanced/query-modifiers.md#read) for the details.
 
-#### Row
+#### Row and Table
 
-The `Row` term hands `each` and `get` an entity's table and its row in that table. Use it to index data you keep by row, such as a buffer filled from [`tables()`](#walking-tables).
+The `Row` term hands `each` and `get` an entity's row in its table, and the `Table` term the table. Use them to index data you keep by row, such as a buffer filled from [`tables()`](#walking-tables).
 
 ```js
-import { Row } from 'koota'
+import { Row, Table } from 'koota'
 
 const bodies = world.query(Position, Mass)
 
@@ -823,15 +823,15 @@ const bodies = world.query(Position, Mass)
 for (const [, , { id }, offset] of bodies.tables()) starts[id] = offset
 
 // Only the active bodies are walked, and each finds its place in the buffer
-world.query(IsActive, Position, Mass, Row).each((position, mass, row) => {
-  position.x += forces[starts[row.table.id] + row.index] / mass.value
+world.query(IsActive, Position, Mass, Table, Row).each((position, mass, table, row) => {
+  position.x += forces[starts[table.id] + row] / mass.value
 })
 
 // The row of one entity
 const row = bodies.select(Row).get(entity)
 ```
 
-`Row` filters nothing and works in any query. The row moves on with the walk like a cursor. See the [query modifier API](docs/advanced/query-modifiers.md#row) for the details.
+Both filter nothing and work in any query. A row is unique only within its table, so select `Table` beside it unless one table holds every entity of the query. See the [query modifier API](docs/advanced/query-modifiers.md#row-and-table) for the details.
 
 ### Tracking modifiers
 
@@ -1065,7 +1065,7 @@ A query promises no order. Use an [ordered query view](#ordered-query-views) or 
 
 Use `each` to read or update trait values. Arguments follow the order of the terms in `query` or `select`. Include `Self` where you want the current entity. A table walk that only needs trait values can skip reading the entity handles.
 
-Include `Index` for the zero-based position in this walk. It counts across tables and follows the order of a sorted view or ordered relation. `Row.index` is the physical row within one table. Use `forEach((entity, index) => ...)` when you only need the entity and its position.
+Include `Index` for the zero-based position in this walk. It counts across tables and follows the order of a sorted view or ordered relation. `Row` is the physical row within one table. Use `forEach((entity, index) => ...)` when you only need the entity and its position.
 
 ```js
 import { Index, Self } from 'koota'

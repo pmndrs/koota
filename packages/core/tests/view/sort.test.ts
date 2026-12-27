@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
-import { createWorld, Index, Row, Self, trait, type Entity, type QueryView } from '../../src';
+import { createWorld, Index, Row, Self, Table, trait, type Entity, type QueryView } from '../../src';
 import { members } from '../utils/members';
 
 describe('Sorted query views', () => {
@@ -100,13 +100,13 @@ describe('Sorted query views', () => {
     const seen: Entity[] = [];
 
     sorted.each((...args) => expect(args).toHaveLength(2));
-    const ordered = sorted.select(Index, Self, Row);
+    const ordered = sorted.select(Index, Self, Table, Row);
     type Visit = Parameters<typeof ordered.each>[0];
-    const visit: Visit = (index, entity, row) => {
+    const visit: Visit = (index, entity, table, row) => {
       expectTypeOf(index).toEqualTypeOf<number>();
       expect(index).toBe(seen.length);
       expect(sorted.at(index)).toBe(entity);
-      expect(row.table.entities[row.index]).toBe(entity);
+      expect(table.entities[row]).toBe(entity);
       seen.push(entity);
     };
     ordered.each(visit);

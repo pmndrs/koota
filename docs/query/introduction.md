@@ -55,7 +55,7 @@ Read `moving.length` for the count or `moving.first` for the first entity. Use `
 
 Use `each` to read or update trait values. Arguments follow the order of the terms in `query` or `select`. Include `Self` where you want the current entity. A table walk that only needs trait values can skip reading the entity handles.
 
-Include `Index` for the zero-based position in this walk. It counts across tables and follows the order of a sorted view or ordered relation. `Row.index` is the physical row within one table. Use `forEach((entity, index) => ...)` when you only need the entity and its position.
+Include `Index` for the zero-based position in this walk. It counts across tables and follows the order of a sorted view or ordered relation. `Row` is the physical row within one table. Use `forEach((entity, index) => ...)` when you only need the entity and its position.
 
 ```js
 import { Index, Self } from 'koota'
@@ -120,7 +120,7 @@ world.defer(() => {
 
 [`R(Global(Time))`](../advanced/query-modifiers.md#global) reads the world value once per call to `tables`. A missing world trait yields no rows.
 
-Rows start at zero in each table. `count` is the number of rows to process and `entities[i]` is the entity at row `i`. The offset that ends the entry counts the rows in earlier tables of this result. Select [`Row`](../advanced/query-modifiers.md#row) to get an entity's table and row from `each` or `get`.
+Rows start at zero in each table. `count` is the number of rows to process and `entities[i]` is the entity at row `i`. The offset that ends the entry counts the rows in earlier tables of this result. Select [`Table` and `Row`](../advanced/query-modifiers.md#row-and-table) to get an entity's table and row from `each` or `get`.
 
 `id` identifies a table within a world until reset. `revision` advances when entities enter, leave, or change rows.
 
