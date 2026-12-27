@@ -9,6 +9,7 @@ const args: string[] = [];
 let asserts = 'off';
 let size = 'app';
 let controls = true;
+let kernel: string | undefined;
 
 for (let i = 2; i < process.argv.length; i++) {
   const arg = process.argv[i];
@@ -27,6 +28,12 @@ for (let i = 2; i < process.argv.length; i++) {
     }
   } else if (arg === '--no-controls') {
     controls = false;
+  } else if (arg === '--kernel') {
+    kernel = process.argv[++i];
+    if (kernel !== 'rust' && kernel !== 'control') {
+      console.error('Expected --kernel rust or --kernel control.');
+      process.exit(1);
+    }
   } else {
     args.push(arg);
   }
@@ -59,6 +66,18 @@ checkout directory, such as a worktree, and is compiled on its own before the ru
 
   git worktree add ../koota-base canary
   pnpm bench --against ../koota-base '@entity' -n entity
+
+Run the existing scenario frames with TypeScript systems over the Rust kernel. The reference
+checkout still runs its own Koota build. Use file names to load only compatible scenarios.
+
+  pnpm bench:kernel --against ../koota-base
+  pnpm bench --kernel control unit-lookup tweens crowd particles --filter frame
+
+Compare Koota TypeScript and all-Rust Koota with Bevy ECS and Flecs Rust.
+Bevy and Flecs run twice, with SIMD disabled or enabled for both the core and systems.
+Use --against to pick the checkout of the TypeScript engine and Vite plugin. All four scenarios run unless named.
+
+  pnpm bench:ecs --against ../koota-base [unit-lookup tweens crowd particles] [--blocks 16]
 
 For add-trait and sparse React comparisons, keep a baseline with the same bench definitions
 before changing Koota. These commands run 12 fresh processes per side.
@@ -150,19 +169,37 @@ function compileSide(flag: string) {
   args[i + 1] = dir;
   console.log(`Koota benchmarks: compiling ${flag} ${dir}`);
   compile(dir);
+  return dir;
 }
 
-if (['baseline', 'compare', 'list', 'clear', 'delete', 'prune'].includes(args[0])) {
+if (args[0] === '--ecs') {
+  args.shift();
+  const root = compileSide('--against');
+  if (root) args.splice(args.indexOf('--against'), 2);
+  else compile(repoDir);
+  run(['--filter', '@koota/wasm', 'kernel', '--ecs']);
+  run(['exec', 'node', 'investigations/ecs/run.ts', ...args], {
+    ...process.env,
+    KOOTA_BENCH_KERNEL: undefined,
+    KOOTA_BENCH_BUILD: join(root ?? repoDir, 'benches', '.labs', 'build', `asserts-${asserts}`),
+    KOOTA_BENCH_SIZE: size,
+  });
+} else if (['baseline', 'compare', 'list', 'clear', 'delete', 'prune'].includes(args[0])) {
   run(['exec', 'labs', ...args]);
 } else {
   console.log(`Koota benchmarks: asserts ${asserts} (compiled), size ${size}`);
   // A candidate directory stands in for the working tree, which then has nothing to compile.
-  if (!args.includes('--candidate')) compile(repoDir);
+  if (kernel) {
+    if (args.includes('--candidate')) throw new Error('--kernel already selects the candidate.');
+    console.log(`Koota benchmarks: ${kernel} kernel in the working tree`);
+    run(['--filter', '@koota/wasm', 'kernel']);
+  } else if (!args.includes('--candidate')) compile(repoDir);
   compileSide('--against');
   compileSide('--candidate');
   run(['exec', 'labs', ...args], {
     ...process.env,
     KOOTA_BENCH_BUILD: join('.labs', 'build', `asserts-${asserts}`),
+    KOOTA_BENCH_KERNEL: kernel,
     KOOTA_BENCH_SIZE: size,
     KOOTA_BENCH_CONTROLS: controls ? 'on' : 'off',
   });

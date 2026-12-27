@@ -13,8 +13,11 @@ const kernelMemory = 256 << 20;
 export const kernelPath = path.resolve(import.meta.dirname, '../../.kernel/kernel.wasm');
 
 /** Compiles the prototype engine. Cargo skips the work when nothing changed. */
-export function buildKernel(): string {
-  const result = spawnSync('cargo', ['build', '--release', '--target', 'wasm32-unknown-unknown'], {
+export function buildKernel(ecs = false): string {
+  const output = ecs ? path.join(path.dirname(kernelPath), 'ecs.wasm') : kernelPath;
+  const args = ['build', '--release', '--target', 'wasm32-unknown-unknown'];
+  if (ecs) args.push('--features', 'ecs-bench');
+  const result = spawnSync('cargo', args, {
     cwd: crate,
     encoding: 'utf8',
     env: {
@@ -22,7 +25,8 @@ export function buildKernel(): string {
       PATH: `${process.env.PATH}${path.delimiter}${path.join(os.homedir(), '.cargo/bin')}`,
       // The memory is reserved up front and never grows, so views into it never detach.
       CARGO_ENCODED_RUSTFLAGS: [
-        '-Ctarget-feature=+simd128,+bulk-memory,+nontrapping-fptoint,+sign-ext',
+        `-Ctarget-feature=${ecs ? '-simd128,-relaxed-simd' : '+simd128'},+bulk-memory,+nontrapping-fptoint,+sign-ext`,
+        ...(ecs ? ['-Cno-vectorize-loops', '-Cno-vectorize-slp'] : []),
         `-Clink-arg=--initial-memory=${kernelMemory}`,
         `-Clink-arg=--max-memory=${kernelMemory}`,
       ].join('\x1f'),
@@ -33,8 +37,9 @@ export function buildKernel(): string {
   fs.writeFileSync(path.join(path.dirname(kernelPath), '.gitignore'), '*\n');
   fs.copyFileSync(
     path.join(crate, 'target/wasm32-unknown-unknown/release/koota_kernel.wasm'),
-    kernelPath
+    output
   );
+  if (ecs) return output;
   // The TS side as plain JS, with its types removed and nothing else changed. A bench then runs
   // it as written, the way it runs Koota's own build, and not through a loader's transform.
   for (const name of ['index', 'sims']) {
@@ -54,8 +59,8 @@ export function buildKernel(): string {
   if (built.status !== 0) {
     throw new Error(`Koota: the control engine build failed.\n${built.stdout}${built.stderr}`);
   }
-  return kernelPath;
+  return output;
 }
 
 // Run directly to build: node src/kernel/build.ts
-if (import.meta.main) console.log(buildKernel());
+if (import.meta.main) console.log(buildKernel(process.argv.includes('--ecs')));

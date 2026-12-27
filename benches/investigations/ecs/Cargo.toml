@@ -1,0 +1,20 @@
+[package]
+name = "koota-ecs-comparison"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "ecs"
+path = "native.rs"
+
+[dependencies]
+flecs_ecs = "=0.2.2"
+bevy_ecs = { version = "=0.20.1", default-features = false, features = ["std"] }
+
+[profile.release]
+lto = "off"
+codegen-units = 1
+panic = "abort"
+
+[workspace]

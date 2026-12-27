@@ -9,6 +9,7 @@ import {
   loadCore,
   Not,
   Or,
+  R,
   trait,
   type Core,
   type Entity,
@@ -183,6 +184,20 @@ describe.each([
     expect(() => world.query(Position, Selected).tables()).toThrow(/whole tables/);
   });
 
+  it('reads one entity at a time through a query', () => {
+    const Charge = trait({ value: 0 }).setStorage('sparse');
+    const world = engine().createWorld();
+    const bodies = [1, 2].map((x) => world.spawn(Position({ x }), Charge({ value: x * 10 })));
+    const positions = world.query(R(Position));
+    const charges = world.query(R(Charge));
+
+    expect(positions.get(bodies[1]).x).toBe(2);
+    bodies[0].add(Frozen);
+    expect(positions.get(bodies[0]).x).toBe(1);
+    expect(charges.get(bodies[1]).value).toBe(20);
+    expect(() => world.query(Position).get(bodies[0])).toThrow(/takes a query of one trait/);
+  });
+
   it('keeps queries up to date, with Not', () => {
     const world = engine().createWorld();
     const moving = world.spawn(Position);
@@ -194,6 +209,30 @@ describe.each([
     moving.destroy();
     expect(world.query(Position, Not(Frozen)).toArray()).toEqual([frozen]);
     expect(moving.isAlive()).toBe(false);
+  });
+
+  it('reads inputs alongside a writable trait and reports only the output change', () => {
+    const world = engine().createWorld();
+    const Velocity = trait({ x: 0.5 });
+    const body = world.spawn(Position, Velocity, Health);
+    world.spawn(Position, Velocity);
+    const Changed = createChanged();
+    world.query(Changed(Position));
+    world.query(Changed(Velocity));
+
+    const movers = world.query(Position, R(Velocity, Health));
+    movers.each((position, velocity, health) => {
+      if (health.value > 0) position.x += velocity.x;
+    });
+    expect(movers.toArray()).toEqual([body]);
+    expect(body.get(Position)?.x).toBe(0.5);
+    expect(world.query(Changed(Position)).toArray()).toEqual([body]);
+    expect(world.query(Changed(Velocity)).toArray()).toEqual([]);
+    expect(() =>
+      movers.each((_, velocity) => {
+        velocity.x = 1;
+      })
+    ).toThrow(TypeError);
   });
 
   it('walks with cursors and applies structural changes after the walk', () => {

@@ -3,8 +3,18 @@ import { registerHooks } from 'node:module';
 import { extname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+// Labs runs each side in its own benches directory. Only the candidate uses the kernel.
+const kernel =
+  process.env.KOOTA_BENCH_KERNEL && process.cwd() === resolve(import.meta.dirname, '../benches');
+
 registerHooks({
   resolve(specifier, context, nextResolve) {
+    if (kernel && specifier === 'koota') {
+      return nextResolve(
+        new URL('../benches/investigations/kernel.ts', import.meta.url).href,
+        context
+      );
+    }
     const build = process.env.KOOTA_BENCH_BUILD;
     if (
       build &&

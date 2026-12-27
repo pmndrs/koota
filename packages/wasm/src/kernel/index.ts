@@ -7,7 +7,7 @@
 const ID_MASK = 0xffffff;
 export const Self = Symbol('Self');
 export const Index = Symbol('Index');
-type Selection = Trait | typeof Self | typeof Index;
+type Selection = Trait | typeof Self | typeof Index | ReadTerm;
 
 /** Event kinds, as the core numbers them. */
 const ADD = 0;
@@ -85,11 +85,15 @@ export type Trait<T extends Schema = any> = ((values?: Partial<T>) => [Trait<T>,
 
 export type Config = Trait | [Trait, Record<string, number> | undefined];
 
-export type Modifier = {
-  kind: 'not' | 'or' | 'added' | 'changed';
-  traits: Trait[];
-  key: string;
-};
+type ReadTerm<T extends Trait[] = Trait[]> = { kind: 'read'; traits: T; key: string };
+
+export type Modifier =
+  | ReadTerm
+  | {
+      kind: 'not' | 'or' | 'added' | 'changed';
+      traits: Trait[];
+      key: string;
+    };
 
 export type QueryParameter = Selection | Modifier;
 
@@ -121,14 +125,23 @@ const modifiers = new Map<string, Modifier>();
 function modifier(kind: Modifier['kind'], serial: number, traits: Trait[]): Modifier {
   let key = `${kind}${serial}(`;
   for (let i = 0; i < traits.length; i++) key += `${traits[i].uid} `;
-  let found = modifiers.get(key);
-  if (found === undefined) modifiers.set(key, (found = { kind, traits, key }));
-  return found;
+  const found = modifiers.get(key);
+  if (found) return found;
+  const term = { kind, traits, key };
+  modifiers.set(key, term);
+  return term;
 }
 
 export function Not(...traits: Trait[]): Modifier {
   return modifier('not', 0, traits);
 }
+
+/** Require the traits and expose their values without watching them for writes. */
+export function Read<T extends Trait[]>(...traits: T) {
+  return modifier('read', 0, traits) as ReadTerm<T>;
+}
+
+export { Read as R };
 
 /** Matches an entity that holds any of the traits. */
 export function Or(...traits: Trait[]): Modifier {
@@ -161,9 +174,11 @@ type Instance = {
   /** The trait's count of change observers, and its version, which advances on every write. */
   observed: number;
   version: number;
-  /** Cursor classes for a walk without and with change detection, compiled on first use. */
-  cursors: [plain: new () => any, tracked: new () => any] | undefined;
+  /** Cursor classes compiled on first use. */
+  cursors: [plain: new () => any, tracked: new () => any, read: new () => any] | undefined;
   get(id: number): any;
+  /** Moves a cursor to an entity's values. */
+  seek(id: number, cursor: any): any;
   set(id: number, value: any): boolean;
   /** Writes the values of an add into memory, from what was given or the defaults. */
   stage(at: number, values: Record<string, number> | undefined): number;
@@ -195,7 +210,9 @@ type ColumnsFor<P extends QueryParameter[]> = P extends [
     ? keyof S extends never
       ? ColumnsFor<Tail>
       : [{ [K in keyof S]: Float64Array }, ...ColumnsFor<Tail>]
-    : ColumnsFor<Tail>
+    : Head extends ReadTerm
+      ? [...ColumnsFor<Head['traits']>, ...ColumnsFor<Tail>]
+      : ColumnsFor<Tail>
   : number extends P['length']
     ? Store[]
     : [];
@@ -204,6 +221,8 @@ type ColumnsFor<P extends QueryParameter[]> = P extends [
 export type QueryView<P extends QueryParameter[] = QueryParameter[]> = {
   readonly length: number;
   each(callback: Callback): QueryView<P>;
+  /** The cursor of the one read trait for an entity in the query. It moves on the next call. */
+  get(entity: Entity): any;
   select<T extends Selection[]>(...traits: T): QueryView<T>;
   tables(): readonly TableEntry<ColumnsFor<P> extends [infer One] ? One : ColumnsFor<P>>[];
   toArray(): Entity[];
@@ -270,9 +289,11 @@ function createContext(index: number, header: number): Context {
  */
 function compileCursors(keys: string[], f64: Float64Array): NonNullable<Instance['cursors']> {
   const at = (k: number) => (k === 0 ? 'this.$i' : `this.$i + ${k} * this.$stride`);
-  const fields = (tracked: boolean) =>
+  const fields = (tracked: boolean, read = false) =>
     keys
       .map((key, k) => {
+        if (read)
+          return `${JSON.stringify(key)}: { get: function () { return f64[${at(k)}]; }, enumerable: true }`;
         const set = tracked
           ? `var i = ${at(k)}; if (f64[i] !== v) { f64[i] = v; this.$c = true; }`
           : `f64[${at(k)}] = v;`;
@@ -286,7 +307,9 @@ function compileCursors(keys: string[], f64: Float64Array): NonNullable<Instance
     Object.defineProperties(Plain.prototype, { ${fields(false)} });
     function Tracked() { this.$i = 0; this.$stride = 0; this.$c = false; }
     Object.defineProperties(Tracked.prototype, { ${fields(true)} });
-    return [Plain, Tracked];`
+    function Read() { this.$i = 0; this.$stride = 0; }
+    Object.defineProperties(Read.prototype, { ${fields(false, true)} });
+    return [Plain, Tracked, Read];`
   )(f64);
 }
 
@@ -360,6 +383,11 @@ export function loadCore(source: BufferSource | ((host: Host) => Engine)) {
           ${locate}
           return ${keys.length === 0 ? 'undefined' : `{ ${keys.map((key, i) => `${name(key)}: ${at(i)}`).join(', ')} }`};
         },
+        seek: function (id, cursor) {
+          ${locate}
+          ${keys.length === 0 ? '' : 'cursor.$i = i; cursor.$stride = stride;'}
+          return cursor;
+        },
         set: function (id, value) {
           ${locate}
           var changed = false;
@@ -383,6 +411,7 @@ export function loadCore(source: BufferSource | ((host: Host) => Engine)) {
       version: ctx.versions + id,
       cursors: undefined,
       get: accessors.get,
+      seek: accessors.seek,
       set: accessors.set,
       stage: accessors.stage,
     };
@@ -499,7 +528,8 @@ export function loadCore(source: BufferSource | ((host: Host) => Engine)) {
         );
         seek.push(`c${j}.$i = b${j} + row;`);
       }
-      if (tracked) report.push(`if (c${j}.$c) { c${j}.$c = false; changed(e, ${instance.id}); }`);
+      if (tracked && !view.readOnly[j])
+        report.push(`if (c${j}.$c) { c${j}.$c = false; changed(e, ${instance.id}); }`);
     });
     const visit = `${seek.join(' ')}
         callback(${view.args.join(', ')});
@@ -538,7 +568,8 @@ export function loadCore(source: BufferSource | ((host: Host) => Engine)) {
     )(u32, i32, k.k_changed);
   }
 
-  function selectionKey(term: Selection) {
+  function selectionKey(term: QueryParameter) {
+    if (typeof term === 'object') return term.key;
     return term === Self ? 'self ' : term === Index ? 'index ' : `${term.uid} `;
   }
 
@@ -549,6 +580,8 @@ export function loadCore(source: BufferSource | ((host: Host) => Engine)) {
     readonly locations: number;
     readonly filtered: boolean;
     readonly walked: Instance[] = [];
+    readonly readOnly: boolean[] = [];
+    private readonly written: Instance[] = [];
     readonly args: string[] = [];
     private readonly required: Set<Trait>;
     private refreshed = -1;
@@ -557,6 +590,7 @@ export function loadCore(source: BufferSource | ((host: Host) => Engine)) {
     /** Cursors by walk depth, so a walk nested in itself has its own. */
     private readonly sets: any[][][] = [[], []];
     private depth = 0;
+    private lookup: any;
     /** The tracking revision at which no walked trait had a change observer. */
     private untracked = -1;
     private entries: TableEntry[] = [];
@@ -582,16 +616,23 @@ export function loadCore(source: BufferSource | ((host: Host) => Engine)) {
       this.locations = ctx.locations;
       this.filtered = !!u32[header + 6];
       this.address = this.filtered ? header + 3 : header;
-      this.required = required ?? new Set(traits.filter((t): t is Trait => typeof t === 'function'));
+      this.required = required ?? new Set();
+      const append = (trait: Trait, read: boolean) => {
+        if (required && !required.has(trait))
+          throw new Error('Koota: select() requires a trait in the query.');
+        if (!required) this.required.add(trait);
+        if (!trait.keys.length) return;
+        const instance = instanceOf(ctx, trait);
+        this.args.push(`c${this.walked.length}`);
+        this.walked.push(instance);
+        this.readOnly.push(read);
+        if (!read) this.written.push(instance);
+      };
       for (const term of traits) {
         if (term === Self) this.args.push('e');
         else if (term === Index) this.args.push('i');
-        else if (term.keys.length) {
-          if (!this.required.has(term))
-            throw new Error('Koota: select() requires a trait in the query.');
-          this.args.push(`c${this.walked.length}`);
-          this.walked.push(instanceOf(ctx, term));
-        }
+        else if (typeof term === 'function') append(term, false);
+        else for (const trait of term.traits) append(trait, true);
       }
     }
 
@@ -613,17 +654,17 @@ export function loadCore(source: BufferSource | ((host: Host) => Engine)) {
     }
 
     private observed(): boolean {
-      for (let i = 0; i < this.walked.length; i++) {
-        if (u8[this.walked[i].observed] !== 0) return true;
+      for (let i = 0; i < this.written.length; i++) {
+        if (u8[this.written[i].observed] !== 0) return true;
       }
       return false;
     }
 
     private cursors(tracked: boolean, depth: number): any[] {
       const sets = this.sets[tracked ? 1 : 0];
-      return (sets[depth] ??= this.walked.map((instance) => {
+      return (sets[depth] ??= this.walked.map((instance, i) => {
         const classes = (instance.cursors ??= compileCursors(instance.definition.keys, f64));
-        return new classes[tracked ? 1 : 0]();
+        return new classes[this.readOnly[i] ? 2 : tracked ? 1 : 0]();
       }));
     }
 
@@ -653,10 +694,19 @@ export function loadCore(source: BufferSource | ((host: Host) => Engine)) {
       } finally {
         this.depth--;
         if (this.tracking) ctx.active[this.query]--;
-        for (let i = 0; i < this.walked.length; i++) u32[this.walked[i].version]++;
+        for (let i = 0; i < this.written.length; i++) u32[this.written[i].version]++;
         if (--u32[ctx.defer] === 0 && u32[ctx.unsettled] !== 0) k.k_settle(ctx.index);
       }
       return this;
+    }
+
+    /** Finds one entity's values. The cursor stays on it until the next lookup or change. */
+    get(entity: Entity): any {
+      if (this.args.length !== 1 || !this.readOnly[0])
+        throw new Error('Koota: the kernel get() takes a query of one trait in R(...).');
+      const instance = this.walked[0];
+      this.lookup ??= new (instance.cursors ??= compileCursors(instance.definition.keys, f64))[2]();
+      return instance.seek(entity & ID_MASK, this.lookup);
     }
 
     /** The same entities with other traits handed to the callback. */
@@ -677,7 +727,7 @@ export function loadCore(source: BufferSource | ((host: Host) => Engine)) {
         throw new Error(
           'Koota: tables() requires whole tables. Use each() when only some rows match.'
         );
-      for (const instance of this.walked) u32[instance.version]++;
+      for (const instance of this.written) u32[instance.version]++;
       const revision = u32[this.ctx.rowsRevision];
       if (this.tablesRevision === revision) return this.entries;
       const base = u32[this.address] >> 2;
@@ -749,6 +799,9 @@ export function loadCore(source: BufferSource | ((host: Host) => Engine)) {
       else if (typeof parameter === 'function') {
         all.push(instanceOf(ctx, parameter).id);
         traits.push(parameter);
+      } else if (parameter.kind === 'read') {
+        for (const definition of parameter.traits) all.push(instanceOf(ctx, definition).id);
+        traits.push(parameter);
       } else if (parameter.kind === 'not' || parameter.kind === 'or') {
         const list = parameter.kind === 'not' ? none : any;
         for (const definition of parameter.traits) list.push(instanceOf(ctx, definition).id);
@@ -771,8 +824,7 @@ export function loadCore(source: BufferSource | ((host: Host) => Engine)) {
   function viewOf(ctx: Context, parameters: QueryParameter[]): View {
     let key = '';
     for (let i = 0; i < parameters.length; i++) {
-      const parameter = parameters[i];
-      key += typeof parameter === 'object' ? parameter.key : selectionKey(parameter);
+      key += selectionKey(parameters[i]);
     }
     let view = ctx.views.get(key);
     if (view === undefined) ctx.views.set(key, (view = createView(ctx, parameters)));

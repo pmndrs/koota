@@ -7,17 +7,9 @@ use core::mem::MaybeUninit;
 use core::ptr::addr_of_mut;
 
 use crate::query::Query;
-use crate::table::Table;
-use crate::world::{World, ADD, ID_MASK};
+use crate::sim_world::{locate, query, tables, w, WORLD};
+use crate::world::{World, ID_MASK};
 use crate::{create_world, k_reset, ops};
-
-/// The world the simulation runs in.
-static mut WORLD: *mut World = core::ptr::null_mut();
-
-#[inline(always)]
-fn w() -> *mut World {
-    unsafe { WORLD }
-}
 
 /// The address of the simulation's world, where a checksum leaves its sums.
 #[no_mangle]
@@ -52,53 +44,6 @@ impl Random {
     fn range(&mut self, min: f64, max: f64) -> f64 {
         self.next() * (max - min) + min
     }
-}
-
-/// A dense walk binds its columns once per table. Tracking batches look up
-/// the current row of each matching handle.
-#[derive(Clone, Copy)]
-struct Rows {
-    table: usize,
-    stride: usize,
-    count: usize,
-    entities: *const u32,
-}
-
-impl Rows {
-    unsafe fn new(table: *const Table) -> Self {
-        Self {
-            table: (*table).id,
-            stride: (*table).stride(),
-            count: (*table).entities.len(),
-            entities: (*table).entities.ptr,
-        }
-    }
-
-    #[inline(always)]
-    unsafe fn column(self, t: u32) -> *mut f64 {
-        (*w()).header.stores[t as usize].get(self.table) as *mut f64
-    }
-}
-
-unsafe fn tables(query: *const Query) -> impl Iterator<Item = Rows> {
-    (0..(*query).tables.len())
-        .map(move |i| Rows::new((*query).tables.get(i) as *const Table))
-        .filter(|table| table.count != 0)
-}
-
-unsafe fn locate(id: usize) -> (Rows, usize) {
-    let loc = *(*w()).location(id);
-    (Rows::new(loc.table), loc.row)
-}
-
-unsafe fn query(all: &[u32], none: &[u32], added: &[u32]) -> *mut Query {
-    let groups = if added.is_empty() {
-        alloc::vec![]
-    } else {
-        alloc::vec![(ADD, added.to_vec())]
-    };
-    let index = (*w()).create_query(all, none, &[], &groups) as usize;
-    &mut *(&mut (*w()).queries)[index] as *mut Query
 }
 
 /// Reads a tracking query: exposes its batch and starts the next.
