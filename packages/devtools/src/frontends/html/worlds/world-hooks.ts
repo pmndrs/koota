@@ -6,8 +6,9 @@ import { countHooks, HookInfo } from '../hooks/hook-section';
 import { QueryRow } from '../queries/query-row';
 import { TraitRow } from '../traits/trait-row';
 import { Section } from '../ui/page';
-import { Empty, Row, RowIcon, RowMeta, RowName } from '../ui/row';
-import { type Child, each, when } from '../ui/view';
+import { Row, RowIcon, RowMeta, RowName } from '../ui/row';
+import type { Child } from '../ui/view';
+import { VirtualList } from '../ui/virtual-list';
 
 function HookedRow({ trait, query }: Hooked, hooked: () => Hooked): HTMLElement {
   const getNames = () => [...new Set(hooked().hooks.map(({ name }) => name))].join(' ');
@@ -29,12 +30,14 @@ export function WorldHooks(): Child {
       info: HookInfo(),
       defaultOpen: false,
     },
-    () => [
-      when(
-        () => hooked().length === 0,
-        () => Empty('No hooks')
-      ),
-      each(hooked, ({ trait, query }) => trait ?? query ?? 'world', HookedRow),
-    ]
+    () =>
+      VirtualList(
+        {
+          items: hooked,
+          keyOf: ({ trait, query }) => trait ?? query ?? 'world',
+          emptyMessage: 'No hooks',
+        },
+        HookedRow
+      )
   );
 }

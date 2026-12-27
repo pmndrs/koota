@@ -228,7 +228,8 @@ export interface TreeRow {
   depth: number;
   /** Direct children (entities pointing at this one). */
   childCount: number;
-  /** True when this entity already appeared on the path above (a cycle). */
+  isOpen: boolean;
+  /** True when what is under this entity is already listed further up. */
   repeated: boolean;
 }
 
@@ -241,7 +242,8 @@ export interface TreeData {
 
 export function buildTree(world: World, relation: RelationRecord): TreeData {
   const children = new Map<Entity, Entity[]>();
-  const sources = new Set<Entity>();
+  /** The first target of each source. */
+  const above = new Map<Entity, Entity>();
   const dangling: Entity[] = [];
 
   for (const entity of readTraitEntities(world, relation.trait)) {
@@ -250,7 +252,7 @@ export function buildTree(world: World, relation: RelationRecord): TreeData {
       dangling.push(entity);
       continue;
     }
-    sources.add(entity);
+    above.set(entity, targets[0]);
     for (const target of targets) {
       let list = children.get(target);
       if (!list) {
@@ -263,29 +265,54 @@ export function buildTree(world: World, relation: RelationRecord): TreeData {
 
   for (const list of children.values()) list.sort((a, b) => a - b);
 
-  // Roots are targets that do not themselves point anywhere.
-  const roots = [...children.keys()].filter((t) => !sources.has(t)).sort((a, b) => a - b);
+  const reached = new Set<Entity>();
+  const reach = (root: Entity) => {
+    const left = [root];
+    while (left.length > 0) {
+      const entity = left.pop()!;
+      if (reached.has(entity)) continue;
+      reached.add(entity);
+      for (const child of children.get(entity) ?? []) left.push(child);
+    }
+  };
 
-  // A pure cycle has no root; surface one member so nothing stays hidden.
-  if (roots.length === 0 && children.size > 0) {
-    roots.push([...children.keys()].sort((a, b) => a - b)[0]);
+  // Roots are targets that do not themselves point anywhere.
+  const targets = [...children.keys()].sort((a, b) => a - b);
+  const roots = targets.filter((target) => !above.has(target));
+  roots.forEach(reach);
+
+  // All that is left goes around in circles or hangs below one, so each circle gets a root too.
+  for (const target of targets) {
+    if (reached.has(target)) continue;
+    let root = target;
+    for (const path = new Set<Entity>(); !path.has(root); root = above.get(root)!) path.add(root);
+    roots.push(root);
+    reach(root);
   }
 
   return { roots, children, dangling: dangling.sort((a, b) => a - b) };
 }
 
-/** Flatten a tree for rendering, honoring collapsed nodes and guarding against cycles. */
-export function flattenTree(tree: TreeData, collapsed: ReadonlySet<Entity>): TreeRow[] {
+/**
+ * Flattens a tree for rendering. An entity with several targets is listed below each, but opens in
+ * the first place only. In every place, a graph whose branches meet again would have more rows than
+ * there is memory for. The first ten levels start open and all below them closed, apart from what
+ * is toggled.
+ */
+export function flattenTree(tree: TreeData, toggled: ReadonlySet<Entity>): TreeRow[] {
   const rows: TreeRow[] = [];
-  const visit = (entity: Entity, depth: number, path: Set<Entity>) => {
+  const listed = new Set<Entity>();
+  const left = tree.roots.map((entity) => ({ entity, depth: 0 })).reverse();
+  while (left.length > 0) {
+    const { entity, depth } = left.pop()!;
     const kids = tree.children.get(entity) ?? [];
-    const repeated = path.has(entity);
-    rows.push({ entity, depth, childCount: kids.length, repeated });
-    if (repeated || collapsed.has(entity)) return;
-    path.add(entity);
-    for (const child of kids) visit(child, depth + 1, path);
-    path.delete(entity);
-  };
-  for (const root of tree.roots) visit(root, 0, new Set());
+    const repeated = kids.length > 0 && listed.has(entity);
+    const isOpen = !repeated && toggled.has(entity) !== depth < 10;
+    rows.push({ entity, depth, childCount: kids.length, isOpen, repeated });
+    if (repeated) continue;
+    listed.add(entity);
+    if (!isOpen) continue;
+    for (let i = kids.length - 1; i >= 0; i--) left.push({ entity: kids[i], depth: depth + 1 });
+  }
   return rows;
 }

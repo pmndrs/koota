@@ -9,7 +9,7 @@ import { createState, derive } from '../ui/refresh';
 import { Empty } from '../ui/row';
 import { type Child, when } from '../ui/view';
 import { Field, FieldList, Fields } from './fields';
-import { getChildEntries, getConstructorName } from './value-preview';
+import { countChildren, getConstructorName } from './value-preview';
 
 /** The live value of one trait on one entity. */
 export function TraitValue(entity: Entity, trait: Trait): Child {
@@ -30,7 +30,7 @@ export function TraitValue(entity: Entity, trait: Trait): Child {
     () => [read()],
     ({ value }) => {
       if (value === undefined || value === null) return 'nothing';
-      const isPlain = getConstructorName(value) === 'Object' && getChildEntries(value).length > 0;
+      const isPlain = getConstructorName(value) === 'Object' && countChildren(value) > 0;
       return isPlain ? 'fields' : 'value';
     }
   );

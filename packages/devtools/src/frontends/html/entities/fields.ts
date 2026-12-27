@@ -7,7 +7,7 @@ import { Row, RowIcon } from '../ui/row';
 import { ValueInput } from '../ui/value-input';
 import { type Child, each, when } from '../ui/view';
 import styles from './fields.module.css';
-import { getChildEntries, previewValue, roundNumber } from './value-preview';
+import { countChildren, getChildEntries, previewValue, roundNumber, truncate } from './value-preview';
 
 type Primitive = number | string | boolean;
 
@@ -57,33 +57,69 @@ interface FieldsProps {
   onEdit: (path: ValuePath, value: unknown) => void;
   /** Whether what is under a key always has the same length, so it can go on the line. */
   isTuple?: (key: string) => boolean;
+  /** The part of the value to show, without which it is all of it. */
+  from?: number;
+  to?: number;
 }
 
-/** Everything inside a value, one row each. */
-export function Fields({ read, path = [], onEdit, isTuple }: FieldsProps): Child {
-  const getKeys = derive(
+/**
+ * Everything inside a value, one row each. More than a hundred come as rows that each open to a
+ * hundred of them, or to ten thousand and so on, so only what is looked at is on the page.
+ */
+export function Fields(props: FieldsProps): Child {
+  const { read, path = [], onEdit, isTuple, from = 0, to = Infinity } = props;
+  const getEnd = derive(
     () => [read()],
-    ({ value }) => getChildEntries(value).map(([key]) => key)
+    ({ value }) => Math.min(to, countChildren(value))
   );
-  return each(
-    getKeys,
-    (key) => key,
-    (key) =>
-      Field({
-        name: key,
-        read: derive(
-          () => [read()],
-          ({ value }) => ({ value: (value as Record<string, unknown>)[key] })
-        ),
-        path: [...path, key],
-        onEdit,
-        editable: () => canEdit(read().value, key),
-        inline: isTuple?.(key),
-      })
-  );
+  const getSize = () => {
+    let size = 1;
+    while (getEnd() - from > size * 100) size *= 100;
+    return size;
+  };
+
+  return when(getSize, (size) => {
+    if (size > 1) {
+      const getStarts = derive(
+        () => [Math.ceil((getEnd() - from) / size)],
+        (length) => Array.from({ length }, (_, i) => from + i * size)
+      );
+      return each(
+        getStarts,
+        (start) => start,
+        (start) => {
+          const range = () => `${start} … ${Math.min(start + size, getEnd()) - 1}`;
+          return Fold({ row: CutText(range, { class: styles.name }) }, () =>
+            Fields({ ...props, from: start, to: start + size })
+          );
+        }
+      );
+    }
+
+    const getKeys = derive(
+      () => [read()],
+      ({ value }) => getChildEntries(value, from, to).map(([key]) => key)
+    );
+    return each(
+      getKeys,
+      (key) => key,
+      (key) =>
+        Field({
+          name: key,
+          read: derive(
+            () => [read()],
+            ({ value }) => ({ value: (value as Record<string, unknown>)[key] })
+          ),
+          path: [...path, key],
+          onEdit,
+          editable: () => canEdit(read().value, key),
+          inline: isTuple?.(key),
+        })
+    );
+  });
 }
 
-interface FieldProps extends Omit<FieldsProps, 'isTuple'> {
+interface FieldProps extends Pick<FieldsProps, 'read' | 'path' | 'onEdit'> {
   name: string;
   editable?: () => boolean;
   /** Puts up to four numbers on the line of their name. */
@@ -102,12 +138,14 @@ export function Field(props: FieldProps): Child {
   const getKind = derive(
     () => [read()],
     ({ value }) => {
-      const entries = getChildEntries(value);
-      const isNumbers = entries.length > 0 && entries.every(([, n]) => typeof n === 'number');
-      if (inline && isNumbers && entries.length <= 4)
-        return `tuple ${entries.map(([key]) => key).join()}`;
+      const count = countChildren(value);
+      if (inline && count > 0 && count <= 4) {
+        const entries = getChildEntries(value, 0, count);
+        if (entries.every(([, n]) => typeof n === 'number'))
+          return `tuple ${entries.map(([key]) => key).join()}`;
+      }
       if (editable?.() && isPrimitive(value)) return typeof value;
-      return entries.length > 0 ? 'open' : 'closed';
+      return count > 0 ? 'open' : 'closed';
     }
   );
 
@@ -125,7 +163,7 @@ export function Field(props: FieldProps): Child {
       const part = { label: name, path, read: () => read().value as Primitive };
       return EditableField(name, [part], onEdit);
     }
-    const parts = getChildEntries(read().value).map(([key]) => ({
+    const parts = getChildEntries(read().value, 0, 4).map(([key]) => ({
       label: `${name} ${key}`,
       path: [...path, key],
       read: () => (read().value as Record<string, number>)[key],
@@ -156,7 +194,7 @@ function EditableField(
   /** How many characters of a number there is room for. */
   const size = parts.length > 3 ? 5 : parts.length > 1 ? 6 : 12;
   const format = (value: Primitive) =>
-    typeof value === 'number' ? fitNumber(value, size) : String(value);
+    typeof value === 'number' ? fitNumber(value, size) : truncate(String(value), 200);
 
   const start = (e: MouseEvent) => {
     if (isBoolean) return onEdit(path, !read());
@@ -215,7 +253,10 @@ function Value(
 ): HTMLElement {
   const type = typeof read() as 'number' | 'string' | 'boolean';
   const getText = derive(() => [read()], format);
-  const getWhole = () => String(read());
+  const getWhole = derive(
+    () => [read()],
+    (value) => truncate(String(value), 1000)
+  );
   return h(
     'span',
     {

@@ -18,7 +18,7 @@ import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { Fold } from '../ui/fold';
 import { DestroyIcon, OpenIcon } from '../ui/icons';
-import { createState, derive } from '../ui/refresh';
+import { createState, derive, oncePerReading } from '../ui/refresh';
 import { RowActions, RowMeta, RowName } from '../ui/row';
 import { type Child, when } from '../ui/view';
 import { EntityList } from './entity-list';
@@ -39,11 +39,12 @@ export function EntityTraitRow(entity: Entity, trait: Trait): Child {
     () => [getVersion(), edits()],
     () => ({
       linked: readLinkedEntities(world, entity, trait),
-      term: readTerm(world, entity, trait),
       key: readKey(world, entity, trait),
     })
   );
   const getLinked = () => getData().linked;
+  // A machine changes its state without a write to its own trait.
+  const getTerm = oncePerReading(() => readTerm(world, entity, trait));
 
   const getContent = () => {
     if (hasInspectableData(trait)) return 'value';
@@ -99,8 +100,8 @@ export function EntityTraitRow(entity: Entity, trait: Trait): Child {
             () => Chip(() => getLinked().length)
           ),
           when(
-            () => getData().term !== undefined,
-            () => RowMeta(() => getData().term ?? '')
+            () => getTerm() !== undefined,
+            () => RowMeta(() => getTerm() ?? '')
           ),
           RowActions(Actions()),
         ],

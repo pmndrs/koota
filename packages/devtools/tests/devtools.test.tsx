@@ -308,6 +308,37 @@ describe('Devtools', () => {
     expect(within(row('speed')).getByText('7')).toBeTruthy();
   });
 
+  it('opens a large array a hundred values at a time', () => {
+    const world = createWorld();
+    const Heights = trait(() => new Float32Array(16_000).fill(1));
+    const map = world.spawn(Heights, IsDevtoolsSelected);
+    render(world);
+    fireEvent.click(screen.getByText(getTraitName(Heights), { selector: '[aria-expanded] *' }));
+
+    expect(screen.getByText('0 … 9999')).toBeTruthy();
+    fireEvent.click(screen.getByText('10000 … 15999'));
+    fireEvent.click(screen.getByText('15900 … 15999'));
+    expect(screen.getByText('15900')).toBeTruthy();
+    expect(screen.queryByText('10000')).toBeNull();
+
+    edit(row('15999'), '15999', '2', 'Enter');
+    expect(map.get(Heights)![15_999]).toBe(2);
+  });
+
+  it('follows the state of a machine', () => {
+    const world = createWorld();
+    const [Idle, Running] = [trait(), trait()];
+    const Gait = machine({ states: { Idle, Running }, initial: Idle });
+    const horse = world.spawn(Gait, IsDevtoolsSelected);
+    render(world);
+    const getState = () => screen.getByText('fsm').parentElement!.textContent;
+    expect(getState()).toContain('Idle');
+
+    Gait.enter(world, horse, Running);
+    refresh();
+    expect(getState()).toContain('Running');
+  });
+
   it('edits the key of an identifier, which stays as it was when another entity has the new one', () => {
     const world = createWorld();
     const kris = world.spawn(Name('kris'), IsDevtoolsSelected);
@@ -724,6 +755,38 @@ describe('Devtools', () => {
     fireEvent.click(screen.getByLabelText('Back to Relations'));
     expect(screen.getByLabelText('Graph')).toBeTruthy();
     expect(screen.queryByLabelText('Open archetype')).toBeNull();
+  });
+
+  it('lists a relation as a tree, with what is under an entity in one place only', () => {
+    const world = createWorld();
+    const Near = relation();
+    const named = (name: string, ...targets: Entity[]) =>
+      world.spawn(Name(name), ...targets.map((target) => Near(target)));
+    const top = named('top');
+    const [left, right] = [named('left', top), named('right', top)];
+    named('under', named('shared', left, right));
+    // Around in a circle, under nothing else.
+    const [one, two] = [named('one'), named('two')];
+    one.add(Near(two));
+    two.add(Near(one));
+    render(world);
+    openTab('Relations');
+    fireEvent.click(screen.getByLabelText('Tree'));
+
+    const list = 'top|left|right|shared|under|one|two';
+    const getRows = () =>
+      screen.getAllByText(new RegExp(`^(${list})$`)).map(({ textContent }) => textContent);
+    const all = ['top', 'left', 'shared', 'under', 'right', 'shared', 'one', 'two', 'one'];
+    expect(getRows()).toEqual(all);
+    expect(screen.getAllByText('shown above')).toHaveLength(2);
+
+    // A long chain opens a few levels at first, and further by hand.
+    let last = right;
+    for (let i = 0; i < 12_000; i++) last = world.spawn(Near(last));
+    refresh();
+    expect(screen.getAllByLabelText('Expand')).toHaveLength(1);
+    fireEvent.click(screen.getByLabelText('Expand'));
+    expect(screen.getAllByLabelText('Expand')).toHaveLength(1);
   });
 
   it('groups entities that relate by archetype when there are too many kinds to draw', () => {

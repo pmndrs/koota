@@ -3,7 +3,9 @@
   align-items: center;
   gap: 6px;
   height: var(--row-height);
-  padding: 0 var(--edge) 0 calc(var(--edge) + var(--level) * var(--indent));
+  /* A name keeps half of the page, however deep it is */
+  --inset: min(var(--level) * var(--indent), 50cqw);
+  padding: 0 var(--edge) 0 calc(var(--edge) + var(--inset));
   white-space: nowrap;
   cursor: default;
   outline: none;
@@ -17,7 +19,7 @@
       var(--guide) 6px 7px,
       transparent 7px var(--indent)
     )
-    var(--edge) 0 / calc(var(--level) * var(--indent)) 100% no-repeat;
+    var(--edge) 0 / var(--inset) 100% no-repeat;
 }
 
 /* Apart from the row after them */
