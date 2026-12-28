@@ -139,6 +139,31 @@ export type RecordDefaults<T, Packed extends Tuple = never> = {
 export type TraitSchema =
   SoASchema<NumericDescriptor> | (() => object | null) | Record<string, never>;
 
+/** Describes a row of a table that an entity owns. It takes the fields a trait takes. */
+export type RowSchema = SoASchema<NumericDescriptor>;
+
+/**
+ * A table that belongs to an entity, as the value of a trait whose schema is in brackets. Its rows
+ * have no identity apart from their index.
+ */
+export type OwnedTable<T extends RowSchema = RowSchema> = {
+  readonly count: number;
+  /** Advances when the number of rows changes. Value writes leave it alone. */
+  readonly revision: number;
+  /**
+   * An array for each field, where a tuple takes as many elements as it is long. An array can have
+   * room for more rows than count.
+   */
+  readonly columns: {
+    readonly [K in keyof T]: Store<T>[K & keyof Store<T>] extends (infer C)[] ? C : never;
+  };
+  /**
+   * Sets the number of rows. The ones that stay keep their values and new ones hold the defaults.
+   * It can replace the arrays, so read them from columns again.
+   */
+  resize(count: number): void;
+};
+
 /** Pairs store a separate record for each target and have no numeric columns. */
 export type RelationSchema = SoASchema | (() => object | null) | Record<string, never>;
 

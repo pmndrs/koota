@@ -120,8 +120,10 @@ export type {
 export type {
   AoSFactory,
   Norm,
+  OwnedTable,
   ReadonlyTupleCursor,
   RequiredField,
+  RowSchema,
   Schema,
   Store,
   StoreType,

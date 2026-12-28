@@ -7,13 +7,16 @@ import {
   type StandardFields,
   type StandardJSONSchema,
 } from '../storage/from-standard-schema';
+import { createOwnedTableFactory } from '../storage/owned-table';
 import { isRequired, resolveSchema } from '../storage/schema';
 import { createStoreFactory } from '../storage/stores';
 import { createTableAccessors } from '../storage/table';
 import type {
   CheckTuples,
   Norm,
+  OwnedTable,
   RecordDefaults,
+  RowSchema,
   StoreType,
   TraitSchema,
   TraitStorage,
@@ -47,11 +50,18 @@ function createTrait<T extends Record<string, unknown> = never>(
 function createTrait<T extends Record<string, unknown> = never>(
   schema: NoInfer<RecordDefaults<T, Tuple> & CheckTuples<T>>
 ): Trait<RecordDefaults<T, Tuple>>;
+/** In brackets, a schema describes a row of a table that the entity owns. */
+function createTrait<S extends RowSchema>(
+  schema: readonly [S & CheckTuples<S>]
+): Trait<() => OwnedTable<Norm<S>>>;
 function createTrait<S extends TraitSchema>(schema: S & CheckTuples<S>): Trait<Norm<S>>;
-function createTrait(schema: TraitSchema | StandardJSONSchema = tagSchema): Trait {
+function createTrait(
+  schema: TraitSchema | StandardJSONSchema | readonly [RowSchema] = tagSchema
+): Trait {
+  if (Array.isArray(schema)) schema = createOwnedTableFactory(schema as unknown as [RowSchema]);
   if (isStandardJSONSchema(schema)) schema = fromStandardSchema(schema);
   // A plain trait starts in the tables unless setStorage declares otherwise.
-  return createTraitDefinition(schema, 'trait', undefined, 'table', false);
+  return createTraitDefinition(schema as TraitSchema, 'trait', undefined, 'table', false);
 }
 
 export const trait = createTrait;

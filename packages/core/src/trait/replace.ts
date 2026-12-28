@@ -15,16 +15,18 @@ import {
 import { retireQueryLookups } from '../query/archetypes';
 import { grantTableAccess } from '../storage/entity-access';
 import { fieldDefault, NumericField } from '../storage/numeric';
-import { isRequired } from '../storage/schema';
+import { createOwnedTableFactory } from '../storage/owned-table';
+import { isRequired, resolveSchema } from '../storage/schema';
 import { allocateColumns, createColumnSet, createTableStore } from '../storage/table';
-import type { EntityAccess, Store, TraitSchema, TraitStorage } from '../storage/types';
+import type { EntityAccess, RowSchema, Store, TraitSchema, TraitStorage } from '../storage/types';
 import type { WorldContext } from '../world/types';
 import { holdsTrait } from './membership';
 import { ensureSharedStore } from './shared-records';
 import { applyStorage, signalStorage, trait, type WritableContext } from './trait';
 import type { Trait } from './types';
 
-export function replaceableTrait(input?: TraitSchema, storage?: TraitStorage) {
+export function replaceableTrait(input?: TraitSchema | readonly [RowSchema], storage?: TraitStorage) {
+  if (Array.isArray(input)) return replaceableOwnedTable(input as unknown as [RowSchema], storage);
   if (typeof input === 'function' && !isRequired(input)) {
     let initialize = input;
     const value = trait(() => initialize());
@@ -41,7 +43,7 @@ export function replaceableTrait(input?: TraitSchema, storage?: TraitStorage) {
     };
   }
 
-  const value = trait(input ?? {});
+  const value = trait((input as TraitSchema) ?? {});
   if (storage !== undefined) value.setStorage(storage);
   const context = value[$internal] as WritableContext;
   const worlds = new Set<WeakRef<WorldContext>>();
@@ -52,6 +54,33 @@ export function replaceableTrait(input?: TraitSchema, storage?: TraitStorage) {
     value,
     prepare(next: TraitSchema, label: string) {
       return prepareTraitReplacement(value, next, label, worlds);
+    },
+  };
+}
+
+/** Tables that exist stay as they are, and those made later are of the edited schema. */
+function replaceableOwnedTable(input: readonly [RowSchema], storage?: TraitStorage) {
+  let initialize = createOwnedTableFactory(input);
+  let [schema] = input;
+  const value = trait(() => initialize());
+  if (storage !== undefined) value.setStorage(storage);
+  return {
+    value,
+    prepare(next: readonly [RowSchema], label: string) {
+      if (!Array.isArray(next)) throw new IncompatibleEdit(`${label} changed from an owned table.`);
+      const factory = createOwnedTableFactory(next);
+      const before: Record<string, unknown> = resolveSchema(schema, false);
+      const after: Record<string, unknown> = resolveSchema(next[0], false);
+      const names = Object.keys(after);
+      if (
+        names.length !== Object.keys(before).length ||
+        !names.every((name) => Object.hasOwn(before, name) && compatible(before[name], after[name]))
+      )
+        throw new IncompatibleEdit(`${label}: the fields of an owned table changed.`);
+      return () => {
+        initialize = factory;
+        [schema] = next;
+      };
     },
   };
 }

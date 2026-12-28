@@ -1,0 +1,104 @@
+import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { createWorld, f64, i32, Read, required, trait, u16, u8 } from '../../src';
+
+describe('Owned tables', () => {
+  const world = createWorld();
+  const Polygons = trait([{ area: u8(1), first: u16(0), next: i32([-1, 0]), cost: f64(0) }]);
+  beforeEach(() => world.reset());
+
+  it('gives new rows the defaults and keeps the others', () => {
+    const polygons = world.spawn(Polygons).get(Polygons)!;
+    const { columns } = polygons;
+    expect(polygons.count).toBe(0);
+
+    polygons.resize(2);
+    expect(Array.from(columns.area.subarray(0, 2))).toEqual([1, 1]);
+    expect(Array.from(columns.next.subarray(0, 4))).toEqual([-1, 0, -1, 0]);
+
+    columns.first[1] = 7;
+    columns.next[3] = 9;
+    polygons.resize(100);
+    expect(polygons.count).toBe(100);
+    expect(columns.first[1]).toBe(7);
+    expect(Array.from(columns.next.subarray(2, 6))).toEqual([-1, 9, -1, 0]);
+    expect(columns.area[99]).toBe(1);
+
+    // Rows that come back are new ones.
+    polygons.resize(1);
+    polygons.resize(2);
+    expect([columns.first[1], columns.next[3]]).toEqual([0, 0]);
+  });
+
+  it('takes the fields any trait takes', () => {
+    const Items = trait([
+      {
+        x: 1,
+        name: 'none',
+        isOpen: true,
+        at: [0, 5],
+        owner: null as string | null,
+        tags: (): string[] => [],
+      },
+    ]);
+    const items = world.spawn(Items).get(Items)!;
+    items.resize(2);
+    const { x, name, isOpen, at, owner, tags } = items.columns;
+    expectTypeOf(x).toEqualTypeOf<number[]>();
+    expectTypeOf(tags).toEqualTypeOf<string[][]>();
+    expect({ x, name, isOpen, at, owner }).toEqual({
+      x: [1, 1],
+      name: ['none', 'none'],
+      isOpen: [true, true],
+      at: [0, 5, 0, 5],
+      owner: [null, null],
+    });
+    // Every row gets a value of its own from a factory.
+    tags[0].push('a');
+    expect(tags).toEqual([['a'], []]);
+    items.resize(1);
+    expect(items.columns.tags).toEqual([['a']]);
+  });
+
+  it('advances its revision when rows come or go', () => {
+    const polygons = world.spawn(Polygons).get(Polygons)!;
+    polygons.resize(4);
+    const { revision } = polygons;
+    polygons.columns.area[0] = 2;
+    polygons.resize(4);
+    expect(polygons.revision).toBe(revision);
+    polygons.resize(3);
+    expect(polygons.revision).toBeGreaterThan(revision);
+  });
+
+  it('is found, walked and observed like the value of any trait', () => {
+    const tiles = [world.spawn(Polygons), world.spawn(Polygons)];
+    tiles.forEach((tile, i) => tile.get(Polygons)!.resize(i + 1));
+    const counts: number[] = [];
+    world.query(Polygons).each((polygons) => counts.push(polygons.count));
+    world.query(Read(Polygons)).each((polygons) => counts.push(polygons.count));
+    expect(counts).toEqual([1, 2, 1, 2]);
+
+    const changed = vi.fn();
+    world.onChange(Polygons, changed);
+    tiles[0].changed(Polygons);
+    expect(changed).toHaveBeenCalledTimes(1);
+
+    // The rows go with their owner.
+    tiles[0].destroy();
+    expect(world.query(Polygons).length).toBe(1);
+    expect(world.spawn(Polygons).get(Polygons)!.count).toBe(0);
+  });
+
+  it('can belong to the world', () => {
+    world.add(Polygons);
+    world.get(Polygons)!.resize(5);
+    expect(world.get(Polygons)!.count).toBe(5);
+  });
+
+  it('rejects rows it cannot make', () => {
+    expect(() => trait([{ value: required<number>() }])).toThrow('ROW_SCHEMA');
+    expect(() => trait([{}])).toThrow('ROW_SCHEMA');
+    expect(() => trait([] as never)).toThrow('ROW_SCHEMA');
+    expect(() => world.spawn(Polygons).get(Polygons)!.resize(1.5)).toThrow(RangeError);
+  });
+});

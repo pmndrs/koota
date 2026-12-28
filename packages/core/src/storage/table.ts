@@ -69,7 +69,7 @@ const EMPTY_COLUMN_SET: ColumnSet = {
 };
 
 /** How many elements a field takes in its column, which is more than one only for a tuple. */
-function getFieldStride(field: unknown): number {
+export function getFieldStride(field: unknown): number {
   const value = fieldDefault(field);
   return Array.isArray(value) ? value.length : 1;
 }
@@ -202,19 +202,23 @@ export function fillDefaultRows(
 ) {
   for (const { schema, store } of traits) {
     for (const key in store as Record<string, Column[]>) {
-      const column = (store as Record<string, Column[]>)[key][archetype] as unknown[];
-      const value = fieldDefault((schema as Record<string, unknown>)[key]);
-      const elements = Array.isArray(value) ? value : [value];
-      const stride = elements.length;
-      if (elements.every((element) => element === elements[0])) {
-        column.fill(elements[0], first * stride, end * stride);
-        continue;
-      }
-      for (let c = 0; c < stride; c++) {
-        const element = elements[c];
-        for (let i = first * stride + c; i < end * stride; i += stride) column[i] = element;
-      }
+      const column = (store as Record<string, Column[]>)[key][archetype];
+      fillColumn(column, fieldDefault((schema as Record<string, unknown>)[key]), first, end);
     }
+  }
+}
+
+/** Fills the rows from first to end of a column with a default, which is an array for a tuple. */
+export function fillColumn(column: Column, value: unknown, first: number, end: number) {
+  const elements = Array.isArray(value) ? value : [value];
+  const stride = elements.length;
+  if (elements.every((element) => Object.is(element, elements[0]))) {
+    column.fill(elements[0] as never, first * stride, end * stride);
+    return;
+  }
+  for (let c = 0; c < stride; c++) {
+    const element = elements[c];
+    for (let i = first * stride + c; i < end * stride; i += stride) column[i] = element;
   }
 }
 
