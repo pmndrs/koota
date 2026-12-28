@@ -1,4 +1,4 @@
-import type { Entity, Trait } from '@koota/core';
+import type { Entity, Trait, World } from '@koota/core';
 import { followEntityTraits, followList } from '../app-data';
 import { getAppWorld } from '../app-world';
 
@@ -8,6 +8,18 @@ export interface LingeringTraits {
   isGone: (trait: Trait) => boolean;
   /** Lets go of a trait right away. */
   drop: (trait: Trait) => void;
+}
+
+/**
+ * Reads something of a trait on an entity, and gives what it last was once the trait is gone. An
+ * input in a row that lingers can still ask for it.
+ */
+export function readLast<T>(world: World, entity: Entity, trait: Trait, read: () => T): () => T {
+  let last: { value: T } | undefined;
+  return () => {
+    if (!last || (world.has(entity) && world.has(entity, trait))) last = { value: read() };
+    return last.value;
+  };
 }
 
 /**

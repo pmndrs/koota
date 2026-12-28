@@ -9,7 +9,8 @@ interface Drag {
 
 /**
  * Follows the pointer from where it was pressed on an element until it is let go. A press on a
- * button in there is a click until it has moved. The capture then takes the click from it.
+ * button in there is a click until it has moved. The capture then takes the click from it. A drag
+ * ends without a word when the element leaves the page, where it has no size to go by.
  */
 export function trackDrag(e: PointerEvent & { currentTarget: HTMLElement }, { onMove, onEnd }: Drag) {
   if (e.button !== 0) return;
@@ -22,8 +23,14 @@ export function trackDrag(e: PointerEvent & { currentTarget: HTMLElement }, { on
     recent = [...recent.filter((point) => time - point.time < 100), { time, y }];
   };
 
+  const stop = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', end);
+    window.removeEventListener('pointercancel', end);
+  };
   const move = (e: PointerEvent) => {
     if (e.pointerId !== pointerId) return;
+    if (!element.isConnected) return stop();
     const [x, y] = [e.clientX - clientX, e.clientY - clientY];
     if (!element.hasPointerCapture(pointerId)) {
       if (Math.hypot(x, y) < 4) return;
@@ -34,10 +41,8 @@ export function trackDrag(e: PointerEvent & { currentTarget: HTMLElement }, { on
   };
   const end = (e: PointerEvent) => {
     if (e.pointerId !== pointerId) return;
-    window.removeEventListener('pointermove', move);
-    window.removeEventListener('pointerup', end);
-    window.removeEventListener('pointercancel', end);
-    if (recent.length === 0) return;
+    stop();
+    if (recent.length === 0 || !element.isConnected) return;
     if (e.type === 'pointerup') addPoint(e);
     const [first, last] = [recent[0], recent[recent.length - 1]];
     act(() => onEnd?.((last.y - first.y) / Math.max(1, last.time - first.time)));

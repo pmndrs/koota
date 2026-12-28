@@ -75,9 +75,15 @@ export interface Term {
 /** Tracking modifiers carry the id of their reader, as in "changed-3". */
 const getModifierType = (type: string) => type.split('-')[0];
 
-/** What a modifier was given: traits, pairs, modifiers nested in an Or, or the trait of a Where. */
+/**
+ * What a modifier was given: traits, pairs, modifiers nested in an Or, or the trait of a Where. A
+ * Global and a Read keep their terms apart from what the query matches.
+ */
 function getInputs(modifier: Extract<Parameter, { traits: unknown }>): Parameter[] {
   if (modifier.type === 'where') return [modifier.inputs![0] as Trait];
+  if (modifier.type === 'global' || modifier.type === 'read') {
+    return modifier.inputs as readonly unknown[] as Parameter[];
+  }
   return [...modifier.traits, ...(modifier.pairs ?? []), ...(modifier.modifiers ?? [])];
 }
 

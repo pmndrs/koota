@@ -30,7 +30,7 @@ import { Devtools } from '../src/frontends/react/devtools';
 import type { mountGraph } from '../src/frontends/webgpu/main';
 import { Card, Circle } from '../src/frontends/webgpu/traits';
 import { Graph, Node, Revision } from '../src/graph/traits';
-import { getTraitName } from '../src/traits/trait-info';
+import { compareTraitNames, getTraitName } from '../src/traits/trait-info';
 
 /** Stands in for the graph on the GPU, which jsdom has none of, with a button for each node. */
 vi.mock('../src/frontends/webgpu/main', () => ({
@@ -316,9 +316,15 @@ describe('Devtools', () => {
     const getName = () => screen.queryByText(getTraitName(Shield), { selector: '[aria-expanded] *' });
     fireEvent.click(getName()!);
 
+    // An edit that is under way when it goes has nowhere to go.
+    fireEvent.click(row('strength'));
+    const input = screen.getByLabelText<HTMLInputElement>('strength');
+    fireEvent.input(input, { target: { value: '9' } });
     ship.remove(Shield);
     refresh();
-    expect(within(row('strength')).getByText('5')).toBeTruthy();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(input.value).toBe('5');
+    expect(ship.has(Shield)).toBe(false);
     ship.add(Shield({ strength: 6 }));
     vi.advanceTimersByTime(3000);
     expect(within(row('strength')).getByText('6')).toBeTruthy();
@@ -365,6 +371,33 @@ describe('Devtools', () => {
     expect(getState()).toContain('Running');
   });
 
+  it('leaves out what a machine does not allow', () => {
+    const world = createWorld();
+    const [Red, Green, Yellow] = [trait(), trait(), trait()];
+    const Light = machine({
+      states: { Red, Green, Yellow },
+      initial: Red,
+      transitions: { Red: [Green], Green: [Yellow], Yellow: [Red] },
+    });
+    Light.enter(world, world.spawn(Light), Green);
+    const yellow = world.spawn(Light);
+    Light.enter(world, yellow, Green);
+    Light.enter(world, yellow, Yellow);
+    const light = world.spawn(Light, IsDevtoolsSelected);
+    render(world);
+
+    // It can be removed as a whole, but is never without a state.
+    const getRow = (trait: Trait) => screen.getByText(getTraitName(trait)).parentElement!;
+    expect(within(getRow(Light as unknown as Trait)).getByLabelText('Remove trait')).toBeTruthy();
+    expect(within(getRow(Red)).queryByLabelText('Remove trait')).toBeNull();
+
+    fireEvent.click(screen.getByLabelText('Add trait'));
+    fireEvent.click(getRow(Yellow));
+    expect(Light.current(world, light)).toBe(Red);
+    fireEvent.click(getRow(Green));
+    expect(Light.current(world, light)).toBe(Green);
+  });
+
   it('edits the key of an identifier, which stays as it was when another entity has the new one', () => {
     const world = createWorld();
     const kris = world.spawn(Name('kris'), IsDevtoolsSelected);
@@ -381,6 +414,25 @@ describe('Devtools', () => {
     edit(row('key'), 'key', 'sam', 'Enter');
     expect(world.lookup(Name('sam'))).toBe(sam);
     expect(world.lookup(Name('ada'))).toBe(kris);
+  });
+
+  it('gives an entity a key that no other one has', () => {
+    const world = createWorld();
+    const sam = world.spawn(Name('sam'));
+    const other = world.spawn(IsDevtoolsSelected);
+    render(world);
+
+    fireEvent.click(screen.getByLabelText('Add trait'));
+    fireEvent.click(screen.getByText(getTraitName(Name[$internal].trait)));
+    const pick = (key: string) => {
+      fireEvent.input(screen.getByPlaceholderText('Key'), { target: { value: key } });
+      fireEvent.click(screen.getByText(key, { selector: '[class] *' }));
+    };
+    pick('sam');
+    expect(screen.getByText('taken')).toBeTruthy();
+    expect(world.lookup(Name('sam'))).toBe(sam);
+    pick('ada');
+    expect(world.lookup(Name('ada'))).toBe(other);
   });
 
   it('keeps what is typed in the panel from the app', () => {
@@ -503,7 +555,8 @@ describe('Devtools', () => {
     entity.remove(Shield);
     refresh();
     expect(getSteps()).toEqual([`${health}1`, `${shield}0`]);
-    fireEvent.click(screen.getByTitle(`${health}, ${shield}`));
+    const title = [Health, Shield].sort(compareTraitNames).map(getTraitName).join(', ');
+    fireEvent.click(screen.getByTitle(title));
     expect(within(getFact('rows')).getByText('0')).toBeTruthy();
 
     // None of these holds only what they share.
@@ -961,6 +1014,12 @@ describe('Devtools', () => {
     openTab('Systems');
     const hot = screen.getAllByLabelText('Hot');
     expect(hot.map((mark) => mark.closest('[role=button]')!.textContent)).toEqual(['collide20 ms']);
+
+    // Without times there is nothing to tell it by.
+    openTab('Settings');
+    fireEvent.click(screen.getByRole('switch', { name: 'Record systems' }));
+    openTab('Systems');
+    expect(screen.queryByLabelText('Hot')).toBeNull();
   });
 
   it('follows the systems of an app that is edited while it runs', () => {
@@ -1132,6 +1191,34 @@ describe('Devtools', () => {
     expect(isListShown()).toBe(true);
   });
 
+  it('keeps the line between a list and its page where it was dragged', () => {
+    const world = createWorld();
+    world.spawn(Health, IsDevtoolsSelected);
+    // An element has no size in jsdom, nor one off the page anywhere.
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (
+      this: HTMLElement
+    ) {
+      return this.isConnected ? 200 : 0;
+    });
+    render(world);
+    resizeTo(500);
+    const drag = () => {
+      fireEvent.pointerDown(screen.getByLabelText('Divider'), { button: 0, clientX: 0, clientY: 0 });
+      fireEvent.pointerMove(window, { clientX: 20, clientY: 0 });
+    };
+    const getKept = () => JSON.parse(localStorage.getItem('koota-devtools:settings')!).divider;
+
+    drag();
+    fireEvent.pointerUp(window);
+    expect(getKept()).toEqual({ list: 200, graph: null });
+
+    // The panel can go in the middle of a drag.
+    drag();
+    pressAlt('KeyM');
+    fireEvent.pointerUp(window);
+    expect(getKept()).toEqual({ list: 200, graph: null });
+  });
+
   it('comes back as it was when the page is reloaded', () => {
     const world = createWorld();
     const reload = () => {
@@ -1149,6 +1236,16 @@ describe('Devtools', () => {
     expect(screen.queryByPlaceholderText('Search by trait')).toBeNull();
     pressAlt('KeyM');
     expect(screen.getByPlaceholderText('Search by trait')).toBeTruthy();
+  });
+
+  it('opens as new when what it has kept makes no sense', () => {
+    sessionStorage.setItem('koota-devtools:panel', 'null');
+    localStorage.setItem(
+      'koota-devtools:settings',
+      '{"divider":220,"scale":0,"recordsSystems":true}'
+    );
+    render(createWorld());
+    expect(getCount('Entities')).toBe(1);
   });
 
   it('stays as it is when an edit mounts the component of a React app again', async () => {

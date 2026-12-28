@@ -2,6 +2,7 @@ import {
   $internal,
   createChanged,
   createWorld,
+  Global,
   identifier,
   Not,
   Or,
@@ -101,5 +102,15 @@ describe('queries', () => {
       { trait: IsPlayer, use: 'not' },
       { trait: ChildOf[$internal].trait, use: target },
     ]);
+  });
+
+  it('names the traits of the world that stand among others', () => {
+    const world = createWorld();
+    const Time = trait({ now: 0 });
+    world.add(Time);
+    world.query(Read(Position, Global(Time)));
+    expect(getQueryName(world, readQueries(world)[0])).toBe(
+      `Read(${position}, Global(${getTraitName(Time)}))`
+    );
   });
 });

@@ -29,8 +29,19 @@ const stores = ['slides', 'nodeTimes', 'links', 'linkTimes', 'quads'] as const;
 export async function createRenderer(canvas: HTMLCanvasElement) {
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'low-power' });
   const device = await adapter?.requestDevice();
+  if (!device) return null;
+  try {
+    return await prepare(canvas, device);
+  } catch (error) {
+    // A browser only has a few of them to give.
+    device.destroy();
+    throw error;
+  }
+}
+
+async function prepare(canvas: HTMLCanvasElement, device: GPUDevice) {
   const context = canvas.getContext('webgpu');
-  if (!device || !context) return null;
+  if (!context) throw new Error('The canvas has no WebGPU');
 
   const format = navigator.gpu.getPreferredCanvasFormat();
   context.configure({ device, format, alphaMode: 'premultiplied' });

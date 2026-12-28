@@ -1,9 +1,9 @@
 import type { World } from '@koota/core';
 import { IsHovered } from '../../graph/traits';
 import { Pointer } from '../../highlight/traits';
-import { Screen, tabs } from '../../navigation/traits';
+import { Screen } from '../../navigation/traits';
 import { runSchedule } from '../../schedule';
-import { type Editor, isEditor } from '../../source/editors';
+import type { Editor } from '../../source/editors';
 import { createWorld } from '../../world';
 import { worldActions } from '../../worlds/actions';
 import { onTick } from './clock';
@@ -25,7 +25,7 @@ export interface DevtoolsProps {
 export type CreateDevtoolsOptions = Omit<DevtoolsProps, 'world'>;
 
 function listApps(input: DevtoolsProps['world']): readonly World[] {
-  return Array.isArray(input) ? input : [input as World];
+  return Array.isArray(input) ? [...input] : [input as World];
 }
 
 /**
@@ -37,14 +37,8 @@ export function createDevtools(
   { defaultPosition = { x: 16, y: 16 }, defaultOpen = true, editor }: CreateDevtoolsOptions = {}
 ) {
   const { isOpen = defaultOpen, tab } = keptPanel.read();
-  const settings = keptSettings.read();
-  const world = createWorld(listApps(input), {
-    ...settings,
-    isOpen,
-    // What another version has kept may be gone.
-    tab: tab && tab in tabs ? tab : undefined,
-    editor: isEditor(settings.editor) ? settings.editor : editor,
-  });
+  let apps = listApps(input);
+  const world = createWorld(apps, { editor, ...keptSettings.read(), isOpen, tab });
   const { list, follow, unfollow } = worldActions(world);
   follow();
 
@@ -64,8 +58,13 @@ export function createDevtools(
   );
 
   return {
-    /** Changes the worlds the panel can inspect. */
-    update: (next: DevtoolsProps['world']) => act(() => list(listApps(next))),
+    /** Changes the worlds the panel can inspect. A list of the same ones is no change. */
+    update: (input: DevtoolsProps['world']) => {
+      const next = listApps(input);
+      if (next.length === apps.length && next.every((app, i) => app === apps[i])) return;
+      apps = next;
+      act(() => list(apps));
+    },
     unmount: () => {
       unmount();
       for (const stop of stops) stop();

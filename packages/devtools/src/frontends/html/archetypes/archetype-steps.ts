@@ -16,17 +16,17 @@ import { listTreeRows, type Place } from './tree-rows';
 /** The last six archetypes that something was in, in the order it first came to them. */
 function followVisited(getCurrent: () => Archetype | null): () => Archetype[] {
   const world = getAppWorld();
-  /** When it was last in each. */
+  /** Each with a number that is higher the later it was last in there. */
   const visits = createKeptState('visits', new Map<Archetype, number>())();
   return followList(() => {
     const current = getCurrent();
     for (const archetype of visits.keys()) {
       if (!hasArchetype(world, archetype)) visits.delete(archetype);
     }
-    if (current) visits.set(current, performance.now());
+    if (current) visits.set(current, Math.max(0, ...visits.values()) + 1);
     if (visits.size > 6) {
       const oldest = Math.min(...visits.values());
-      for (const [archetype, time] of visits) if (time === oldest) visits.delete(archetype);
+      for (const [archetype, visit] of visits) if (visit === oldest) visits.delete(archetype);
     }
     return [...visits.keys()];
   });

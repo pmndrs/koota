@@ -1,5 +1,5 @@
 import { $internal, type ConfigurableTrait, type Entity, type Trait } from '@koota/core';
-import { addTrait } from '../../../entities/edits';
+import { addTrait, isKeyTaken, isOutOfReach } from '../../../entities/edits';
 import { parseKey } from '../../../entities/entity-data';
 import {
   compareTraitNames,
@@ -70,7 +70,12 @@ function TraitPicker({ anchor, entity, onSelect, onClose }: TraitPickerProps): C
       const { relation, identifier } = trait[$internal];
       const step = { anchor, title: getTraitName(trait), onBack, onClose };
       if (!relation) {
-        return KeyPicker(step, (key) => onSelect(identifier!(parseKey(world, trait, key))));
+        const parse = (text: string) => parseKey(world, trait, text);
+        return KeyPicker(
+          step,
+          (text) => isKeyTaken(world, entity, trait, parse(text)),
+          (text) => onSelect(identifier!(parse(text)))
+        );
       }
       return EntityPicker({
         ...step,
@@ -123,7 +128,9 @@ function TraitChoice(
       // One entity can have many targets and take another key. Other traits it has only once, and
       // there is nowhere to type the value that a required one needs.
       disabled: () =>
-        isRequired || (needs === undefined && world.has(entity) && world.has(entity, trait)),
+        isRequired ||
+        isOutOfReach(world, entity, trait) ||
+        (needs === undefined && world.has(entity) && world.has(entity, trait)),
       onSelect: () => (needs ? onPick(trait) : onSelect(trait as ConfigurableTrait)),
     },
     needs && RowMeta(`needs a ${needs}`)
@@ -137,8 +144,13 @@ interface KeyPickerProps {
   onClose: () => void;
 }
 
-function KeyPicker(step: KeyPickerProps, onSelect: (key: string) => void): undefined {
+function KeyPicker(
+  step: KeyPickerProps,
+  isTaken: (key: string) => boolean,
+  onSelect: (key: string) => void
+): undefined {
   const text = createState('');
+  const disabled = () => isTaken(text());
   return Picker(
     step,
     Toolbar(TextInput({ text, placeholder: 'Key' })),
@@ -146,7 +158,12 @@ function KeyPicker(step: KeyPickerProps, onSelect: (key: string) => void): undef
       () => text() !== '',
       () =>
         ScrollArea({}, () =>
-          Row({ onclick: () => onSelect(text()) }, TraitTypeBadge('id'), RowName(text))
+          Row(
+            { onclick: () => onSelect(text()), disabled },
+            TraitTypeBadge('id'),
+            RowName(text),
+            when(disabled, () => RowMeta('taken'))
+          )
         )
     )
   );

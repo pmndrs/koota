@@ -27,7 +27,10 @@ export function getEditorUrl(editor: Editor, source: Source): string {
     case 'webstorm':
     case 'idea':
       return `${editor}://open?file=${encodeURIComponent(file)}&line=${line}&column=${column}`;
-    default:
-      return `${editor}://file/${encodeURI(file.replace(/^\//, ''))}:${line}:${column}`;
+    default: {
+      // These two end the path of a link, and are left as they are otherwise.
+      const path = encodeURI(file.replace(/^\//, '')).replace(/[?#]/g, encodeURIComponent);
+      return `${editor}://file/${path}:${line}:${column}`;
+    }
   }
 }

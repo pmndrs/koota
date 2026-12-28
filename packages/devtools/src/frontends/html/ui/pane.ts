@@ -1,4 +1,5 @@
 import { h } from './element';
+import { getScale } from './get-scale';
 import styles from './pane.module.css';
 import { trackDrag } from './track-drag';
 import { append, type Child, createContext, type Live, map, place } from './view';
@@ -31,7 +32,7 @@ function Divider(page: HTMLElement, onResize: SplitProps['onResize']): HTMLEleme
     'aria-label': 'Divider',
     onpointerdown: (e) => {
       const width = page.offsetWidth;
-      const scale = page.getBoundingClientRect().width / width;
+      const scale = getScale(page);
       trackDrag(e, {
         onMove: (x) => onResize(width + x / scale, false),
         // The pointer can go on where neither pane has more room to give.

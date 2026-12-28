@@ -8,6 +8,7 @@ import {
   getTraitSource,
   getTraitType,
   hasInspectableData,
+  isMachineState,
 } from '../../../traits/trait-info';
 import { getWorldEntity } from '../../../worlds/world-info';
 import { followVersion } from '../app-data';
@@ -23,6 +24,7 @@ import { RowActions, RowMeta, RowName } from '../ui/row';
 import { type Child, when } from '../ui/view';
 import { EntityList } from './entity-list';
 import { Field, FieldList } from './fields';
+import { readLast } from './lingering-traits';
 import { TraitValue } from './trait-value';
 
 /**
@@ -37,10 +39,10 @@ export function EntityTraitRow(entity: Entity, trait: Trait, onRemove: () => voi
   const edits = createState(0);
   const getData = derive(
     () => [getVersion(), edits()],
-    () => ({
+    readLast(world, entity, trait, () => ({
       linked: readLinkedEntities(world, entity, trait),
       key: readKey(world, entity, trait),
-    })
+    }))
   );
   const getLinked = () => getData().linked;
   // A machine changes its state without a write to its own trait.
@@ -71,8 +73,10 @@ export function EntityTraitRow(entity: Entity, trait: Trait, onRemove: () => voi
   };
 
   const Actions = () => [
-    // Koota keeps the world entity out of queries by this tag, so it is not the app's to remove.
+    // Koota keeps the world entity out of queries by this tag, so it is not the app's to remove. A
+    // machine is always in a state, so only the machine can be removed.
     (trait !== IsExcluded || entity !== getWorldEntity(world)) &&
+      !isMachineState(trait) &&
       Button(
         {
           icon: true,

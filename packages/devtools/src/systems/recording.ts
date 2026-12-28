@@ -287,6 +287,13 @@ export function recordSystems(world: World, measures: boolean): Recording {
     }
   };
 
+  const forgetTimes = (steps: Call[]) => {
+    for (const step of steps) {
+      step.time = createTally();
+      forgetTimes(step.steps);
+    }
+  };
+
   return {
     world,
     get measures() {
@@ -312,6 +319,7 @@ export function recordSystems(world: World, measures: boolean): Recording {
         const { system, id, calls } = record;
         Object.assign(record, createRecord(system, id), { calls });
       }
+      forgetTimes(outside.steps);
       // What came and went in the meantime is nobody's.
       alive = ctx.entityIndex.aliveCount;
       version++;

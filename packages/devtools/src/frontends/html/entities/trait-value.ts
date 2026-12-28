@@ -9,6 +9,7 @@ import { createState, derive } from '../ui/refresh';
 import { Empty } from '../ui/row';
 import { type Child, when } from '../ui/view';
 import { Field, FieldList, Fields } from './fields';
+import { readLast } from './lingering-traits';
 import { countChildren, getConstructorName } from './value-preview';
 
 /** The live value of one trait on one entity. */
@@ -18,7 +19,7 @@ export function TraitValue(entity: Entity, trait: Trait): Child {
   const edits = createState(0);
   const read = derive(
     () => [getVersion(), edits()],
-    () => ({ value: readValue(world, entity, trait) })
+    readLast(world, entity, trait, () => ({ value: readValue(world, entity, trait) }))
   );
   const onEdit = (path: ValuePath, next: unknown) => {
     writeField(world, entity, trait, path, next);

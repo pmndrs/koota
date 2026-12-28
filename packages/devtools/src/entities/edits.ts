@@ -3,6 +3,7 @@ import {
   type ConfigurableTrait,
   type Entity,
   type IdentifierKey,
+  type Machine,
   type Trait,
   type World,
 } from '@koota/core';
@@ -29,19 +30,31 @@ export function removeTrait(world: World, entity: Entity, trait: Trait) {
   else world.remove(entity, identifier ?? trait);
 }
 
-/**
- * Gives an entity another key of an identifier it has. A key stays as it was when the new one is
- * empty or belongs to another entity where the entity is looked up.
- */
-export function writeKey(world: World, entity: Entity, trait: Trait, key: IdentifierKey) {
+/** Whether a trait is a state that the machine of the entity cannot go to from the one it is in. */
+export function isOutOfReach(world: World, entity: Entity, trait: Trait): boolean {
+  const { machine } = trait[$internal];
+  if (!machine?.transitions || machine.trait === trait || !world.has(entity)) return false;
+  const state = (machine.trait as unknown as Machine).current(world, entity);
+  if (state === undefined || state === trait) return false;
+  return !machine.transitions.get(state)?.has(trait);
+}
+
+/** Whether a key belongs to another entity where this one is looked up. */
+export function isKeyTaken(world: World, entity: Entity, trait: Trait, key: IdentifierKey): boolean {
   const identifier = trait[$internal].identifier!;
-  if (key === '' || !world.has(entity) || world.targetFor(entity, identifier) === undefined) return;
   const { exclusive, scope } = identifier[$internal];
+  if (!exclusive || !world.has(entity)) return false;
   const parent = scope && world.targetFor(entity, scope);
   const pair = identifier(key);
   const owner = parent === undefined ? world.lookup(pair) : world.lookup(parent, pair);
-  if (exclusive && owner !== undefined && owner !== entity) return;
-  world.add(entity, pair);
+  return owner !== undefined && owner !== entity;
+}
+
+/** Gives an entity another key of an identifier it has, unless that is empty or taken. */
+export function writeKey(world: World, entity: Entity, trait: Trait, key: IdentifierKey) {
+  const identifier = trait[$internal].identifier!;
+  if (key === '' || !world.has(entity) || world.targetFor(entity, identifier) === undefined) return;
+  if (!isKeyTaken(world, entity, trait, key)) world.add(entity, identifier(key));
 }
 
 /** Keys that lead from the value of a trait to something in it. */
