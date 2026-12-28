@@ -38,15 +38,6 @@ function setMark(archetype: Archetype, slot: number, row: number) {
   if (word === 0) archetype.markHeads[slot][w >>> 5] |= 1 << w;
 }
 
-/** Clears the mark of a row, and the head of its word when that was the word's last mark. */
-function clearMark(archetype: Archetype, slot: number, row: number) {
-  const column = archetype.marks[slot];
-  const w = row >>> 5;
-  const word = column[w] & ~(1 << row);
-  column[w] = word;
-  if (word === 0) archetype.markHeads[slot][w >>> 5] &= ~(1 << w);
-}
-
 /**
  * Starts marking the rows of a trait stored by entity id and returns the trait's place among an
  * archetype's columns of marks. Every archetype gets a column, filled from what its entities
@@ -185,28 +176,26 @@ export function carryMarks(from: Archetype, old: number, to: Archetype, row: num
 /**
  * The last row of an archetype fills a vacated one, and its marks go with it. The marks of the
  * vacated row are gone. The caller has seen that the archetype has marks set. Most rows hold no
- * marked trait, so a column is only written when a bit has to change.
+ * marked trait, so a column is only written when one of the two does.
  */
 export function swapMarks(archetype: Archetype, row: number, last: number) {
-  const { marks, markCounts } = archetype;
+  const { marks, markHeads, markCounts } = archetype;
+  const to = row >>> 5;
+  const from = last >>> 5;
   for (let i = 0; i < marks.length; i++) {
     const column = marks[i];
-    const held = (column[last >>> 5] & (1 << last)) !== 0;
-    if (held) clearMark(archetype, i, last);
-    if (row === last) {
-      if (held) {
-        markCounts[i]--;
-        archetype.markCount--;
-      }
-      continue;
-    }
-    const vacated = (column[row >>> 5] & (1 << (row & 31))) !== 0;
-    if (vacated) {
-      markCounts[i]--;
-      archetype.markCount--;
-    }
-    if (held && !vacated) setMark(archetype, i, row);
-    else if (vacated && !held) clearMark(archetype, i, row);
+    const vacated = (column[to] >>> row) & 1;
+    const held = (column[from] >>> last) & 1;
+    if ((vacated | held) === 0) continue;
+    // Which of the two is marked follows no pattern, so the bits move without a branch on either.
+    markCounts[i] -= vacated;
+    archetype.markCount -= vacated;
+    const left = (column[from] &= ~(1 << last));
+    if (left === 0) markHeads[i][from >>> 5] &= ~(1 << from);
+    if (row === last) continue;
+    const filled = (column[to] = (column[to] & ~(1 << row)) | (held << row));
+    if (filled === 0) markHeads[i][to >>> 5] &= ~(1 << to);
+    else markHeads[i][to >>> 5] |= 1 << to;
   }
 }
 

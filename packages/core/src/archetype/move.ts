@@ -607,9 +607,11 @@ export function addEntityTrait(
   value: unknown
 ) {
   const eid = getEntityId(entity);
-  instance.context.add(ctx, eid, instance.store, value);
+  const add = instance.context.add;
+  if (add !== noop) add(ctx, eid, instance.store, value);
   holdEntityMembership(eid, instance);
-
+  // Nobody can follow a quiet trait.
+  if (isTraitQuiet(instance)) return;
   if (
     instance.queries.length !== 0 ||
     instance.trackingQueries.length !== 0 ||
