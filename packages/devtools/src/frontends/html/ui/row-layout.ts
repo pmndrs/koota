@@ -19,7 +19,7 @@ export const evenRows: RowLayout = {
   indexAt: (y) => Math.floor(y / ROW),
 };
 
-/** For rows that can take several lines. A screen has one such list. */
+/** For rows that are not all as tall. A screen has one such list. */
 export function createUnevenRows(viewport: HTMLElement, getKeys: () => unknown[]): RowLayout {
   // A screen can only be as far down as it was while its rows are as tall.
   const kept = KeptState.get()?.map;

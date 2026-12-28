@@ -27,6 +27,7 @@ import { Row, RowCount, RowIcon, RowKey, RowName, RowStack } from '../ui/row';
 import { type Child, when } from '../ui/view';
 import { VirtualList } from '../ui/virtual-list';
 import { followSeenArchetypes } from './seen-archetypes';
+import { listTreeRows, type Place } from './tree-rows';
 
 type Item = TableItem | ToggleItem | { type: 'gap'; id: string };
 
@@ -44,38 +45,6 @@ interface ToggleItem {
   count: number;
 }
 
-/** Where a row hangs in the tree above it. See `Branch`. The first of a path has none. */
-interface Place {
-  levels: boolean[];
-  isNext: boolean;
-}
-
-/** An archetype and all below it side by side, each with everything it adds. */
-function flatten({ children, ...node }: ArchetypeNode): ArchetypeNode[] {
-  const below = children.map((child) => ({ ...child, names: [...node.names, ...child.names] }));
-  return [{ ...node, children: [] }, ...below.flatMap(flatten)];
-}
-
-/** The rows of a tree. A path goes straight down and steps to the side only where it parts. */
-function listPaths(paths: ArchetypeNode[]): Item[] {
-  const items: Item[] = [];
-  const list = (nodes: ArchetypeNode[], levels: boolean[]) => {
-    const isNext = nodes.length === 1;
-    // A fourth step would leave no room for the names.
-    const rows = !isNext && levels.length === 2 ? nodes.flatMap(flatten) : nodes;
-    rows.forEach((node, i) => {
-      const place = { levels: isNext ? levels : [...levels, i < rows.length - 1], isNext };
-      items.push({ type: 'archetype', node, place });
-      list(node.children, place.levels);
-    });
-  };
-  for (const node of paths) {
-    items.push({ type: 'archetype', node, place: null });
-    list(node.children, []);
-  }
-  return items;
-}
-
 /** The rows of the archetypes, those in use before those that nothing is in. */
 function listItems(
   { stored, unused }: ReturnType<typeof readArchetypeGroups>,
@@ -90,9 +59,10 @@ function listItems(
     const smaller = archetypes.length > 10 ? archetypes.length - 8 : 0;
     const isOpen = smaller === 0 || open.has(id);
     const listed = isOpen ? archetypes : archetypes.slice(0, 8);
-    const paths = listPaths(nestArchetypes({ ...group, archetypes: listed }));
-    if (smaller === 0) return paths;
-    return [...paths, { type: 'toggle', id, label: 'smaller', count: smaller }];
+    const rows = listTreeRows(nestArchetypes({ ...group, archetypes: listed }));
+    const tables = rows.map((row): Item => ({ type: 'archetype', ...row }));
+    if (smaller === 0) return tables;
+    return [...tables, { type: 'toggle', id, label: 'smaller', count: smaller }];
   };
 
   const empty = archetypes.filter((archetype) => !inUse.includes(archetype));
@@ -111,8 +81,6 @@ interface ArchetypeListProps {
   archetypes: () => Archetype[];
   /** A sparse trait to show the entities of, in place of how full the tables are. */
   sparse?: Trait;
-  /** Shows all of the traits of each, over as many lines as they take. */
-  whole?: boolean;
 }
 
 /**
@@ -121,7 +89,7 @@ interface ArchetypeListProps {
  * a path lists its traits and every step down names those it adds. Those that nothing is in come
  * last, once they are asked for.
  */
-export function ArchetypeList({ archetypes, sparse, whole }: ArchetypeListProps): Child {
+export function ArchetypeList({ archetypes, sparse }: ArchetypeListProps): Child {
   const world = getAppWorld();
   const picked = followPicked(ShowsArchetype);
   const open = createKeptState<ReadonlySet<string>>('archetypes', new Set());
@@ -156,9 +124,7 @@ export function ArchetypeList({ archetypes, sparse, whole }: ArchetypeListProps)
         });
       }
       // An item is another one once the archetype has another place among the others.
-      return when(live as () => TableItem, (item) =>
-        TableRow({ ...item, getLargest, sparse, whole })
-      );
+      return when(live as () => TableItem, (item) => TableRow({ ...item, getLargest, sparse }));
     }
   );
 }
@@ -167,10 +133,9 @@ interface TableRowProps extends Pick<TableItem, 'node' | 'place'> {
   /** The most rows that any of the tables has room for. */
   getLargest: () => number;
   sparse?: Trait;
-  whole?: boolean;
 }
 
-function TableRow({ node, place, getLargest, sparse, whole }: TableRowProps): HTMLElement {
+function TableRow({ node, place, getLargest, sparse }: TableRowProps): HTMLElement {
   const { archetype, names, children } = node;
   const { entities, capacity } = archetype;
   const { openArchetype } = getNavigation();
@@ -193,7 +158,6 @@ function TableRow({ node, place, getLargest, sparse, whole }: TableRowProps): HT
         () => countRows() / capacity
       )
     : Bar({ used: countRows, capacity });
-  const total = RowCount(count, { title: describe });
 
   return Row(
     {
@@ -211,13 +175,12 @@ function TableRow({ node, place, getLargest, sparse, whole }: TableRowProps): HT
     }),
     RowStack(
       { bar: hasBar && bar, length: () => capacity / getLargest(), title: describe },
-      RowName([whole && total, names.join(' ') || 'No table traits'], {
+      RowName(names.join(' ') || 'No table traits', {
         soft: true,
-        wraps: whole,
         quiet: () => count() === 0,
         added: place !== null,
       }),
-      !whole && total
+      RowCount(count, { title: describe })
     )
   );
 }

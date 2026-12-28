@@ -13,9 +13,10 @@ interface FoldProps extends RowProps {
   keptAs?: string;
 }
 
-/** A row that opens to the rows inside it. */
+/** A row of a list that opens to the rows inside it. */
 export function Fold(props: FoldProps, build: () => Child): Child {
-  const { row, canOpen = true, defaultOpen = false, keptAs, ...rest } = props;
+  const { row, canOpen = true, defaultOpen = false, keptAs, ...others } = props;
+  const rest = { ...others, lightsUp: true };
   if (!canOpen) return Row(rest, RowIcon(), row);
 
   const isOpen = createKeptState(keptAs, defaultOpen);

@@ -16,6 +16,8 @@ export interface RowProps extends Omit<Props, 'class' | 'style'> {
   /** Lights the row up without the mouse on it. */
   active?: Live<boolean>;
   disabled?: Live<boolean>;
+  /** Lights up under the mouse like a row that leads to a page, to be read across. */
+  lightsUp?: boolean;
   /** Makes the row as tall as the `RowStack` in it. */
   tall?: boolean;
 }
@@ -32,7 +34,7 @@ function clickOnKey(e: KeyboardEvent & { currentTarget: HTMLElement }) {
  * it has a line for each row it is under, straight down from the arrow of that row.
  */
 export function Row(props: RowProps, ...children: Child[]): HTMLElement {
-  const { depth = 0, active, disabled = false, tall, onclick, ...rest } = props;
+  const { depth = 0, active, disabled = false, lightsUp, tall, onclick, ...rest } = props;
   const isClickable = onclick ? map(disabled, (isDisabled) => !isDisabled) : false;
 
   return h(
@@ -49,6 +51,7 @@ export function Row(props: RowProps, ...children: Child[]): HTMLElement {
         [styles.clickable]: isClickable,
         [styles.active]: active,
         [styles.disabled]: disabled,
+        [styles.lightsUp]: lightsUp,
       }),
       style: { '--level': (Depth.get() ?? 0) + depth },
     },
@@ -70,8 +73,6 @@ interface PartProps {
 interface RowNameProps extends PartProps {
   /** For a list of names, of which none stands out. */
   soft?: boolean;
-  /** Goes on over several lines, below a count in front of it. Only in a `RowStack`. */
-  wraps?: boolean;
   /** For something with nothing in it. */
   quiet?: Live<boolean>;
   /** Marks the name as what the row adds to the one above it. */
@@ -79,10 +80,9 @@ interface RowNameProps extends PartProps {
 }
 
 export function RowName(name: Child, props: RowNameProps = {}): HTMLElement {
-  const { soft, wraps, quiet, added, title } = props;
+  const { soft, quiet, added, title } = props;
   const names = cx(styles.name, {
     [styles.soft]: soft,
-    [styles.wraps]: wraps,
     [styles.quiet]: quiet,
     [styles.added]: added,
   });

@@ -7,12 +7,20 @@
 /* Out of the flow, so the height is that of the rest of the row */
 .branch svg {
   position: absolute;
+  /* The dot is in the middle of a row, also of one that is shorter than most */
+  --shift: calc(11.5px - var(--row-height) / 2);
+  top: calc(-1 * var(--shift));
+  height: calc(100% + var(--shift));
   fill: none;
   stroke: var(--text-muted);
 }
 
 .branch circle {
   stroke: var(--text-secondary);
+}
+
+.branch .faint {
+  stroke: var(--text-muted);
 }
 
 .branch .filled {

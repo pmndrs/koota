@@ -187,7 +187,7 @@ export function pickArchetypeGroups(
  * a step down names the traits it adds. An archetype with nothing above it starts a path. What
  * sets a path apart from the others of its group comes first.
  */
-export function nestArchetypes(group: ArchetypeGroup): ArchetypeNode[] {
+export function nestArchetypes(group: Omit<ArchetypeGroup, 'id'>): ArchetypeNode[] {
   const { tag, shared, archetypes } = group;
   const nodes = new Map<Archetype, ArchetypeNode>();
   const parents = new Map<Archetype, Archetype>();

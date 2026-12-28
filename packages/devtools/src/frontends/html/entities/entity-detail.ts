@@ -5,14 +5,14 @@ import { getEntityInfo } from '../../../entities/entity-info';
 import { navigationActions } from '../../../navigation/actions';
 import { readRowSize } from '../../../storage/memory';
 import { getAppWorld } from '../app-world';
-import { ArchetypeList } from '../archetypes/archetype-list';
+import { ArchetypeSteps } from '../archetypes/archetype-steps';
 import { PageTitle } from '../page-title';
 import { getDevtools } from '../panel';
 import { Button } from '../ui/button';
 import { formatSize } from '../ui/format-size';
 import { DestroyIcon } from '../ui/icons';
 import { Fact, PageActions, PageBody, PageFacts, PageHeader, Section } from '../ui/page';
-import { derive, oncePerReading } from '../ui/refresh';
+import { oncePerReading } from '../ui/refresh';
 import { type Child, when } from '../ui/view';
 import { EntityTraits } from './entity-traits';
 import { AddTrait } from './trait-picker';
@@ -23,10 +23,6 @@ export function EntityDetail(entity: Entity): Child {
   const { id, generation, worldId } = getEntityInfo(world, entity);
   const getArchetype = oncePerReading(() =>
     world.has(entity) ? getEntityArchetype(world, entity) : null
-  );
-  const getArchetypes = derive(
-    () => [getArchetype()],
-    (archetype) => (archetype ? [archetype] : [])
   );
   const getSize = () => {
     const archetype = getArchetype();
@@ -64,10 +60,7 @@ export function EntityDetail(entity: Entity): Child {
       ),
       when(
         () => getArchetype() !== null,
-        () =>
-          Section({ label: 'Archetype' }, () =>
-            ArchetypeList({ whole: true, archetypes: getArchetypes })
-          )
+        () => Section({ label: 'Archetype' }, () => ArchetypeSteps(getArchetype))
       ),
       EntityTraits(entity, 'Traits'),
     ]),

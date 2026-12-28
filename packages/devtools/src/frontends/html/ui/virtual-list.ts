@@ -22,7 +22,7 @@ interface VirtualListProps<T> {
   items: () => readonly T[];
   keyOf: (item: T, index: number) => unknown;
   emptyMessage: Live<string>;
-  /** Whether some rows take several lines, so each has to be measured. */
+  /** Whether the rows are not all as tall, so each has to be measured. */
   isUneven?: boolean;
   /** The item to bring into view, each time it is another one. */
   activeKey?: () => unknown;

@@ -482,6 +482,39 @@ describe('Devtools', () => {
     expect(within(getFact('spare')).getByText('3')).toBeTruthy();
   });
 
+  it('shows the archetypes an entity moves between by the traits they add', () => {
+    const world = createWorld();
+    const [Shield, IsWalking, IsRunning] = [trait(), trait(), trait()];
+    const entity = world.spawn(Health, IsDevtoolsSelected);
+    render(world);
+    const [health, shield, walking, running] = [Health, Shield, IsWalking, IsRunning].map(
+      getTraitName
+    );
+    const getSteps = () =>
+      [...screen.getByText('Archetype').closest('[role=button]')!.parentElement!.children]
+        .slice(1)
+        .flatMap((steps) => [...steps.children].map((step) => step.textContent));
+
+    // Each has the number of its rows.
+    expect(getSteps()).toEqual([`${health}1`]);
+    entity.add(Shield);
+    refresh();
+    expect(getSteps()).toEqual([`${health}0`, `${shield}1`]);
+    entity.remove(Shield);
+    refresh();
+    expect(getSteps()).toEqual([`${health}1`, `${shield}0`]);
+    fireEvent.click(screen.getByTitle(`${health}, ${shield}`));
+    expect(within(getFact('rows')).getByText('0')).toBeTruthy();
+
+    // None of these holds only what they share.
+    const walker = world.spawn(Health, IsWalking, IsDevtoolsSelected);
+    refresh();
+    walker.remove(IsWalking);
+    walker.add(IsRunning);
+    refresh();
+    expect(getSteps()).toEqual([health, `${walking}0`, `${running}1`]);
+  });
+
   it('leaves out the rows of a list that is still below the view', () => {
     const world = createWorld();
     const [entity] = Array.from({ length: 50 }, () => world.spawn(Health));
