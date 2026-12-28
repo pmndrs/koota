@@ -223,7 +223,7 @@ for (const [position, velocity, time, { count }] of moving.tables()) {
 
 ## Row and Table
 
-The `Row` term hands `each` and `get` an entity's row in its table, as a number. The `Table` term hands them the table itself, which is the one [`tables()`](../query/introduction.md#whole-tables) hands out.
+The `Row` term hands `each` and `get` an entity's row in its table, as a number. The `Table` term hands them the table itself, which is the one [`tables()`](../query/introduction.md#whole-tables) hands out. Its type is `EntityTable`, as its rows are entities. `Table` is the type of any table, [owned ones](../trait/introduction.md#owned-tables) included.
 
 ```js
 import { Row, Self, Table } from 'koota'

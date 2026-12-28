@@ -149,7 +149,7 @@ function ensureObjectTemplate(field: unknown): unknown[] {
   return template;
 }
 
-let columnStagger = true;
+export let columnStagger = true;
 
 /**
  * Turns the stagger of large typed columns on or off for columns created from now on. With it

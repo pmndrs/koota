@@ -284,3 +284,29 @@ it('checks the entity in development and reads without get', async () => {
     world.destroy();
   }
 });
+
+it('reads a table that an entity owns', async () => {
+  const core = await import('@koota/core');
+  const source = `
+    import {system, trait, u8, R} from 'koota'
+    export const Cells=trait([{kind:u8(2)}])
+    export const grow=system((world, entity, count)=>{ entity.get(Cells).resize(count); return entity.get(Cells).count })
+    export const sum=system((world)=>{
+      const out = { total: 0 }
+      world.query(R(Cells)).each((cells)=>{
+        for (let row=0; row<cells.count; row++) out.total += cells.columns.kind[row]
+      })
+      return out.total
+    })
+    export const make=system((world)=>world.spawn(Cells))
+  `;
+  for (const optimize of [false, true]) {
+    const { app } = await compileWith(core)(source, undefined, optimize);
+    const world = core.createWorld();
+    const grid = app.make(world);
+    app.make(world);
+    expect(app.grow(world, grid, 3)).toBe(3);
+    expect(app.sum(world)).toBe(6);
+    world.destroy();
+  }
+});

@@ -139,6 +139,9 @@ export type RecordDefaults<T, Packed extends Tuple = never> = {
 export type TraitSchema =
   SoASchema<NumericDescriptor> | (() => object | null) | Record<string, never>;
 
+/** Describes a row of a table that an entity owns. It takes the fields a trait takes. */
+export type RowSchema = SoASchema<NumericDescriptor>;
+
 /** Pairs store a separate record for each target and have no numeric columns. */
 export type RelationSchema = SoASchema | (() => object | null) | Record<string, never>;
 

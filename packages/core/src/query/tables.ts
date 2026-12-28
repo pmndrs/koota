@@ -12,7 +12,7 @@ import type {
   ColumnGlobals,
   QueryInstance,
   SelectionLayout,
-  Table,
+  EntityTable,
   TableCache,
   TableEntry,
 } from './types';
@@ -219,14 +219,14 @@ function readGlobals(ctx: WorldContext, globals: ColumnGlobals, values: unknown[
  * with the columns and a row names as its table. A table whose rows changed gets a new handle,
  * so a saved one never stands for other rows.
  */
-export function readTable(ctx: WorldContext, id: number): Table {
+export function readTable(ctx: WorldContext, id: number): EntityTable {
   const node = ctx.archetypes.byId[id];
   const table = ctx.tableHandles[id];
   if (table !== undefined && table.revision === node.version) return table;
   return (ctx.tableHandles[id] = createTable(node));
 }
 
-function createTable(node: Archetype): Table {
+function createTable(node: Archetype): EntityTable {
   return {
     id: node.id,
     revision: node.version,

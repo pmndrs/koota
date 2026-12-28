@@ -1,5 +1,15 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
-import { createWorld, type Entity, Index, R, Row, Self, Table, trait } from '../../src';
+import {
+  createWorld,
+  type Entity,
+  Index,
+  R,
+  Row,
+  type EntityTable,
+  Self,
+  Table,
+  trait,
+} from '../../src';
 
 const Position = trait({ x: 0 });
 const Mass = trait({ value: 1 });
@@ -26,7 +36,7 @@ describe('Row and Table', () => {
 
     positions.each((position, table, row, entity) => {
       expectTypeOf(row).toEqualTypeOf<number>();
-      expectTypeOf(table).toEqualTypeOf<Table>();
+      expectTypeOf(table).toEqualTypeOf<EntityTable>();
       // The table is the one tables() hands out, and the row indexes it.
       expect(tables).toContain(table);
       expect(table.entities[row]).toBe(entity);
@@ -105,7 +115,7 @@ describe('Row and Table', () => {
     const row = positions.select(Row).get(last);
     expectTypeOf(row).toEqualTypeOf<Row>();
     const table = positions.select(Table).get(last);
-    expectTypeOf(table).toEqualTypeOf<Table>();
+    expectTypeOf(table).toEqualTypeOf<EntityTable>();
     expect(table.entities[row]).toBe(last);
 
     const [position, at, beside] = positions.select(Self, R(Position), Table, Row).get(last);

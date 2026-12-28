@@ -32,6 +32,8 @@ export { $modifier, $query, createQuery } from './query/query';
 export { IsExcluded } from './query/terms';
 export type {
   Columns,
+  EntityTable,
+  OwnedTable,
   QueryLayout,
   ReadonlyColumns,
   StoresFromParameters,
@@ -87,7 +89,6 @@ export { record } from './trait/record';
 export { trait } from './trait/trait';
 export { fromStandardSchema } from './storage/from-standard-schema';
 export { required } from './storage/schema';
-export { list, type List } from './storage/list';
 export { setColumnStagger } from './storage/stores';
 export {
   f16,
@@ -123,6 +124,7 @@ export type {
   Norm,
   ReadonlyTupleCursor,
   RequiredField,
+  RowSchema,
   Schema,
   Store,
   StoreType,

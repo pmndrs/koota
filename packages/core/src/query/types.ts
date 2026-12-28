@@ -4,7 +4,7 @@ import type { SparseSet } from '@koota/collections';
 import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { Relation, RelationPair } from '../relation/types';
-import type { ReadonlyStore } from '../storage/types';
+import type { ReadonlyStore, RowSchema, Store } from '../storage/types';
 import type { Archetype, MarkReaders, MarkTest } from '../archetype/types';
 import type {
   ConfigurableTrait,
@@ -59,15 +59,38 @@ export type QuerySubscriptions = Map<QuerySubscriber, QuerySubscription> & {
 };
 export type QueryUnsubscriber = () => void;
 
-/** Good until entities enter, leave or move in the table. Only rows below count are occupied. */
+/** A number of rows. Only the ones below count are occupied. */
 export type Table = {
-  /** Identifies this table within the world until reset. */
-  readonly id: number;
   /** Advances when rows change, including their order. Value writes leave it alone. */
   readonly revision: number;
   readonly count: number;
+};
+
+/** A table whose rows are entities. Good until entities enter, leave or move in it. */
+export type EntityTable = Table & {
+  /** Identifies this table within the world until reset. */
+  readonly id: number;
   /** Entity handles in the same row order as the columns. */
   readonly entities: readonly Entity[];
+};
+
+/**
+ * A table that belongs to an entity, as the value of a trait whose schema is in brackets. Its rows
+ * have no identity apart from their index.
+ */
+export type OwnedTable<T extends RowSchema = RowSchema> = Table & {
+  /**
+   * An array for each field, where a tuple takes as many elements as it is long. An array can have
+   * room for more rows than count.
+   */
+  readonly columns: {
+    readonly [K in keyof T]: Store<T>[K & keyof Store<T>] extends (infer C)[] ? C : never;
+  };
+  /**
+   * Sets the number of rows. The ones that stay keep their values and new ones hold the defaults.
+   * It can replace the arrays, so read them from columns again.
+   */
+  resize(count: number): void;
 };
 
 /**
@@ -112,7 +135,11 @@ export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extend
    * call throws and the move is made when the walk or hook ends.
    * Declared sparse traits and optional columns throw. Column writes do not send change events.
    */
-  tables(): readonly (readonly [...PageStoresFromParameters<T>, table: Table, offset: number])[];
+  tables(): readonly (readonly [
+    ...PageStoresFromParameters<T>,
+    table: EntityTable,
+    offset: number,
+  ])[];
 
   select<U extends QueryParameter[]>(...params: U): QueryView<U>;
   /** Caches a derived order. Omit deps or pass [] to sort on every access. */
@@ -476,7 +503,7 @@ export type ColumnGlobals = {
   terms: { instance: TraitInstance; at: number; absent: boolean }[];
 };
 
-export type TableEntry = [...any[], Table, number];
+export type TableEntry = [...any[], EntityTable, number];
 /**
  * The tables a selection hands out. Entries are kept by archetype id, and the list of those whose
  * table holds entities is of the graph revision given. The world values are read into one list.

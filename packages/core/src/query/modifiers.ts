@@ -320,7 +320,7 @@ export type Row = number;
  */
 export const Table: TableModifier = selectionModifier('table', 0.625);
 
-/** What a walk or get hands over for the Table term, and what ends an entry of tables(). */
+/** What every table has. The Table term and tables() hand over an EntityTable. */
 export type Table = TableHandle;
 
 /**

@@ -22,7 +22,7 @@ import type {
   QueryParameter,
   QueryUnsubscriber,
   QueryView,
-  Table,
+  EntityTable,
   TargetShape,
 } from '../query/types';
 import type { Relation, RelationPair } from '../relation/types';
@@ -85,7 +85,7 @@ export type WorldContext = {
   /** The queries that keep no list. Each is told of every new archetype. */
   unlistedQueries: QueryInstance[];
   /** The handle of each table that was asked for, by archetype id. See query/tables.ts. */
-  tableHandles: (Table | undefined)[];
+  tableHandles: (EntityTable | undefined)[];
   /** Counts the moves of several traits and the destroys, so a query is told of each once. */
   moveId: number;
   destroyId: number;

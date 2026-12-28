@@ -15,7 +15,7 @@ import type {
   RowModifier,
   SelfModifier,
   SelectionModifier,
-  Table,
+  EntityTable,
   TableModifier,
   UnwrapModifierData,
 } from '../query/types';
@@ -60,7 +60,7 @@ export type InstancesFromParameters<
               : First extends RowModifier
                 ? [number]
                 : First extends TableModifier
-                  ? [Table]
+                  ? [EntityTable]
                   : First extends Modifier
                     ? IsNotModifier<First> extends true
                       ? []

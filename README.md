@@ -1857,6 +1857,31 @@ const store = [
 const Mesh = trait(() => new THREE.Mesh())
 ```
 
+#### Owned tables
+
+A schema describes a row. On its own, the entity is the row. In brackets, the entity owns a whole table of them. Use it for bulk data whose parts nothing else needs to find, such as the cells of a grid, the triangles of a mesh or the polygons of a tile.
+
+```js
+const Polygons = trait([{ area: u8(0), first: i32(0), center: f32([0, 0, 0]) }])
+
+const tile = world.spawn(Polygons)
+const polygons = tile.get(Polygons) // The table itself, not a copy
+polygons.resize(5000) // New rows hold the defaults
+
+// The columns are arrays, as in tables()
+const { area, center } = polygons.columns
+for (let row = 0; row < polygons.count; row++) {
+  area[row] = 1
+  center[row * 3 + 1] = 2
+}
+
+tile.changed(Polygons) // Tell listeners after writing to the columns
+```
+
+The trait is added, queried and observed like any other, and its rows go when the entity does. The rows themselves are not entities, so they have no traits, relations or events of their own. Refer to one with its entity and its row index. Make the rows entities instead when they come and go one by one, hold different traits or have to be found after others are removed.
+
+`resize` can replace the arrays, so read them from `columns` again after it. `revision` advances when the number of rows changes. Only the rows below `count` are occupied. Typed columns lie next to each other in one block of memory, so pass on an array itself, not its `buffer`.
+
 #### Storage
 
 A trait's storage decides where its records live. Koota chooses between two strategies.
