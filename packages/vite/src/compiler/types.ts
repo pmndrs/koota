@@ -4,7 +4,7 @@ import type MagicString from 'magic-string';
 import type { ESTree } from 'vite';
 import type { kootaImports } from '../imports.ts';
 
-/** The optimizations of the plugin, each of which can be turned off. */
+/** The optimizations of the plugin, each of which can be turned on or off. */
 export type Optimizations = {
   /** Make a query written out with fixed terms once, and give each walk a walk of its own. */
   queries: boolean;
@@ -24,6 +24,8 @@ export type Optimizations = {
   tuples: boolean;
   /** Run a walk of whole columns as a loop over them. */
   columns: boolean;
+  /** Run a long loop that looks elements of typed arrays up as code made for them. Off by default. */
+  loops: boolean;
 };
 
 /** A function that can be given a world. */
@@ -125,7 +127,7 @@ export type Emitter = {
   /** A name no other value has. */
   name: () => string;
   /** The name an export of Koota goes by in the module, which then imports it. */
-  helper: (name: 'createQuery' | 'Read' | 'Self' | 'Index' | '$compiler') => string;
+  helper: (name: 'createQuery' | 'Read' | 'Self' | 'Index' | '$compiler' | '$loops') => string;
   /**
    * Makes a value once, ahead of the statement at start, and returns its name. A value made for
    * one place in the code is given that place and shared with no other. A lazy value is made by

@@ -56,11 +56,13 @@ export function koota({
     lookups: true,
     tuples: true,
     columns: true,
+    loops: false,
     ...rest,
     queries: queries !== false,
     reads: queries !== false && (queries === true || queries.reads !== false),
   };
   const optimize = chosen !== false && Object.values(on).some(Boolean);
+  const none = Object.fromEntries(Object.keys(on).map((name) => [name, false])) as Optimizations;
   const activeModules = new Map<string, 'startup' | 'live'>();
   // The other files each module's compiled code was read from, in the dev server.
   const readFrom = new Map<string, Set<string>>();
@@ -154,14 +156,23 @@ export function koota({
       const active = activeModules.has(id);
       // A function can use the traits and relations of another module without naming koota.
       const uses = optimize && /\.(?:get|query|queryFirst|lookupAll|spawn|add|remove)\(/.test(code);
-      if (!code.includes('koota') && !uses && !(hmr && (active || code.includes('.on')))) return;
+      // The dev server leaves loops as they are, so a debugger can stop in them.
+      const loops =
+        optimize &&
+        on.loops &&
+        this.environment.mode !== 'dev' &&
+        /\bfor\s*\([^;]*;[^;]*;/.test(code) &&
+        (await importsKoota(file, code));
+      if (!code.includes('koota') && !uses && !loops && !(hmr && (active || code.includes('.on'))))
+        return;
 
       const program = this.parse(code, optimize ? { range: true, preserveParens: false } : undefined);
       const imports = kootaImports(program);
       const output = new MagicString(code);
       let scope = '__koota';
       while (code.includes(scope)) scope += '_';
-      if (uses || (optimize && imports.hasWorldCallback && /query|\.spawn\b/.test(code))) {
+      const systems = uses || (optimize && imports.hasWorldCallback && /query|\.spawn\b/.test(code));
+      if (systems || loops) {
         const { compileModule, readSource } = await import('./compiler/compiler.ts');
         // The dev server takes a watched file for an import and would send its edits here as if
         // this module imported it, so there the files are kept for watchChange.
@@ -175,7 +186,8 @@ export function koota({
           if (!source) sources.set(file, (source = readSource(this, file)));
           return source;
         };
-        await compileModule(this, id, program, output, scope, imports, on, read);
+        const chosen = { ...(systems ? on : none), loops };
+        await compileModule(this, id, program, output, scope, imports, chosen, read);
       }
       if (hmr) {
         // TypeScript and framework transforms may have moved the call before this plugin runs.
@@ -238,6 +250,15 @@ function isFunction(node: { type: string }) {
     node.type === 'FunctionDeclaration' ||
     node.type === 'FunctionExpression' ||
     node.type === 'ArrowFunctionExpression'
+  );
+}
+
+/** Whether a module names koota. An import of types alone is gone from the code of a TypeScript file. */
+async function importsKoota(file: string, code: string) {
+  const names = /\bfrom\s*['"]koota['"]/;
+  return (
+    names.test(code) ||
+    (/\.[cm]?tsx?$/.test(file) && names.test(await readFile(file, 'utf8').catch(() => '')))
   );
 }
 
