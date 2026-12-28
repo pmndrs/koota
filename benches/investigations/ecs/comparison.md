@@ -4,14 +4,14 @@ This comparison runs the frames of four [application scenarios](../../scenarios/
 
 Each engine runs in the fastest setup we measured for it. [Setups that were tried](#setups-that-were-tried) lists the alternatives.
 
-Of Koota TS, Bevy and Flecs, Bevy is the fastest on unit lookup, tweens and particles. Koota TS is the fastest on crowd and beats Flecs in every scenario at both sizes.
+Of Koota TS, Bevy and Flecs, Bevy is the fastest on unit lookup, tweens and particles. With the plugin, unit lookup at large size comes within 3% of it. Koota TS is the fastest on crowd and beats Flecs in every scenario at both sizes.
 
 | Bevy SIMD frame time against | Koota TS, app | With plugin, app | Koota TS, large | With plugin, large |
 | ---------------------------- | ------------: | ---------------: | --------------: | -----------------: |
-| Unit lookup                  |        −54.9% |           −48.8% |          −36.1% |             −24.0% |
-| Tweens                       |        −26.0% |           −33.5% |          −30.5% |             −31.4% |
-| Crowd                        |        +76.3% |           +93.7% |          +40.2% |             +65.7% |
-| Particles                    |        −38.6% |           −28.9% |          −36.0% |             −26.8% |
+| Unit lookup                  |        −55.0% |           −27.1% |          −36.8% |              −3.0% |
+| Tweens                       |        −25.7% |           −33.4% |          −31.3% |             −32.9% |
+| Crowd                        |        +80.2% |           +97.6% |          +40.9% |             +64.8% |
+| Particles                    |        −38.3% |           −28.1% |          −38.3% |             −28.2% |
 
 Negative values mean Bevy takes less time. SIMD explains little of its lead, since its scalar and SIMD builds were within 4% of each other everywhere.
 
@@ -55,7 +55,7 @@ Both Bevy builds [assign each two-field position or size in one write](./bevy.rs
 
 ## Results
 
-The TypeScript engine and plugin on December 27, 2026 were canary [82a00793](https://github.com/pmndrs/koota/commit/82a00793). The machine was an Apple M4 Pro with Node 24.14.0 and Rust 1.97.1. Each cell is the median of fresh process medians, in microseconds per frame, over 16 blocks at app size and 8 at large size. Lower is better. The runner rotates the configurations through the starting positions and repeats each order in reverse.
+The TypeScript engine and plugin on December 27, 2026 were canary [d4b2dcc8](https://github.com/pmndrs/koota/commit/d4b2dcc8). The machine was an Apple M4 Pro with Node 24.14.0 and Rust 1.97.1. Each cell is the median of fresh process medians, in microseconds per frame, over 16 blocks at app size and 8 at large size. Lower is better. The runner rotates the configurations through the starting positions and repeats each order in reverse.
 
 ### How the TypeScript frames are written
 
@@ -82,10 +82,10 @@ Each process ran 4,133 warmup frames and 48 timed batches of 256 frames. The fir
 
 | Scenario    | Koota TS | TS plugin | TS table | Koota Rust | Bevy scalar | Bevy SIMD | Flecs scalar | Flecs SIMD |
 | ----------- | -------: | --------: | -------: | ---------: | ----------: | --------: | -----------: | ---------: |
-| Unit lookup |     1.20 |      1.06 |     1.11 |   **0.43** |        0.54 |      0.54 |         1.82 |       1.91 |
-| Tweens      |     3.66 |      4.06 |     7.25 |       3.69 |        2.72 |  **2.71** |         7.73 |       7.92 |
-| Crowd       |     3.07 |  **2.82** |    22.65 |       7.79 |        5.51 |      5.40 |         6.70 |       6.74 |
-| Particles   |     2.10 |      1.82 |     2.34 |       2.06 |        1.34 |  **1.29** |         4.12 |       4.18 |
+| Unit lookup |     1.19 |      0.74 |     1.10 |   **0.42** |        0.54 |      0.54 |         1.84 |       1.89 |
+| Tweens      |     3.62 |      4.01 |     7.16 |       3.66 |        2.70 |  **2.68** |         7.57 |       7.82 |
+| Crowd       |     3.01 |  **2.74** |    22.24 |       7.79 |        5.41 |      5.43 |         6.61 |       6.60 |
+| Particles   |     2.07 |      1.79 |     2.34 |       2.03 |        1.33 |  **1.28** |         4.00 |       4.10 |
 
 ### Large size
 
@@ -93,10 +93,10 @@ Each process ran 4,133 warmup frames and 32 timed batches of 32 frames. The warm
 
 | Scenario    | Koota TS | TS plugin | TS table | Koota Rust | Bevy scalar |  Bevy SIMD | Flecs scalar | Flecs SIMD |
 | ----------- | -------: | --------: | -------: | ---------: | ----------: | ---------: | -----------: | ---------: |
-| Unit lookup |    45.68 |     38.46 |    43.71 |  **16.76** |       28.95 |      29.21 |        60.04 |      60.71 |
-| Tweens      |   155.85 |    158.38 |   223.97 |     144.79 |      109.56 | **108.21** |       241.26 |     245.09 |
-| Crowd       |   106.21 | **89.79** |   418.41 |     208.99 |      149.50 |     148.76 |       208.69 |     209.29 |
-| Particles   |    65.55 |     57.28 |    71.92 |      66.32 |       42.15 |  **41.95** |       121.28 |     124.49 |
+| Unit lookup |    45.60 |     29.97 |    43.82 |  **17.21** |       28.79 |      28.84 |        58.96 |      58.64 |
+| Tweens      |   157.71 |    161.21 |   229.93 |     145.05 |      108.94 | **108.49** |       243.73 |     242.91 |
+| Crowd       |   105.81 | **90.24** |   425.81 |     210.42 |      153.88 |     148.53 |       208.70 |     210.59 |
+| Particles   |    67.78 |     58.63 |    73.90 |      67.55 |   **42.26** |      42.30 |       123.93 |     126.66 |
 
 ### Paired change in frame time
 
@@ -104,18 +104,18 @@ Each cell gives the median percentage change for the SIMD build against the name
 
 | Size  | Scenario    | Bevy vs Koota TS | Bevy vs TS plugin | Bevy vs Bevy scalar | Flecs vs Koota TS | Flecs vs TS plugin | Flecs vs Flecs scalar |
 | ----- | ----------- | ---------------: | ----------------: | ------------------: | ----------------: | -----------------: | --------------------: |
-| App   | Unit lookup |   −54.9% (16/16) |    −48.8% (16/16) |        +0.1% (6/16) |     +59.3% (0/16) |      +80.8% (0/16) |          +4.6% (1/16) |
-| App   | Tweens      |   −26.0% (16/16) |    −33.5% (16/16) |       −0.7% (13/16) |    +116.3% (0/16) |      +94.2% (0/16) |          +2.2% (0/16) |
-| App   | Crowd       |    +76.3% (0/16) |     +93.7% (0/16) |       −1.5% (13/16) |    +119.2% (0/16) |     +139.6% (0/16) |          +0.0% (8/16) |
-| App   | Particles   |   −38.6% (16/16) |    −28.9% (16/16) |       −3.6% (16/16) |     +98.9% (0/16) |     +130.2% (0/16) |          +1.7% (2/16) |
-| Large | Unit lookup |     −36.1% (8/8) |      −24.0% (8/8) |         +0.9% (1/8) |      +33.7% (0/8) |       +58.2% (0/8) |           +1.5% (2/8) |
-| Large | Tweens      |     −30.5% (8/8) |      −31.4% (8/8) |         −1.0% (8/8) |      +57.5% (0/8) |       +54.7% (0/8) |           +1.6% (1/8) |
-| Large | Crowd       |     +40.2% (0/8) |      +65.7% (0/8) |         −0.8% (7/8) |      +97.7% (0/8) |      +133.1% (0/8) |           +0.4% (3/8) |
-| Large | Particles   |     −36.0% (8/8) |      −26.8% (8/8) |         −0.3% (7/8) |      +90.0% (0/8) |      +117.1% (0/8) |           +2.8% (0/8) |
+| App   | Unit lookup |   −55.0% (16/16) |    −27.1% (15/16) |        −0.1% (9/16) |     +58.8% (0/16) |     +156.9% (0/16) |          +3.8% (3/16) |
+| App   | Tweens      |   −25.7% (16/16) |    −33.4% (16/16) |       −0.8% (12/16) |    +116.3% (0/16) |      +94.9% (0/16) |          +3.1% (0/16) |
+| App   | Crowd       |    +80.2% (0/16) |     +97.6% (0/16) |        +0.6% (6/16) |    +118.9% (0/16) |     +139.8% (0/16) |         −0.5% (10/16) |
+| App   | Particles   |   −38.3% (16/16) |    −28.1% (16/16) |       −3.7% (16/16) |     +96.3% (0/16) |     +129.2% (0/16) |          +2.6% (2/16) |
+| Large | Unit lookup |     −36.8% (8/8) |       −3.0% (7/8) |         +0.3% (4/8) |      +28.8% (0/8) |       +95.8% (0/8) |           −0.0% (4/8) |
+| Large | Tweens      |     −31.3% (8/8) |      −32.9% (8/8) |         −0.7% (6/8) |      +55.4% (0/8) |       +50.9% (0/8) |           +0.3% (4/8) |
+| Large | Crowd       |     +40.9% (0/8) |      +64.8% (0/8) |         −2.3% (8/8) |      +99.1% (0/8) |      +131.3% (0/8) |           −0.1% (4/8) |
+| Large | Particles   |     −38.3% (8/8) |      −28.2% (8/8) |         −0.7% (5/8) |      +85.8% (0/8) |      +117.5% (0/8) |           +3.5% (0/8) |
 
 Every configuration matched at both checksum checkpoints in every block. All samples of these runs are included.
 
-**Large crowd is not always steady in Koota.** One of the eight processes of Koota TS ran at 143 µs per frame instead of about 106. In a run just before this one, one process of Koota TS and one of TS plugin stayed near 180 µs from the first sample to the last. In 24 more processes of each, three of the 48 were 14% to 40% slower than the rest. The cause is not known.
+**Crowd is not always steady in Koota.** Every large process was steady in this run, and one of the 16 app processes of Koota TS took 4.06 µs per frame instead of about 3.01. In earlier large runs a few processes stayed 14% to 70% slower from the first sample to the last. The cause is not known.
 
 ### Setups that were tried
 
@@ -142,14 +142,14 @@ To see the plugin's share alone, the same source files were built with and witho
 
 | Scenario    | App without | App with | Change | Large without | Large with | Change |
 | ----------- | ----------: | -------: | -----: | ------------: | ---------: | -----: |
-| Unit lookup |        3.04 |     1.05 | −65.5% |        103.52 |      37.91 | −63.1% |
-| Tweens      |        5.05 |     4.09 | −19.0% |        205.57 |     157.98 | −23.2% |
-| Crowd       |        3.54 |     2.77 | −21.8% |        117.81 |      90.77 | −23.0% |
-| Particles   |        2.17 |     1.80 | −17.2% |         67.02 |      58.11 | −13.6% |
+| Unit lookup |        3.06 |     0.76 | −75.2% |        104.80 |      31.35 | −70.1% |
+| Tweens      |        5.13 |     4.18 | −18.6% |        204.02 |     160.94 | −21.1% |
+| Crowd       |        3.62 |     2.80 | −22.5% |        119.69 |      89.69 | −25.1% |
+| Particles   |        2.22 |     1.83 | −17.4% |         66.98 |      57.95 | −13.5% |
 
-On tweens this brings systems with inline walks close to the frame that keeps its queries and callbacks outside, which takes 3.66 µs at app size and 155.85 at large size.
+On tweens this brings systems with inline walks close to the frame that keeps its queries and callbacks outside, which takes 3.62 µs at app size and 157.71 at large size.
 
-- **Field readers.** `entity.get(Stats)!.attack` reads one column and creates no record. Ordinary `entity.get` code is then faster than the view that Koota TS needs for the same work.
+- **Field readers.** `entity.get(Stats)!.attack` reads one column and creates no record. It needs no test for a missing table trait, since the read throws by itself, and V8 can then do the checks that repeat once before the loop. That came with [#550](https://github.com/pmndrs/koota/pull/550) and took the frame from 1.06 to 0.74 µs at app size and from 38.46 to 29.97 at large size. Ordinary `entity.get` code is then faster than the view that Koota TS needs for the same work.
 - **Walks.** An inline `each` over tables becomes a loop over the columns.
 - **Spawns.** `world.spawn(Position({ x }), Velocity, Age)` becomes a function that takes `x` and writes the columns. No config is created or matched.
 
@@ -164,7 +164,7 @@ A run on December 21 used an engine with a separate reader for each trait, which
 
 ### What is left of Bevy's lead
 
-**Unit lookup.** Bevy reads each unit through a cached query, which already knows where the columns of every table are. V8 checks the kind and bounds of every list between the entity and its value, and moves a cursor through memory. Readers written for one field remove the cursor, and the plugin writes them.
+**Unit lookup.** Bevy reads each unit through a cached query, which already knows where the columns of every table are. V8 checks the kind and bounds of every list between the entity and its value, and moves a cursor through memory. Readers written for one field remove the cursor, and the plugin writes them. With them Bevy's lead is 27% at app size and 3% at large size. What is left at app size has not been broken down.
 
 **Tweens.** This gap has not been broken down. Both engines store the tweens by entity.
 
