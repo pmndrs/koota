@@ -35,7 +35,9 @@ type Bound = { source?: unknown; read?: Reader; movedSource?: unknown; moved?: R
  * they read through a function bound to them. V8 then knows the columns, as it does in get. The
  * reader is made before any world registers the trait, so it binds at the first read that finds
  * an accessor, and again when a hot edit replaced it. Each reader is a function of its own, so V8
- * sees only the values of those columns in it.
+ * sees only the values of those columns in it. Once some world stores the trait by entity id, an
+ * undefined there is either no record or a field that holds undefined, which the code as written
+ * tells apart where the difference matters.
  */
 export function createEntityReader(
   trait: Trait,
@@ -77,7 +79,7 @@ export function createEntityReader(
         if (moved !== bound.movedSource) bindMoved();
         const value = bound.moved(entity);
         if (value !== undefined) return value;
-        ${optional ? 'if (mask.tables === 0) return undefined;' : ''}
+        ${optional ? 'if (mask.tables === 0) return undefined;' : 'return written(entity);'}
       }
       const source = trait[$read];
       if (source !== undefined) {
