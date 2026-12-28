@@ -283,19 +283,19 @@ koota({ optimize: { loops: true } })
 ```
 
 ```ts
-for (const [cell, { count }] of world.query(Cell).tables()) {
-  const { value, next, left } = cell
+for (const { table } of world.query(Cell).tables()) {
+  const { value, next, left } = table.columns
   // left holds the row of a neighbor
-  for (let row = 0; row < count; row++) next[row] = value[row] + value[left[row]]
+  for (let row = 0; row < table.count; row++) next[row] = value[row] + value[left[row]]
 }
 ```
 
-Turn it on for an app that keeps going over the same large arrays, such as a simulation that steps a grid on every frame. Such a loop can take half to three quarters of the time. The code is made after about 17 million iterations over the same arrays, so an app that does its work once only pays for the larger functions, which was 2 to 5% in a build of a navigation mesh.
+Turn it on for an app that goes over the same large arrays again, such as a simulation that steps a grid on every frame or a level that is built again after a change. The build writes four copies of each loop. A set of arrays gets a copy of its own when the loop runs over it for the second time, and later sets run the loop as written.
 
-The rule holds in any function of a module that imports `koota`, for the columns of `tables()` and for typed arrays of your own. A loop that appends to a list, as in `list[length++] = row`, counts as well. A loop that only takes each element at its own counter runs as written, since the engine already compiles it well.
+The rule holds in any function of a module that imports `koota`, for the columns of a `Table` and for typed arrays of your own. A loop that appends to a list, as in `list[length++] = row`, counts as well. A loop that only takes each element at its own counter runs as written, since the engine already compiles it well.
 
 > [!NOTE]
-> The loop has to count by a fixed step to an end that stays the same, write elements and otherwise only compute. It can read elements, use numbers from outside and call `Math`. A loop that calls anything else, leaves early with `break` or `return` or replaces one of its arrays runs as written. The development server leaves loops as they are, so a debugger can stop in them.
+> The loop has to count by a fixed step to an end that stays the same, write elements and otherwise only compute. It can read elements, use numbers from outside and call `Math`. It can leave early with `break`. A loop that calls anything else, returns or replaces one of its arrays runs as written. The development server leaves loops as they are, so a debugger can stop in them.
 
 ### Reads by entity
 

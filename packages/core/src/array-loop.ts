@@ -1,168 +1,136 @@
-import { compileFunction } from './compile-function';
-
-/** A loop as the compiler took it out of its function. Every name is one the body uses. */
-type Source = {
-  /** What its code is called in a profile. */
-  name: string;
-  body: string;
-  index: string;
-  step: number;
-  /** Whether another loop is inside it. */
-  nested: boolean;
-  arrays: string[];
-  /** Names of the module that keep their value, which is made part of the code. */
-  constants: string[];
-  /** Everything else from outside. The first ones are those the loop writes. */
-  values: string[];
-  writes: number;
-};
-
 /** Runs a part of the loop. It answers where it stopped, then the values of what the loop writes. */
 type Part = (from: number, end: number, ...values: unknown[]) => unknown[];
 
 /** Runs the whole loop. It answers its values, the ones that the loop writes first. */
 type Loop = (from: number, end: number, ...values: unknown[]) => unknown[];
 
+/**
+ * A copy of a loop as the compiler wrote it, which is made for the arrays and constants given. It
+ * has a bit set for each value that is a whole number whenever the loop runs.
+ */
+type Copy = (whole: number, ...bound: unknown[]) => Part;
+
+/** What a loop does with its arrays, by how many of each the compiler hands over. */
+type Shape = {
+  step: number;
+  /** Whether another loop is inside it. */
+  nested: boolean;
+  arrays: number;
+  /** Names of the module that keep their value, which is made part of the code. */
+  constants: number;
+  /** How many of the values the loop writes. They are the first ones. */
+  writes: number;
+};
+
 /** What is known of a loop over one set of arrays. */
 type Binding = {
-  /** How many iterations the loop has done. */
-  work: number;
+  /** Its copy, once the arrays came back. */
   loop: Loop | undefined;
+  /** The values that the copy takes for whole numbers. */
+  taken: number;
+  /** The values that have been whole numbers so far. */
+  whole: number;
 };
 
 /** Bindings by each of their arrays in turn, so that one is let go with any of its arrays. */
-type Bindings = WeakMap<object, Bindings | Binding | null>;
+type Bindings = WeakMap<object, Bindings | Binding>;
 
 /**
- * Makes code for a loop over typed arrays that is bound to the arrays. V8 compiles a function for
- * the very values it closes over, so it knows the type, length and place in memory of each array.
- * In a loop that writes elements it would otherwise look them up again after every write.
+ * Hands out the copies of a loop over typed arrays, each to one set of arrays. V8 compiles a
+ * function for the very values it closes over while there is one closure of it, so it knows the
+ * type, length and place in memory of each array. In a loop that writes elements it would
+ * otherwise look them up again after every write.
  *
- * Making code takes about a millisecond, and arrays can be let go right after, as when each level
- * has a grid of its own. So the loop runs as written until it has done over ten times that work
- * with the same arrays. What is lost then is small next to what the loop took anyway.
+ * Arrays get a copy when they come back, so a grid that is made, filled and let go takes none.
+ * Sets that come after the last copy run the loop as it was written.
  *
  * The answer is the code to run, or undefined when the loop has to run as it was written.
  */
-function createArrayLoop(source: Source) {
-  const { arrays, constants, step, nested } = source;
+function createArrayLoop(shape: Shape, copies: Copy[]) {
+  const { arrays, constants } = shape;
   const bindings: Bindings = new WeakMap();
-  const lastArray = arrays.length - 1;
-  const firstValue = arrays.length + constants.length;
+  const firstValue = arrays + constants;
+  let taken = 0;
   let known: unknown[] | undefined;
 
-  /** The binding of the arrays given. Each level opens once the arrays before it came back. */
+  /** The binding of the arrays given, or undefined the first time they are seen together. */
   function find(given: unknown[]) {
     let level = bindings;
-    for (let i = 0; ; i++) {
-      const array = given[i] as object;
-      const next = level.get(array);
-      if (i === lastArray && next) return next as Binding;
-      if (next) level = next as Bindings;
-      else if (next === null) return void level.set(array, new WeakMap());
-      else if (!ArrayBuffer.isView(array)) return;
-      else if (i < lastArray) return void level.set(array, null);
-      else {
-        const binding = { work: 0, loop: undefined };
-        level.set(array, binding);
-        return binding;
+    for (let i = 0; i < arrays - 1; i++) {
+      let next = level.get(given[i] as object);
+      if (next === undefined) {
+        if (!isNumeric(given[i])) return;
+        level.set(given[i] as object, (next = new WeakMap()));
       }
+      level = next as Bindings;
     }
+    const last = given[arrays - 1] as object;
+    const binding = level.get(last);
+    if (binding === undefined && isNumeric(last))
+      level.set(last, { loop: undefined, taken: 0, whole: -1 });
+    return binding as Binding | undefined;
   }
 
-  return (from: number, end: number, ...given: unknown[]): Loop | undefined => {
+  return (...given: unknown[]): Loop | undefined => {
     const binding = find(given);
-    if (binding === undefined) return;
-    if (binding.work < 2 ** 24) {
-      // A nested loop does more in each of its iterations.
-      binding.work += ((end - from) / step) * (nested ? 4 : 1);
-      return;
-    }
+    if (binding === undefined || (binding.loop === undefined && taken === copies.length)) return;
     // Using an object could run code of the app.
     for (let i = firstValue; i < given.length; i++) if (Object(given[i]) === given[i]) return;
-    known ??= given.slice(lastArray + 1, firstValue);
+    known ??= given.slice(arrays, firstValue);
     // An import can change, so its value is only part of the code while it stays.
-    for (let i = 0; i < known.length; i++) {
+    for (let i = 0; i < constants; i++) {
       if (typeof known[i] !== 'number' && typeof known[i] !== 'boolean') return;
-      if (!Object.is(known[i], given[lastArray + 1 + i])) return;
+      if (!Object.is(known[i], given[arrays + i])) return;
     }
-    if (binding.loop === undefined) {
-      if (!given.slice(0, lastArray + 1).every(isNumeric)) return;
-      binding.loop = bindLoop(source, given.slice(0, firstValue));
+    // A value that turned out to be a fraction takes another copy.
+    const whole = (binding.whole &= findWhole(given.slice(firstValue)));
+    if (binding.loop === undefined || binding.taken !== whole) {
+      if (taken === copies.length) return;
+      binding.taken = whole;
+      binding.loop = runInParts(shape, copies[taken++], given.slice(0, firstValue), binding);
     }
     return binding.loop;
   };
 }
 
 /**
- * Makes a loop over the arrays and constants given. It runs in parts, since V8 only compiles a
- * function for what it closes over when it is called again, and a long loop can be called once.
+ * Runs a loop in parts. V8 only compiles a function for what it closes over when it is called
+ * again, and a long loop can be called once.
  */
-function bindLoop(source: Source, bound: unknown[]): Loop {
-  const { step, nested, writes } = source;
-  const length = step * (nested ? 256 : 4096);
-  /** The values that the first code takes for whole numbers. */
-  let expected = 0;
-  let exact: Part | undefined;
-  let general: Part | undefined;
+function runInParts(shape: Shape, copy: Copy, bound: unknown[], binding: Binding): Loop {
+  const { step, nested, writes } = shape;
+  const length = step * (nested ? 32 : 4096);
+  const whole = binding.taken;
+  const exact = copy(whole, ...bound);
   return (from, end, ...values) => {
+    let part = exact;
     while (step > 0 ? from < end : from > end) {
       const to = step > 0 ? Math.min(end, from + length) : Math.max(end, from + length);
-      // A total that started whole can have become a fraction.
-      const whole = findWhole(from, end, values);
-      if (exact === undefined) exact = makePart(source, bound, (expected = whole));
-      const isExact = (whole & expected) === expected;
-      const part = isExact ? exact : (general ??= makePart(source, bound, 0));
       const result = part(from, to, ...values);
+      for (let i = 0; i < writes; i++) {
+        values[i] = result[i + 1];
+        if (whole & (1 << i) && !isWhole(values[i])) binding.whole &= ~(1 << i);
+      }
       from = result[0] as number;
-      for (let i = 0; i < writes; i++) values[i] = result[i + 1];
+      // The loop was left early.
+      if (step > 0 ? from < to : from > to) break;
+      // A total became a fraction. This run ends without hints and the next one takes a new copy.
+      if (part === exact && (binding.whole & whole) !== whole) part = copy(0, ...bound);
     }
     return values;
   };
 }
 
-let made = 0;
-
-/** Writes the code of a loop for its arrays and constants and for the values that are whole. */
-function makePart(source: Source, bound: unknown[], whole: number): Part {
-  const { name, body, index, step, arrays, constants, values, writes } = source;
-  // The compiler made this name, so that nothing in the loop starts with it.
-  const [own] = arrays;
-  const names = [...arrays, ...constants];
-  const reads = names.map((name, i) => `const ${name} = ${own}b${i};`);
-  const hints = values.filter((_, i) => i < 30 && whole & (2 << i)).map((v) => `${v} = ${v} | 0;`);
-  const hint = whole & 1 ? ' | 0' : '';
-  // V8 shares what it compiled between equal sources, so each is told apart by its number.
-  return compileFunction(
-    ...names.map((_, i) => `${own}b${i}`),
-    `return function ${name}(${[`${own}from`, `${own}end`, ...values].join(', ')}) {
-${[...reads, ...hints].join('\n')}
-const ${own}to = ${own}end${hint};
-let ${index} = ${own}from${hint};
-for (; ${index} ${step > 0 ? '<' : '>'} ${own}to; ${index} += ${step}) ${body}
-return [${[index, ...values.slice(0, writes)].join(', ')}];
-};
-// ${made++}`
-  )(...bound) as Part;
-}
-
-/** A bit for the bounds and for each of the first 30 values, set for those that are whole. */
-function findWhole(from: number, end: number, values: unknown[]) {
-  let whole = isWhole(from) && isWhole(end) ? 1 : 0;
-  for (let i = 0; i < values.length && i < 30; i++) if (isWhole(values[i])) whole |= 2 << i;
+/** A bit for each of the first 31 values, set for those that are whole numbers. */
+function findWhole(values: unknown[]) {
+  let whole = 0;
+  for (let i = 0; i < values.length && i < 31; i++) if (isWhole(values[i])) whole |= 1 << i;
   return whole;
 }
 
-/**
- * Whether a loop has enough ahead of it. A part has to end further on than it starts, which only
- * whole numbers that a number holds exactly are sure to do. Others are left to the loop as written.
- */
+/** Whether a loop has enough ahead of it, between bounds that are whole numbers of 32 bits. */
 function isLong(from: unknown, end: unknown, length: number) {
-  return (
-    Number.isSafeInteger(from) &&
-    Number.isSafeInteger(end) &&
-    (end as number) - (from as number) >= length
-  );
+  return isWhole(from) && isWhole(end) && (end as number) - (from as number) >= length;
 }
 
 /**

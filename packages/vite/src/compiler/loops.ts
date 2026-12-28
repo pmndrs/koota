@@ -18,6 +18,7 @@ const ALLOWED = new Set([
   'ForStatement',
   'Identifier',
   'IfStatement',
+  'LabeledStatement',
   'Literal',
   'LogicalExpression',
   'MemberExpression',
@@ -51,9 +52,9 @@ export function compileLoops(c: Compilation) {
   for (const statement of module.ast.body) {
     let functions = 0;
     walk(statement as Node, {
-      enter(node, parent) {
+      enter(node) {
         if (/Function/.test(node.type)) functions++;
-        if (node.type !== 'ForStatement' || !functions || parent?.type === 'LabeledStatement') return;
+        if (node.type !== 'ForStatement' || !functions) return;
         if (compileLoop(c, node, statement.range![0])) this.skip();
       },
       leave(node) {
@@ -70,19 +71,29 @@ function readHeader(node: ForStatement) {
   const [first, ...others] = init.declarations;
   if (others.length || first.id.type !== 'Identifier' || !first.init) return;
   const { name } = first.id;
-  if (test?.type !== 'BinaryExpression' || !/^[<>]$/.test(test.operator)) return;
+  if (test?.type !== 'BinaryExpression' || !/^[<>]=?$/.test(test.operator)) return;
   if (test.left.type !== 'Identifier' || test.left.name !== name) return;
   let step = 0;
   if (update?.type === 'UpdateExpression' && isNamed(update.argument, name)) {
     step = update.operator === '++' ? 1 : -1;
   } else if (update?.type === 'AssignmentExpression' && isNamed(update.left, name)) {
-    const { operator, right } = update;
+    let { operator, right } = update as { operator: string; right: Node };
+    // The index can also be written as a sum, which the bounds keep within 32 bits.
+    if (operator === '=' && right.type === 'BinaryExpression' && right.operator === '|') {
+      if (right.right.type !== 'Literal' || right.right.value !== 0) return;
+      right = right.left as Node;
+    }
+    if (operator === '=' && right.type === 'BinaryExpression' && isNamed(right.left as Node, name)) {
+      operator = `${right.operator}=`;
+      right = right.right;
+    }
     if (right.type !== 'Literal' || !Number.isInteger(right.value)) return;
     if (operator === '+=') step = right.value as number;
     if (operator === '-=') step = -(right.value as number);
   }
-  if (step === 0 || step > 0 !== (test.operator === '<')) return;
-  return { id: first.id, from: first.init, end: test.right as Node, step };
+  if (step === 0 || step > 0 !== test.operator.startsWith('<')) return;
+  const inclusive = test.operator.endsWith('=');
+  return { id: first.id, from: first.init, end: test.right as Node, step, inclusive };
 }
 
 const isNamed = (node: Node, name: string) => node.type === 'Identifier' && node.name === name;
@@ -93,7 +104,12 @@ function compileLoop(c: Compilation, loop: ForStatement, start: number) {
   const { original } = emit.output;
   const header = readHeader(loop);
   if (!header) return false;
-  const [loopStart, loopEnd] = loop.range!;
+  // Its own label goes with the loop.
+  const around = parents.get(loop);
+  const label = around?.type === 'LabeledStatement' ? around.label.name : undefined;
+  if (label && parents.get(around!)?.type === 'LabeledStatement') return false;
+  const loopStart = label ? around!.range![0] : loop.range![0];
+  const loopEnd = loop.range![1];
   // A kernel is a copy of its callback that reads columns in place of these nodes. What is put
   // before a loop would still name the record they belong to.
   const isInKernel = c.kernels.some(({ edits }) =>
@@ -121,6 +137,7 @@ function compileLoop(c: Compilation, loop: ForStatement, start: number) {
   const reads = new Map<string, Set<string>>();
   let nested = false;
   let writesElements = false;
+  let leaves = false;
 
   /** A name or a field of one from outside the loop. */
   function path(node: Node): string | undefined {
@@ -227,13 +244,18 @@ function compileLoop(c: Compilation, loop: ForStatement, start: number) {
         return true;
       case 'BreakStatement':
       case 'ContinueStatement':
-        if (node.label) return false;
-        if (node.type === 'BreakStatement') {
-          let around = parents.get(node);
-          while (around && !/^(For|While|DoWhile)Statement$/.test(around.type))
-            around = parents.get(around);
-          if (around === loop) return false;
+        for (let target = parents.get(node); target; target = parents.get(target)) {
+          const isTarget = node.label
+            ? target.type === 'LabeledStatement' && target.label.name === node.label.name
+            : /^(For|While|DoWhile)Statement$/.test(target.type);
+          if (target === loop && !isTarget && node.label?.name !== label) return false;
+          if (!isTarget && target !== loop) continue;
+          if (target === loop && node.type === 'BreakStatement') leaves = true;
+          return true;
         }
+        return false;
+      case 'LabeledStatement':
+        enter(node.body as Node);
         return true;
       case 'ForStatement':
       case 'WhileStatement':
@@ -283,6 +305,12 @@ function compileLoop(c: Compilation, loop: ForStatement, start: number) {
       },
     });
   }
+  // Where the loop stopped tells whether it was left early, which only holds when it alone counts.
+  if (
+    leaves &&
+    [...written].some(({ name, defs }) => name === header.id.name && defs[0].name === header.id)
+  )
+    return false;
   if (!isStable || !writesElements || [...owners].some((owner) => written.has(owner))) return false;
 
   const state = [...written].filter((variable) => !isInside(variable));
@@ -307,31 +335,47 @@ function compileLoop(c: Compilation, loop: ForStatement, start: number) {
   for (const { range, name } of body.sort((a, b) => b.range[0] - a.range[0]))
     code = code.slice(0, range[0] - bodyStart) + name + code.slice(range[1] - bodyStart);
   const names = (inputs: Taken[]) => inputs.map(({ name }) => name);
-  const source = {
-    name: label(loop, parents),
-    body: code,
-    index,
+  const [own] = names(list);
+  const bound = names([...list, ...constants]);
+  const hold = bound.map((name, i) => `${name} = ${own}b${i}`).join(', ');
+  // Which values are whole numbers is one more constant, so V8 takes only one side of each hint.
+  const hints = names(inputs)
+    .slice(0, 31)
+    .map((name, i) => `${name} = ${own}w & ${1 << i} ? ${name} | 0 : ${name};`)
+    .join(' ');
+  const params = [`${own}from`, `${own}end`, ...names(inputs)].join(', ');
+  // V8 makes code for the values a function closes over while it has one closure, so each copy
+  // is written out. It knows all of an array once a const of the function itself holds it.
+  const copy = `(${[`${own}w`, ...bound.map((_, i) => `${own}b${i}`)].join(', ')}) => function ${nameOf(loop, parents)}(${params}) {
+const ${hold}, ${own}to = ${own}end | 0;
+${hints}
+let ${index} = ${own}from | 0;
+${label ? `${label}: ` : ''}for (; ${index} ${header.step > 0 ? '<' : '>'} ${own}to; ${index} += ${header.step}) ${code}
+return [${[index, ...names(inputs).slice(0, state.length)].join(', ')}];
+}`;
+  const shape = {
     step: header.step,
     nested,
-    arrays: names(list),
-    constants: names(constants),
-    values: names(inputs),
+    arrays: list.length,
+    constants: constants.length,
     writes: state.length,
   };
   const runtime = emit.helper('$loops');
   const maker = emit.lift(
     start,
-    `${runtime}.createArrayLoop(${JSON.stringify(source)})`,
+    `${runtime}.createArrayLoop(${JSON.stringify(shape)}, [${Array(4).fill(copy).join(', ')}])`,
     loopStart,
     true
   );
   const [from, end] = [text(header.from), text(header.end)];
+  // The compiled loop stops before its end.
+  const stop = header.inclusive ? `(${end}) ${header.step > 0 ? '+' : '-'} 1` : end;
   // Looking for the code of a shorter loop would cost more than it saves.
-  const long = Math.abs(header.step) * (nested ? 128 : 2048);
+  const long = Math.abs(header.step) * (nested ? 64 : 2048);
   const range = header.step > 0 ? `${from}, ${end}` : `${end}, ${from}`;
   const run = emit.name();
   const given = [...list, ...constants, ...inputs].map(({ from }) => from);
-  const call = `${run}(${[from, end, ...inputs.map(({ from }) => from)].join(', ')})`;
+  const call = `${run}(${[from, stop, ...inputs.map(({ from }) => from)].join(', ')})`;
   // The variables that the loop writes come back in a list.
   const result = emit.name();
   const back = state.map(({ name }, i) => `${name} = ${result}[${i}];`).join(' ');
@@ -344,7 +388,7 @@ function compileLoop(c: Compilation, loop: ForStatement, start: number) {
   );
   emit.output.appendLeft(
     loopStart,
-    `{ const ${run} = ${runtime}.isLong(${range}, ${long}) ? ${maker}(${[from, end, ...given].join(', ')}) : undefined;
+    `{ const ${run} = ${runtime}.isLong(${range}, ${long}) ? ${maker}(${given.join(', ')}) : undefined;
 if (${run}${checks.join('')}) { ${back ? `const ${result} = ${call}; ${back}` : `${call};`} } else { ${settle} `
   );
   emit.output.appendRight(loopEnd, ' } }');
@@ -352,7 +396,7 @@ if (${run}${checks.join('')}) { ${back ? `const ${result} = ${call}; ${back}` : 
 }
 
 /** Names a compiled loop after the function it is in, for a profile or an error to show. */
-function label(loop: Node, parents: WeakMap<Node, Node>) {
+function nameOf(loop: Node, parents: WeakMap<Node, Node>) {
   for (let node = parents.get(loop); node; node = parents.get(node)) {
     if (!/Function/.test(node.type)) continue;
     const parent = parents.get(node);
