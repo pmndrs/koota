@@ -3,7 +3,23 @@
  * the walk over everyone reads the columns, as the systems of the other engines do.
  */
 import { assert } from '@pmndrs/labs';
-import { createWorld, Not, R, trait, type Entity } from 'koota';
+import { createWorld, Not, R, type Entity, type World } from 'koota';
+import {
+  Awareness,
+  effects,
+  Fatigue,
+  flags as tags,
+  Health,
+  IsAlert,
+  IsFleeing,
+  IsGrounded,
+  IsSelected,
+  IsVisible,
+  Position,
+  Stamina,
+  states,
+  Velocity,
+} from '../../../scenarios/crowd/traits';
 import { COUNT } from '../../../size';
 
 // Every count below is a share of the bench size.
@@ -11,24 +27,55 @@ const MASK = COUNT - 1;
 
 type Vector = { x: number; y: number };
 
-export function createScenario(storage?: 'table' | 'sparse') {
-  const tag = () => (storage ? trait().setStorage(storage) : trait());
-  const IsIdle = tag();
-  const IsAlert = tag();
-  const IsFleeing = tag();
-  const IsSelected = tag();
-  const IsGrounded = tag();
-  const IsVisible = tag();
-  const states = [IsIdle, IsAlert, IsFleeing];
-  // Status effects come and go on their own and no walk is picked by one.
-  const effects = [tag(), tag(), tag(), tag()];
+/** The walks of a frame. Draw answers how many numbers it wrote. */
+export type Walks = (
+  world: World,
+  drawn: Float64Array
+) => {
+  move: () => void;
+  draw: () => number;
+  think: () => void;
+};
 
-  const Position = trait({ x: 0, y: 0 });
-  const Velocity = trait({ x: 0, y: 0 });
-  const Fatigue = trait({ value: 0 });
-  const Awareness = trait({ level: 0 });
-  const Health = trait({ value: 100 });
-  const Stamina = trait({ value: 1 });
+const cachedWalks: Walks = (world, drawn) => {
+  const moving = world.query(Position, R(Velocity));
+  const seen = world.query(R(Position), IsVisible);
+  const tiring = world.query(R(Velocity), Fatigue, IsFleeing);
+  const noticing = world.query(Awareness, IsAlert, Not(IsSelected));
+  let drawnCount = 0;
+  function put(position: Readonly<Vector>) {
+    drawn[drawnCount++] = position.x;
+    drawn[drawnCount++] = position.y;
+  }
+  function tire(velocity: Readonly<Vector>, fatigue: { value: number }) {
+    fatigue.value += velocity.x + velocity.y;
+  }
+  function notice(awareness: { level: number }) {
+    awareness.level++;
+  }
+  return {
+    move() {
+      for (const [position, velocity, { count }] of moving.tables()) {
+        for (let row = 0; row < count; row++) {
+          position.x[row] += velocity.x[row];
+          position.y[row] += velocity.y[row];
+        }
+      }
+    },
+    draw() {
+      drawnCount = 0;
+      seen.each(put);
+      return drawnCount;
+    },
+    think() {
+      tiring.each(tire);
+      noticing.each(notice);
+    },
+  };
+};
+
+export function createScenario(storage?: 'table' | 'sparse', walks = cachedWalks) {
+  if (storage) for (const tag of tags) tag.setStorage(storage);
 
   const world = createWorld();
   const state = new Uint8Array(COUNT);
@@ -136,39 +183,18 @@ export function createScenario(storage?: 'table' | 'sparse') {
   };
 
   let moves = 0;
-  const moving = world.query(Position, R(Velocity));
-  const moveAll = () => {
-    for (const [position, velocity, { count }] of moving.tables()) {
-      for (let row = 0; row < count; row++) {
-        position.x[row] += velocity.x[row];
-        position.y[row] += velocity.y[row];
-      }
-    }
-    moves++;
-  };
-
-  // The visible agents go to a buffer, as they would on their way to a renderer.
+  // The visible agents go to a buffer, as they would on their way to a renderer. The other two
+  // walks write what they work out to a trait of the agent, as a system does.
   const drawn = new Float64Array(COUNT * 2);
   let drawnCount = 0;
-  function draw(position: Readonly<Vector>) {
-    drawn[drawnCount++] = position.x;
-    drawn[drawnCount++] = position.y;
-  }
-  // The other two walks write what they work out to a trait of the agent, as a system does.
-  function tire(velocity: Readonly<Vector>, fatigue: { value: number }) {
-    fatigue.value += velocity.x + velocity.y;
-  }
-  function notice(awareness: { level: number }) {
-    awareness.level++;
-  }
-  const seen = world.query(R(Position), IsVisible);
-  const tiring = world.query(R(Velocity), Fatigue, IsFleeing);
-  const noticing = world.query(Awareness, IsAlert, Not(IsSelected));
+  const { move, draw, think } = walks(world, drawn);
+  const moveAll = () => {
+    move();
+    moves++;
+  };
   const walkFlagged = () => {
-    drawnCount = 0;
-    seen.each(draw);
-    tiring.each(tire);
-    noticing.each(notice);
+    drawnCount = draw();
+    think();
     expected[0] += fleeing;
     expected[1] += watchful;
   };
@@ -217,7 +243,6 @@ export function createScenario(storage?: 'table' | 'sparse') {
     return COUNT;
   };
 
-  const tags = [...states, IsSelected, IsGrounded, IsVisible, ...effects];
   const checksum = () => {
     let fatigue = 0,
       awareness = 0,

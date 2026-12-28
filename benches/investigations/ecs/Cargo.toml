@@ -9,7 +9,30 @@ name = "ecs"
 path = "native.rs"
 
 [dependencies]
-flecs_ecs = "=0.2.2"
+# The default features without flecs_safety_locks, which the binding's README says to turn off for
+# a release. The bindings it ships assume the locks are on, so they are regenerated.
+flecs_ecs = { version = "=0.2.2", default-features = false, features = [
+  "std",
+  "flecs_module",
+  "flecs_system",
+  "flecs_pipeline",
+  "flecs_timer",
+  "flecs_os_api_impl",
+  "flecs_script",
+  "flecs_stats",
+  "flecs_metrics",
+  "flecs_alerts",
+  "flecs_meta",
+  "flecs_units",
+  "flecs_json",
+  "flecs_doc",
+  "flecs_log",
+  "flecs_app",
+  "flecs_http",
+  "flecs_rest",
+  "flecs_query_rust_traits",
+  "flecs_regenerate_binding",
+] }
 bevy_ecs = { version = "=0.20.1", default-features = false, features = ["std"] }
 
 [profile.release]
@@ -18,3 +41,7 @@ codegen-units = 1
 panic = "abort"
 
 [workspace]
+
+# Regenerating the bindings writes into the crate, so build.ts copies it into the build output.
+[patch.crates-io]
+flecs_ecs_sys = { path = "../../.labs/ecs/vendor/flecs_ecs_sys" }

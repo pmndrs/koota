@@ -9,6 +9,27 @@ function writeIfChanged(path: string, source: string) {
   if (!existsSync(path) || readFileSync(path, 'utf8') !== source) writeFileSync(path, source);
 }
 
+// Flecs is built without the safety locks of its Rust binding, as the binding's README says to for a
+// release. The bindings it ships assume the locks are on, and writing new ones changes the crate, so
+// the crate is built from a copy. A manifest of its own fetches the crate, since the patched one
+// already points at the copy.
+function vendorFlecs(cache: string, env: NodeJS.ProcessEnv) {
+  const vendor = join(cache, 'vendor', 'flecs_ecs_sys');
+  if (existsSync(vendor)) return;
+  const cwd = join(cache, 'fetch');
+  mkdirSync(cwd, { recursive: true });
+  writeIfChanged(
+    join(cwd, 'Cargo.toml'),
+    '[package]\nname = "fetch"\nversion = "0.0.0"\n[lib]\npath = "lib.rs"\n[dependencies]\nflecs_ecs_sys = "=0.2.1"\n[workspace]\n'
+  );
+  writeIfChanged(join(cwd, 'lib.rs'), '');
+  const { packages }: { packages: { name: string; manifest_path: string }[] } = JSON.parse(
+    execFileSync('cargo', ['metadata', '--format-version=1'], { cwd, env, encoding: 'utf8' })
+  );
+  const source = packages.find((p) => p.name === 'flecs_ecs_sys')!.manifest_path;
+  cpSync(dirname(source), vendor, { recursive: true });
+}
+
 // Both Rust bindings depend on hashbrown. Its explicit NEON and SSE2 probes bypass LLVM's
 // vectorizer flags. Select its own generic backend in private copies of the locked crates.
 function scalarManifest(cache: string, env: NodeJS.ProcessEnv) {
@@ -41,11 +62,11 @@ function scalarManifest(cache: string, env: NodeJS.ProcessEnv) {
     );
   }
   const original = readFileSync(join(cwd, 'Cargo.toml'), 'utf8');
-  const manifest = original.replace('"native.rs"', JSON.stringify(join(cwd, 'native.rs')));
-  writeIfChanged(
-    join(cache, 'Cargo.toml'),
-    manifest + '\n[patch.crates-io]\n' + patches.join('\n') + '\n'
-  );
+  const manifest = original
+    .replace('"native.rs"', JSON.stringify(join(cwd, 'native.rs')))
+    .replace('../../.labs/ecs/', '');
+  // The manifest ends with its patches, so the copies of hashbrown join them.
+  writeIfChanged(join(cache, 'Cargo.toml'), manifest + patches.join('\n') + '\n');
   const lock = readFileSync(join(cwd, 'Cargo.lock'), 'utf8');
   // Only the local hashbrown copies lose their registry source and checksum.
   writeIfChanged(
@@ -60,6 +81,7 @@ export function buildNative(cache: string) {
     ...process.env,
     PATH: `${process.env.PATH}${delimiter}${join(homedir(), '.cargo/bin')}`,
   };
+  vendorFlecs(cache, env);
   scalarManifest(cache, env);
 
   function build(simd: boolean) {
@@ -110,6 +132,6 @@ export async function buildOptimized(cache: string, checkout: string, names: str
       },
     });
     const code = readFileSync(join(outDir, `${name}.js`), 'utf8');
-    assert(/create(Spawner|FieldReader)\(/.test(code), `The plugin converted nothing in ${name}`);
+    assert(/\$compiler/.test(code), `The plugin converted nothing in ${name}`);
   }
 }

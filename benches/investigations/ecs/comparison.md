@@ -2,16 +2,20 @@
 
 This comparison runs the frames of four [application scenarios](../../scenarios/assumptions.md) on a single thread. Every engine does its ECS work in the process being timed. The frame includes updates, structural changes and writes to the simulated draw buffer. Startup, validation, serialization and process launches are outside the timer.
 
-Koota TS has the lowest median frame time of the three on crowd and tweens at both sizes, and beats Flecs everywhere. Bevy leads particles at both sizes and unit lookup at app size. The optimizer in Koota's Vite plugin narrows all three gaps and puts Koota ahead on unit lookup at large size.
+Each engine runs in the fastest setup we measured for it. [Setups that were tried](#setups-that-were-tried) lists the alternatives.
+
+Of Koota TS, Bevy and Flecs, Bevy is the fastest on unit lookup, tweens and particles. Koota TS is the fastest on crowd and beats Flecs in every scenario at both sizes.
 
 | Bevy SIMD frame time against | Koota TS, app | With plugin, app | Koota TS, large | With plugin, large |
 | ---------------------------- | ------------: | ---------------: | --------------: | -----------------: |
-| Unit lookup                  |        −19.3% |           −14.2% |           −2.0% |              +9.5% |
-| Particles                    |        −26.9% |           −19.0% |          −18.3% |              −7.5% |
+| Unit lookup                  |        −54.9% |           −48.8% |          −36.1% |             −24.0% |
+| Tweens                       |        −26.0% |           −33.5% |          −30.5% |             −31.4% |
+| Crowd                        |        +76.3% |           +93.7% |          +40.2% |             +65.7% |
+| Particles                    |        −38.6% |           −28.9% |          −36.0% |             −26.8% |
 
-Negative values mean Bevy takes less time. [The remaining gaps](#what-is-left-of-bevys-lead) are explained below.
+Negative values mean Bevy takes less time. SIMD explains little of its lead, since its scalar and SIMD builds were within 4% of each other everywhere.
 
-Most of Bevy's particle advantage was already present in scalar code. Its scalar and SIMD builds were within 3% of each other at both sizes.
+These four scenarios leave out relations and listeners.
 
 ## Reproduce
 
@@ -21,21 +25,21 @@ Use Node 24, pnpm, a native C toolchain and Rust with the `wasm32-unknown-unknow
 pnpm install
 rustup target add wasm32-unknown-unknown
 git fetch origin canary
-git worktree add --detach ../koota-base origin/feat/vite-row-optimizations
+git worktree add --detach ../koota-base origin/canary
 (cd ../koota-base && pnpm install)
 pnpm bench:ecs --against ../koota-base
 pnpm bench:ecs --against ../koota-base --size large --blocks 8
 ```
 
-The checkout needs the plugin's spawn and field reader support, which is in [#485](https://github.com/pmndrs/koota/pull/485) and not in this branch, so `--against` is required. Pass one or more scenario names to limit the run, for example `pnpm bench:ecs --against ../koota-base crowd particles --blocks 14`. The harness always loads this checkout's scenarios and Rust kernel. The separate checkout supplies the compiled TypeScript engine and the Vite plugin. Full runs write raw samples, checksums and observed storage to `benches/.labs/ecs/results-{app,large}.json`. Filtered runs append the scenario names to the filename.
+The results below use canary for `--against`. Without it, the harness measures the engine and plugin of this branch. Pass one or more scenario names to limit the run, for example `pnpm bench:ecs --against ../koota-base crowd particles --blocks 14`. The harness always loads this checkout's scenarios and Rust kernel. The separate checkout supplies the compiled TypeScript engine and the Vite plugin. Full runs write raw samples, checksums and observed storage to `benches/.labs/ecs/results-{app,large}.json`. Filtered runs append the scenario names to the filename.
 
 ## What runs
 
 - **Koota TS** uses the production build with assertions off and automatic storage. **TS table** pins the changing traits to tables before world creation. These are Shield, the four tween traits, the ten crowd tags and Heat respectively.
-- **TS plugin** is Koota TS built with `koota({ optimize: true })`. The [particles](./optimized/particles.ts) frame is the same code with its spawn in an action. The [unit lookup](./optimized/unit-lookup.ts) frame reads units with plain `entity.get` in a system, where Koota TS uses a view. The plugin has nothing to convert in tweens and crowd.
-- **Koota Rust** runs the systems and the experimental Koota kernel in Wasm. It makes one JS to Wasm call per frame, binds table columns directly and assumes live entity handles for the unit lookups.
-- **Bevy** uses [bevy_ecs 0.20.1](https://docs.rs/bevy_ecs/0.20.1/bevy_ecs/) with cached query states and bundles. It drains pending removals after each walk and clears change trackers each frame.
-- **Flecs** uses [flecs_ecs 0.2.2](https://docs.rs/flecs_ecs/0.2.2/flecs_ecs/) with its bundled Flecs 4.1.2, default safety checks, cached queries and deferred changes during walks. Each spawn uses the Rust entity builder with one `set` per component.
+- **TS plugin** is built with `koota({ optimize: true })` from frames written as [systems](./optimized) with plain `entity.get` and inline walks, the way an app writes them. Koota TS uses the fastest form without the plugin, which keeps its queries and callbacks outside the frame.
+- **Koota Rust** runs the systems and the experimental Koota kernel in Wasm. It makes one JS to Wasm call per frame, binds table columns directly and assumes live entity handles for the unit lookups. The kernel can store traits by entity, but this port keeps every trait in tables.
+- **Bevy** uses [bevy_ecs 0.20.1](https://docs.rs/bevy_ecs/0.20.1/bevy_ecs/) with cached query states and bundles. Components that come and go are stored in sparse sets, and unit lookup reads through queries, as a system does. It drains pending removals after each walk and clears change trackers each frame.
+- **Flecs** uses [flecs_ecs 0.2.2](https://docs.rs/flecs_ecs/0.2.2/flecs_ecs/) with its bundled Flecs 4.1.2 and cached queries. The safety locks of the Rust binding are off, as its README says to do for a release. Structural changes are deferred and applied together, reads copy the component out with `cloned`, and the crowd flags that pick no walk are marked `DontFragment`. Each spawn uses the Rust entity builder with one `set` per component.
 
 Bevy and Flecs run as native release builds. They share the [Rust frame schedule](./scene.rs) with all-Rust Koota. The TypeScript runs use the same frame functions as the existing Labs benchmarks. All use double precision, individual spawns and the same entity selections and update order. There is no scheduler, renderer, HTTP traffic or per-frame process communication. The measurements include differences in storage, API checks, code generation and runtime.
 
@@ -51,7 +55,7 @@ Both Bevy builds [assign each two-field position or size in one write](./bevy.rs
 
 ## Results
 
-The TypeScript engine and plugin on December 22, 2026 were [#485](https://github.com/pmndrs/koota/pull/485) at 7783d71b, which includes canary e46bf316. The machine was an Apple M4 Pro with Node 24.14.0 and Rust 1.97.1. Each cell is the median of fresh process medians, in microseconds per frame, over 16 blocks at app size and 8 at large size. Lower is better. The runner rotates the configurations through the starting positions and repeats each order in reverse.
+The TypeScript engine and plugin on December 27, 2026 were canary [82a00793](https://github.com/pmndrs/koota/commit/82a00793). The machine was an Apple M4 Pro with Node 24.14.0 and Rust 1.97.1. Each cell is the median of fresh process medians, in microseconds per frame, over 16 blocks at app size and 8 at large size. Lower is better. The runner rotates the configurations through the starting positions and repeats each order in reverse.
 
 ### How the TypeScript frames are written
 
@@ -78,49 +82,75 @@ Each process ran 4,133 warmup frames and 48 timed batches of 256 frames. The fir
 
 | Scenario    | Koota TS | TS plugin | TS table | Koota Rust | Bevy scalar | Bevy SIMD | Flecs scalar | Flecs SIMD |
 | ----------- | -------: | --------: | -------: | ---------: | ----------: | --------: | -----------: | ---------: |
-| Unit lookup |     1.18 |      1.10 |     1.09 |   **0.42** |        1.01 |      0.95 |         4.28 |       4.41 |
-| Tweens      | **3.51** |           |     7.11 |       3.63 |        5.34 |      5.44 |         7.53 |       7.76 |
-| Crowd       | **2.96** |           |    21.49 |       7.58 |       14.07 |     14.04 |        19.67 |      19.71 |
-| Particles   |     2.12 |      1.91 |     2.35 |       2.02 |        1.58 |  **1.55** |         4.14 |       4.11 |
+| Unit lookup |     1.20 |      1.06 |     1.11 |   **0.43** |        0.54 |      0.54 |         1.82 |       1.91 |
+| Tweens      |     3.66 |      4.06 |     7.25 |       3.69 |        2.72 |  **2.71** |         7.73 |       7.92 |
+| Crowd       |     3.07 |  **2.82** |    22.65 |       7.79 |        5.51 |      5.40 |         6.70 |       6.74 |
+| Particles   |     2.10 |      1.82 |     2.34 |       2.06 |        1.34 |  **1.29** |         4.12 |       4.18 |
 
 ### Large size
 
-Each process ran 1,061 warmup frames and 32 timed batches of 32 frames. The first three scenarios have 16,384 entities. Particles spawns and retires 512 per frame, leaving 7,680 alive.
+Each process ran 4,133 warmup frames and 32 timed batches of 32 frames. The warmup lasts until Koota has decided that Shield belongs in sparse storage, around frame 2,000. The first three scenarios have 16,384 entities. Particles spawns and retires 512 per frame, leaving 7,680 alive.
 
-| Scenario    |   Koota TS | TS plugin | TS table | Koota Rust | Bevy scalar | Bevy SIMD | Flecs scalar | Flecs SIMD |
-| ----------- | ---------: | --------: | -------: | ---------: | ----------: | --------: | -----------: | ---------: |
-| Unit lookup |      43.52 |     38.90 |    43.53 |  **16.64** |       45.54 |     42.49 |       147.62 |     151.19 |
-| Tweens      |     151.26 |           |   224.20 | **143.25** |      204.57 |    202.49 |       232.05 |     231.90 |
-| Crowd       | **102.18** |           |   399.39 |     203.07 |      405.29 |    404.20 |       361.83 |     357.03 |
-| Particles   |      64.86 |     57.18 |    71.53 |      65.47 |       53.04 | **52.98** |       127.05 |     126.44 |
+| Scenario    | Koota TS | TS plugin | TS table | Koota Rust | Bevy scalar |  Bevy SIMD | Flecs scalar | Flecs SIMD |
+| ----------- | -------: | --------: | -------: | ---------: | ----------: | ---------: | -----------: | ---------: |
+| Unit lookup |    45.68 |     38.46 |    43.71 |  **16.76** |       28.95 |      29.21 |        60.04 |      60.71 |
+| Tweens      |   155.85 |    158.38 |   223.97 |     144.79 |      109.56 | **108.21** |       241.26 |     245.09 |
+| Crowd       |   106.21 | **89.79** |   418.41 |     208.99 |      149.50 |     148.76 |       208.69 |     209.29 |
+| Particles   |    65.55 |     57.28 |    71.92 |      66.32 |       42.15 |  **41.95** |       121.28 |     124.49 |
 
 ### Paired change in frame time
 
 Each cell gives the median percentage change for the SIMD build against the named baseline, followed by the number of blocks in which it was faster. Negative values mean less time per frame. The runner computes the percentage within each block before taking the median, so it can differ from the ratio of the overall medians above.
 
-| Size  | Scenario    | Bevy vs Koota TS | Bevy vs TS plugin | Bevy vs Bevy scalar | Flecs vs Koota TS | Flecs vs Flecs scalar |
-| ----- | ----------- | ---------------: | ----------------: | ------------------: | ----------------: | --------------------: |
-| App   | Unit lookup |   −19.3% (15/16) |    −14.2% (14/16) |       −6.1% (15/16) |    +276.3% (0/16) |          +3.6% (4/16) |
-| App   | Tweens      |    +54.8% (0/16) |                   |        +2.2% (0/16) |    +121.2% (0/16) |          +3.2% (1/16) |
-| App   | Crowd       |   +374.5% (0/16) |                   |       −0.3% (10/16) |    +566.0% (0/16) |          +0.4% (5/16) |
-| App   | Particles   |   −26.9% (16/16) |    −19.0% (16/16) |       −1.3% (12/16) |     +94.1% (0/16) |         −1.3% (11/16) |
-| Large | Unit lookup |      −2.0% (8/8) |       +9.5% (0/8) |         −6.8% (8/8) |     +247.3% (0/8) |           +3.2% (0/8) |
-| Large | Tweens      |     +34.1% (0/8) |                   |         −1.1% (6/8) |      +53.5% (0/8) |           +0.1% (3/8) |
-| Large | Crowd       |    +295.3% (0/8) |                   |         −0.5% (5/8) |     +249.7% (0/8) |           −1.2% (8/8) |
-| Large | Particles   |     −18.3% (8/8) |       −7.5% (8/8) |         −0.2% (5/8) |      +95.0% (0/8) |           −1.2% (6/8) |
+| Size  | Scenario    | Bevy vs Koota TS | Bevy vs TS plugin | Bevy vs Bevy scalar | Flecs vs Koota TS | Flecs vs TS plugin | Flecs vs Flecs scalar |
+| ----- | ----------- | ---------------: | ----------------: | ------------------: | ----------------: | -----------------: | --------------------: |
+| App   | Unit lookup |   −54.9% (16/16) |    −48.8% (16/16) |        +0.1% (6/16) |     +59.3% (0/16) |      +80.8% (0/16) |          +4.6% (1/16) |
+| App   | Tweens      |   −26.0% (16/16) |    −33.5% (16/16) |       −0.7% (13/16) |    +116.3% (0/16) |      +94.2% (0/16) |          +2.2% (0/16) |
+| App   | Crowd       |    +76.3% (0/16) |     +93.7% (0/16) |       −1.5% (13/16) |    +119.2% (0/16) |     +139.6% (0/16) |          +0.0% (8/16) |
+| App   | Particles   |   −38.6% (16/16) |    −28.9% (16/16) |       −3.6% (16/16) |     +98.9% (0/16) |     +130.2% (0/16) |          +1.7% (2/16) |
+| Large | Unit lookup |     −36.1% (8/8) |      −24.0% (8/8) |         +0.9% (1/8) |      +33.7% (0/8) |       +58.2% (0/8) |           +1.5% (2/8) |
+| Large | Tweens      |     −30.5% (8/8) |      −31.4% (8/8) |         −1.0% (8/8) |      +57.5% (0/8) |       +54.7% (0/8) |           +1.6% (1/8) |
+| Large | Crowd       |     +40.2% (0/8) |      +65.7% (0/8) |         −0.8% (7/8) |      +97.7% (0/8) |      +133.1% (0/8) |           +0.4% (3/8) |
+| Large | Particles   |     −36.0% (8/8) |      −26.8% (8/8) |         −0.3% (7/8) |      +90.0% (0/8) |      +117.1% (0/8) |           +2.8% (0/8) |
 
-Every configuration matched at both checksum checkpoints in every block. All samples of these runs are included. Koota now chooses storage per world, so the storage the harness records from each trait no longer shows where automatic storage put it. The gap between Koota TS and TS table on crowd does. Pinning its tags to tables cost 7.3× as much frame time at app size and 3.9× at large size.
+Every configuration matched at both checksum checkpoints in every block. All samples of these runs are included.
+
+**Large crowd is not always steady in Koota.** One of the eight processes of Koota TS ran at 143 µs per frame instead of about 106. In a run just before this one, one process of Koota TS and one of TS plugin stayed near 180 µs from the first sample to the last. In 24 more processes of each, three of the 48 were 14% to 40% slower than the rest. The cause is not known.
+
+### Setups that were tried
+
+A setup stayed out when it was slower or made no clear difference. The variants ran in alternating fresh processes, over five blocks at app size and three at large size, and ended in the same state. Times are medians in µs per frame for SIMD builds. The variants are not checked in.
+
+| Engine | Setup                                  | Scenario    |   App | In use, app |  Large | In use, large |
+| ------ | -------------------------------------- | ----------- | ----: | ----------: | -----: | ------------: |
+| Bevy   | Every component in tables, its default | Tweens      |  5.03 |        2.75 | 184.90 |        107.73 |
+| Bevy   | Every component in tables, its default | Crowd       | 14.63 |        5.48 | 410.61 |        145.83 |
+| Bevy   | Every component in tables, its default | Particles   |  1.57 |        1.33 |  52.95 |         41.66 |
+| Flecs  | Tweens marked `DontFragment`           | Tweens      | 10.88 |        7.81 | 337.30 |        244.45 |
+| Flecs  | Tweens marked `Sparse`                 | Tweens      |  9.17 |        7.81 | 268.29 |        244.45 |
+| Flecs  | Every crowd flag in tables             | Crowd       | 15.29 |        6.56 | 292.10 |        201.72 |
+| Flecs  | Every crowd flag marked `DontFragment` | Crowd       | 18.95 |        6.56 | 650.40 |        201.72 |
+| Flecs  | Shield marked `DontFragment`           | Unit lookup |  2.37 |        1.90 |  69.28 |         58.22 |
+
+- Bevy's Shield costs the same in a table or a sparse set, within 4%.
+- Bevy's movement walk uses `for_each`. Against a `for` loop that took 5% off crowd and 3% off particles at app size over 24 pairs. At large size it left crowd the same and added 2% to particles. In the draw of tweens it cost 19%, so that stays a loop.
+- Flecs's Heat marked `Sparse` stayed within 2%. Marked `DontFragment` it ended in a different state, so it was left out.
 
 ### What the plugin does
 
-The plugin only rewrites code in `system()` and `createActions()`. To see its share alone, the same two source files were built with and without it and run six times each, in alternating processes. Times are medians in µs per frame.
+To see the plugin's share alone, the same source files were built with and without it and run in alternating processes, at least five times each at app size and three at large size. Times are medians in µs per frame.
 
 | Scenario    | App without | App with | Change | Large without | Large with | Change |
 | ----------- | ----------: | -------: | -----: | ------------: | ---------: | -----: |
-| Unit lookup |        3.03 |     1.14 | −62.3% |        103.97 |      38.59 | −62.9% |
-| Particles   |        2.23 |     1.94 | −13.0% |         66.20 |      57.36 | −13.4% |
+| Unit lookup |        3.04 |     1.05 | −65.5% |        103.52 |      37.91 | −63.1% |
+| Tweens      |        5.05 |     4.09 | −19.0% |        205.57 |     157.98 | −23.2% |
+| Crowd       |        3.54 |     2.77 | −21.8% |        117.81 |      90.77 | −23.0% |
+| Particles   |        2.17 |     1.80 | −17.2% |         67.02 |      58.11 | −13.6% |
+
+On tweens this brings systems with inline walks close to the frame that keeps its queries and callbacks outside, which takes 3.66 µs at app size and 155.85 at large size.
 
 - **Field readers.** `entity.get(Stats)!.attack` reads one column and creates no record. Ordinary `entity.get` code is then faster than the view that Koota TS needs for the same work.
+- **Walks.** An inline `each` over tables becomes a loop over the columns.
 - **Spawns.** `world.spawn(Position({ x }), Velocity, Age)` becomes a function that takes `x` and writes the columns. No config is created or matched.
 
 ### Engine changes
@@ -134,11 +164,13 @@ A run on December 21 used an engine with a separate reader for each trait, which
 
 ### What is left of Bevy's lead
 
-**Unit lookup.** Bevy does not have the shorter path. Each `world.get` probes a hash table by `TypeId` and makes a call, three times a hit. V8 checks the kind and bounds of every list between the entity and its value, and moves a cursor through memory. Readers written for one field remove the cursor. The plugin writes them, which puts Koota ahead at large size.
+**Unit lookup.** Bevy reads each unit through a cached query, which already knows where the columns of every table are. V8 checks the kind and bounds of every list between the entity and its value, and moves a cursor through memory. Readers written for one field remove the cursor, and the plugin writes them.
+
+**Tweens.** This gap has not been broken down. Both engines store the tweens by entity.
 
 **Particles, movement.** Bevy adds two doubles at a time and took about 111 ns for 240 particles. V8 does not vectorize. The same loop over plain arrays with no ECS took 160 to 210 ns, so Koota's own part is small: `tables()` costs 9 ns, and about 14 more after a structural change. Typed columns did not help, since V8 reloads their address and length on every row unless the array is a constant.
 
-**Particles, by part.** Timers in temporary copies of the TS plugin and Bevy SIMD frames split them into their steps. Times are nanoseconds per frame with the cost of the timers taken out, and each is the median of seven runs. The parts add up to 3% to 7% less than the frames without timers.
+**Particles, by part.** This breakdown is from December 22 and has not been repeated. It used #485 at 7783d71b and Bevy with Heat in a table, which is no longer how Bevy runs here. Its whole frame is now 18% shorter at app size and 22% at large size, so the rows about Heat no longer describe it. Timers in temporary copies of the TS plugin and Bevy SIMD frames split them into their steps. Times are nanoseconds per frame with the cost of the timers taken out, and each is the median of seven runs. The parts add up to 3% to 7% less than the frames without timers.
 
 | Part                    | App, TS plugin | App, Bevy | Difference | Large, TS plugin | Large, Bevy | Difference |
 | ----------------------- | -------------: | --------: | ---------: | ---------------: | ----------: | ---------: |
@@ -152,11 +184,9 @@ A run on December 21 used an engine with a separate reader for each trait, which
 
 Destroy is most of the difference. It takes 38 ns per entity against 21 in Bevy at app size and 28 at large size. A spawn takes 16 ns against 13. With no Heat in the world a destroy takes 30 ns, so a sparse trait makes it dearer even when the entity does not hold it. Taking the sparse membership steps out of destroy saved only 2 ns per entity at app size and 5 at large size, so they explain part of that. The rest has no cause yet. Koota also keeps a list of living entities, a revision for each trait and a check for listeners. Taking out one of these at a time did not make the frame faster in an earlier test.
 
-SIMD explains little of this. Bevy without it takes 1.3% longer at app size and about the same at large size.
-
 ### Why unit lookup cost more in TypeScript before
 
-This analysis is of the frame as it was on December 19 and canary f47c17aa. The scenario has since taken the read-only query described below, and the engine has changed as described above.
+This analysis is of the frame as it was on December 19 and canary f47c17aa. Bevy still read units with `world.get` in it, which takes about twice as long at app size as the queries it uses now. The scenario has since taken the read-only query described below, and the engine has changed as described above.
 
 Each app frame resolves 128 hits, writes two health values and changes one shield. The hit loop requested 256 Stats snapshots. It uses only attack from one and defense from the other. For a shielded target it checks membership twice, once in `has` and again in `get`.
 

@@ -6,12 +6,15 @@ use crate::scene;
 type Id = Entity;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Flag<const K: usize>;
 type Tween<T, U> = QueryState<(Id, &'static mut T, &'static mut U)>;
 type Watchful = QueryState<&'static mut Awareness, (With<Flag<1>>, Without<Flag<3>>)>;
 pub struct Store {
     world: World,
     pending: Vec<Id>,
+    attackers: QueryState<&'static Stats>,
+    targets: QueryState<(&'static Stats, Option<&'static Shield>)>,
     movement: QueryState<(&'static mut Position, &'static Velocity)>,
     cool: QueryState<(Id, &'static mut Heat)>,
     age: QueryState<(Id, &'static mut Age)>,
@@ -27,9 +30,9 @@ pub struct Store {
 
 impl Store {
     fn move_all(&mut self) {
-        for (mut p, v) in self.movement.iter_mut(&mut self.world) {
-            *p = Position(p.0 + v.0, p.1 + v.1);
-        }
+        self.movement
+            .iter_mut(&mut self.world)
+            .for_each(|(mut p, v)| *p = Position(p.0 + v.0, p.1 + v.1));
     }
 }
 
@@ -38,6 +41,8 @@ impl scene::Ecs for Store {
     fn new(_: usize) -> Self {
         let mut world = World::new();
         Self {
+            attackers: world.query(),
+            targets: world.query(),
             movement: world.query(),
             cool: world.query(),
             age: world.query(),
@@ -91,10 +96,16 @@ impl scene::Ecs for Store {
     fn finish(&mut self) {
         self.world.clear_trackers();
     }
-    fn hit(&self, a: Id, b: Id) -> f64 {
-        let attacker = self.world.get::<Stats>(a).unwrap();
-        let target = self.world.entity(b);
-        attacker.0 - target.get::<Stats>().unwrap().1 - target.get::<Shield>().map_or(0., |s| s.0)
+    fn hits(&mut self, pairs: impl Iterator<Item = (Id, Id)>) -> f64 {
+        // A system reads other entities through its queries.
+        let attackers = self.attackers.query(&self.world);
+        let targets = self.targets.query(&self.world);
+        let mut damage = 0.;
+        for (a, b) in pairs {
+            let (target, shield) = targets.get(b).unwrap();
+            damage += attackers.get(a).unwrap().0 - target.1 - shield.map_or(0., |s| s.0);
+        }
+        damage
     }
     fn health(&mut self, id: Id, value: f64) {
         self.world.get_mut::<Health>(id).unwrap().0 = value;
@@ -219,8 +230,10 @@ impl scene::Ecs for Store {
         for e in self.pending.drain(..) {
             self.world.entity_mut(e).remove::<Spin>();
         }
-        for (i, (p, size, o)) in self.draw.iter(&self.world).enumerate() {
-            drawn[i * 5..i * 5 + 5].copy_from_slice(&[p.0, p.1, size.0, size.1, o.0]);
+        let mut n = 0;
+        for (p, size, o) in self.draw.iter(&self.world) {
+            drawn[n..n + 5].copy_from_slice(&[p.0, p.1, size.0, size.1, o.0]);
+            n += 5;
         }
     }
     fn state(&mut self, kind: usize, ids: &[Id]) -> [f64; 4] {

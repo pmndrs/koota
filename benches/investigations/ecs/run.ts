@@ -15,31 +15,19 @@ assert(Number.isSafeInteger(blocks) && blocks > 0, '--blocks needs a positive in
 const names = ['unit-lookup', 'tweens', 'crowd', 'particles'];
 const selected = positionals.length ? positionals.map((name) => name.replace(/^@/, '')) : names;
 for (const name of selected) assert(names.includes(name), `Unknown scenario ${name}`);
-const allEngines = [
-  'koota',
-  'optimized',
-  'table',
-  'rust',
-  'bevy',
-  'bevy-simd',
-  'flecs',
-  'flecs-simd',
-];
-// The systems of the other two scenarios have nothing for the plugin to convert.
-const optimized = ['unit-lookup', 'particles'];
+const engines = ['koota', 'optimized', 'table', 'rust', 'bevy', 'bevy-simd', 'flecs', 'flecs-simd'];
 const size = process.env.KOOTA_BENCH_SIZE;
-const [count, warm, samples, batch] = size === 'large' ? [16384, 1061, 32, 32] : [512, 4133, 48, 256];
+// The warmup lasts until Koota has chosen the storage of every trait. Unit lookup at large size
+// takes the longest, about 2,000 frames.
+const warm = 4133;
+const [count, samples, batch] = size === 'large' ? [16384, 32, 32] : [512, 48, 256];
 const root = process.env.KOOTA_BENCH_BUILD!;
 const revision = execFileSync('git', ['-C', root, 'rev-parse', '--short', 'HEAD'], {
   encoding: 'utf8',
 }).trim();
 const cache = join(process.cwd(), '.labs', 'ecs');
 const binary = buildNative(cache);
-await buildOptimized(
-  cache,
-  join(root, '../../../..'),
-  selected.filter((name) => optimized.includes(name))
-);
+await buildOptimized(cache, join(root, '../../../..'), selected);
 
 function median(values: number[]) {
   const sorted = values.toSorted((a, b) => a - b);
@@ -82,7 +70,6 @@ console.log(
 );
 const results = [];
 for (const name of selected) {
-  const engines = allEngines.filter((id) => id !== 'optimized' || optimized.includes(name));
   const runs: Record<string, number[][]> = Object.fromEntries(engines.map((engine) => [engine, []]));
   let reference;
   const placement: string[][] = [];
@@ -114,7 +101,6 @@ for (const name of selected) {
   for (const engine of ['bevy', 'flecs']) {
     const simd = medians[`${engine}-simd`];
     for (const baseline of [engine, 'koota', 'optimized']) {
-      if (!medians[baseline]) continue;
       const changes = simd.map((time, i) => (time / medians[baseline][i] - 1) * 100);
       const delta = median(changes);
       const wins = changes.filter((change) => change < 0).length;
@@ -133,8 +119,8 @@ writeFileSync(
   JSON.stringify(
     {
       revision,
-      simdCores: allEngines.filter((engine) => engine.endsWith('-simd')),
-      simdSystems: allEngines.filter((engine) => engine.endsWith('-simd')),
+      simdCores: engines.filter((engine) => engine.endsWith('-simd')),
+      simdSystems: engines.filter((engine) => engine.endsWith('-simd')),
       cpu: cpus()[0].model,
       node: process.version,
       count,

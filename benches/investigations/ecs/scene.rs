@@ -11,7 +11,11 @@ pub trait Ecs: Sized {
     type Id: Copy;
     fn new(kind: usize) -> Self;
     fn spawn(&mut self, kind: usize, index: usize) -> Self::Id;
-    fn hit(&self, attacker: Self::Id, target: Self::Id) -> f64;
+    /// The damage of every attacker and target pair.
+    fn hits(&mut self, pairs: impl Iterator<Item = (Self::Id, Self::Id)>) -> f64;
+    /// Structural changes made between these two calls can be applied together.
+    fn begin_changes(&mut self) {}
+    fn end_changes(&mut self) {}
     fn health(&mut self, id: Self::Id, value: f64);
     fn shield(&mut self, id: Self::Id, on: bool);
     fn start(&mut self, id: Self::Id, kind: usize);
@@ -107,13 +111,13 @@ impl<S: Ecs> Scene<S> {
         self.frame += 1;
         match self.kind {
             LOOKUP => {
-                self.damage = 0.;
-                for i in 0..n / 4 {
-                    let j = ((f * (n / 4)) & mask) + i;
-                    self.damage += self
-                        .store
-                        .hit(self.ids[(j * 2731) & mask], self.ids[(j * 1365 + 7) & mask]);
-                }
+                let ids = &self.ids;
+                let first = (f * (n / 4)) & mask;
+                self.damage = self.store.hits(
+                    (first..first + n / 4)
+                        .map(|j| (ids[(j * 2731) & mask], ids[(j * 1365 + 7) & mask])),
+                );
+                self.store.begin_changes();
                 for i in 0..n / 256 {
                     let j = ((f * (n / 256) + i) * 3277) & mask;
                     self.health[j] -= 1;
@@ -124,8 +128,10 @@ impl<S: Ecs> Scene<S> {
                     self.flags[j] ^= 1;
                     self.store.shield(self.ids[j], self.flags[j] != 0);
                 }
+                self.store.end_changes();
             }
             TWEENS => {
+                self.store.begin_changes();
                 for i in 0..n / 64 {
                     let slot = (f & 63) * (n / 64) + i;
                     for k in 0..4 {
@@ -134,10 +140,12 @@ impl<S: Ecs> Scene<S> {
                         self.committed[k * n + j] += 8.;
                     }
                 }
+                self.store.end_changes();
                 self.store.tweens(&mut self.drawn);
                 core::hint::black_box(&self.committed);
             }
             CROWD => {
+                self.store.begin_changes();
                 for i in 0..n / 32 {
                     let j = ((f * (n / 32) + i) * 2731) & mask;
                     let old = self.flags[j].trailing_zeros() as usize;
@@ -170,11 +178,13 @@ impl<S: Ecs> Scene<S> {
                     self.toggle(((first + n - 48 * (n / 64) + i) * 683) & mask, 5);
                     self.toggle(((first + i) * 683) & mask, 5);
                 }
+                self.store.end_changes();
                 self.store.crowd(&mut self.drawn);
                 self.expected[0] += self.fleeing as f64;
                 self.expected[1] += self.watchful as f64;
             }
             PARTICLES => {
+                self.store.begin_changes();
                 for &id in self.ids.iter().step_by(2) {
                     self.store.heat(id);
                 }
@@ -182,6 +192,7 @@ impl<S: Ecs> Scene<S> {
                 for i in 0..n / 32 {
                     self.ids.push(self.store.spawn(PARTICLES, i));
                 }
+                self.store.end_changes();
                 self.store.particles();
             }
             _ => unreachable!(),

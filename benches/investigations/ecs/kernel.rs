@@ -142,17 +142,20 @@ impl scene::Ecs for Store {
             ops::spawn_with(w(), traits)
         }
     }
-    fn hit(&self, a: Id, b: Id) -> f64 {
-        unsafe {
-            let (attacker, i) = locate((a & ID_MASK) as usize);
-            let (target, j) = locate((b & ID_MASK) as usize);
-            let mut damage =
-                *attacker.column(STATS).add(i) - *target.column(STATS).add(target.stride + j);
-            if (*w()).has(b, SHIELD) {
-                damage -= *target.column(SHIELD).add(j);
+    fn hits(&mut self, pairs: impl Iterator<Item = (Id, Id)>) -> f64 {
+        let mut damage = 0.;
+        for (a, b) in pairs {
+            unsafe {
+                let (attacker, i) = locate((a & ID_MASK) as usize);
+                let (target, j) = locate((b & ID_MASK) as usize);
+                damage +=
+                    *attacker.column(STATS).add(i) - *target.column(STATS).add(target.stride + j);
+                if (*w()).has(b, SHIELD) {
+                    damage -= *target.column(SHIELD).add(j);
+                }
             }
-            damage
         }
+        damage
     }
     fn health(&mut self, id: Id, value: f64) {
         unsafe {

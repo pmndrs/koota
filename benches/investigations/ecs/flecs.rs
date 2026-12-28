@@ -5,6 +5,34 @@ use flecs_ecs::prelude::*;
 use crate::scene;
 type Id = Entity;
 
+// The flags that pick no walk stay out of the tables, so changing one moves no row. The others stay
+// in tables, where a cached query finds them.
+#[derive(Component)]
+struct Flag0;
+#[derive(Component)]
+struct Flag1;
+#[derive(Component)]
+struct Flag2;
+#[derive(Component)]
+struct Flag3;
+#[derive(Component)]
+#[flecs(traits(DontFragment))]
+struct Flag4;
+#[derive(Component)]
+struct Flag5;
+#[derive(Component)]
+#[flecs(traits(DontFragment))]
+struct Flag6;
+#[derive(Component)]
+#[flecs(traits(DontFragment))]
+struct Flag7;
+#[derive(Component)]
+#[flecs(traits(DontFragment))]
+struct Flag8;
+#[derive(Component)]
+#[flecs(traits(DontFragment))]
+struct Flag9;
+
 pub struct Store {
     flags: [Entity; 10],
     movement: Query<(&'static mut Position, &'static Velocity)>,
@@ -34,7 +62,18 @@ impl scene::Ecs for Store {
     type Id = Id;
     fn new(_: usize) -> Self {
         let world = World::new();
-        let flags = std::array::from_fn(|_| world.entity().id());
+        let flags = [
+            world.component_id::<Flag0>(),
+            world.component_id::<Flag1>(),
+            world.component_id::<Flag2>(),
+            world.component_id::<Flag3>(),
+            world.component_id::<Flag4>(),
+            world.component_id::<Flag5>(),
+            world.component_id::<Flag6>(),
+            world.component_id::<Flag7>(),
+            world.component_id::<Flag8>(),
+            world.component_id::<Flag9>(),
+        ];
         Self {
             movement: world
                 .query::<(&mut Position, &Velocity)>()
@@ -107,11 +146,21 @@ impl scene::Ecs for Store {
         }
         .id()
     }
-    fn hit(&self, a: Id, b: Id) -> f64 {
-        let attack = self.world.entity_from_id(a).get::<&Stats>(|s| s.0);
-        self.world
-            .entity_from_id(b)
-            .get::<(&Stats, Option<&Shield>)>(|(s, h)| attack - s.1 - h.map_or(0., |v| v.0))
+    fn hits(&mut self, pairs: impl Iterator<Item = (Id, Id)>) -> f64 {
+        let mut damage = 0.;
+        for (a, b) in pairs {
+            let attack = self.world.entity_from_id(a).cloned::<&Stats>().0;
+            let target = self.world.entity_from_id(b);
+            let (stats, shield) = target.cloned::<(&Stats, Option<&Shield>)>();
+            damage += attack - stats.1 - shield.map_or(0., |v| v.0);
+        }
+        damage
+    }
+    fn begin_changes(&mut self) {
+        self.world.defer_begin();
+    }
+    fn end_changes(&mut self) {
+        self.world.defer_end();
     }
     fn health(&mut self, id: Id, value: f64) {
         self.world.entity_from_id(id).set(Health(value));
