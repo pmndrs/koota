@@ -111,7 +111,7 @@ function makeLoop(source: Source, bound: readonly unknown[], whole: number): Loo
   const [own] = arrays;
   const slots = values.map((_, i) => `${own}v${i}`);
   const names = [...arrays, ...constants];
-  const hint = (i: number) => (whole & (1 << i) ? ' | 0' : '');
+  const hint = (i: number) => (i < 31 && whole & (1 << i) ? ' | 0' : '');
   // V8 shares what it compiled between equal sources, so each is told apart by its number.
   return compileFunction(
     ...names.map((_, i) => `${own}b${i}`),
@@ -136,7 +136,28 @@ get() { return [${slots.slice(0, writes).join(', ')}]; }
   )(...bound) as Loop;
 }
 
-/** A bit for the bounds and for each of the values, set for those that are whole. */
+/** Whether a loop has enough ahead of it. Anything but numbers is left to the loop as written. */
+export function isLong(from: unknown, end: unknown, length: number) {
+  return typeof from === 'number' && typeof end === 'number' && end - from >= length;
+}
+
+/**
+ * Whether a field reached through others holds a value. A getter could give another one after a
+ * loop wrote an element, so a loop that reads one runs as written. The length of a typed array is
+ * a getter that never does.
+ */
+export function holdsValue(object: any, ...keys: string[]) {
+  for (const key of keys) {
+    if (object === null || typeof object !== 'object') return false;
+    if (key === 'length' && ArrayBuffer.isView(object)) return true;
+    const field = Object.getOwnPropertyDescriptor(object, key);
+    if (field === undefined || field.get !== undefined || field.set !== undefined) return false;
+    object = field.value;
+  }
+  return true;
+}
+
+/** A bit for the bounds and for each of the first 30 values, set for those that are whole. */
 function findWhole(values: readonly unknown[], from: number, end: number) {
   let whole = isWhole(from) && isWhole(end) ? 1 : 0;
   for (let i = 0; i < values.length && i < 30; i++) if (isWhole(values[i])) whole |= 2 << i;

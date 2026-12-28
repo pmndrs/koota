@@ -29,10 +29,6 @@ const ALLOWED = new Set([
   'WhileStatement',
 ]);
 
-/** Iterations below which a loop runs as written, since starting it otherwise would not pay. */
-const LONG = 512;
-const NESTED_LONG = 64;
-
 /** A name or field from outside the loop, with the name the compiled loop has for it. */
 type Taken = { name: string; from: string };
 
@@ -42,8 +38,8 @@ type Taken = { name: string; from: string };
  * other code can run in between, so the arrays, the fields they are read from and the variables of
  * the function around it stay what they are until it ends. That makes the two the same.
  *
- * Whether the arrays are typed and the rest are numbers is known when it runs, so the loop stays
- * where it is for every other case. It also stays as it is when it is short, and when it takes
+ * Whether the arrays are typed, the rest are numbers and a field is not a getter is known when it
+ * runs, so the loop stays where it is for every other case. It also stays as it is when it is short, and when it takes
  * each element at a position its own variable counts to, which V8 compiles as well where it stands.
  *
  * The loop outermost in its function is the one that is compiled. When it cannot be, those inside
@@ -98,6 +94,12 @@ function compileLoop(c: Compilation, loop: ForStatement, start: number) {
   const header = readHeader(loop);
   if (!header) return false;
   const [loopStart, loopEnd] = loop.range!;
+  // A kernel is a copy of its callback that reads columns in place of these nodes. What is put
+  // before a loop would still name the record they belong to.
+  const isInKernel = c.kernels.some(({ edits }) =>
+    edits.some(({ node }) => node.start < loopEnd && node.end > loopStart)
+  );
+  if (isInKernel) return false;
   const text = (node: Node) => original.slice(...node.range!);
   const isInside = (variable: Variable) =>
     variable.defs.length > 0 &&
@@ -114,19 +116,24 @@ function compileLoop(c: Compilation, loop: ForStatement, start: number) {
   /** The variables of the loop, each with the values it is given. */
   const given: [Variable, Node][] = [];
   const indices: Node[] = [];
+  /** Each field that is read, as the arguments of the check that it only holds a value. */
+  const reads = new Set<string>();
   let nested = false;
+  let writesElements = false;
 
   /** A name or a field of one from outside the loop. It reads undefined where one is missing. */
-  function path(node: Node): string | undefined {
+  function path(node: Node, keys = ''): string | undefined {
     if (node.type === 'Identifier') {
       const variable = variables.get(node);
       if (!variable || isInside(variable) || totals.has(variable)) return;
       owners.add(variable);
+      if (keys) reads.add(node.name + keys);
       return node.name;
     }
     if (node.type !== 'MemberExpression' || node.computed || node.optional) return;
-    const object = path(node.object as Node);
-    return object && `${object}?.${text(node.property as Node)}`;
+    const key = text(node.property as Node);
+    const object = path(node.object as Node, `, '${key}'${keys}`);
+    return object && `${object}?.${key}`;
   }
 
   function take(from: Map<string, Taken>, node: Node, kind: string) {
@@ -149,7 +156,7 @@ function compileLoop(c: Compilation, loop: ForStatement, start: number) {
     !variables.get(node.object)?.defs.length;
 
   function assign(target: Node, value?: Node) {
-    if (target.type === 'MemberExpression') return target.computed;
+    if (target.type === 'MemberExpression') return (writesElements ||= target.computed);
     if (target.type !== 'Identifier') return false;
     const variable = variables.get(target);
     if (!variable || variable.defs[0]?.type === 'ImportBinding') return false;
@@ -253,7 +260,11 @@ function compileLoop(c: Compilation, loop: ForStatement, start: number) {
   for (const part of [header.from, header.end]) {
     walk(part, {
       enter(node) {
-        if (/^(Assignment|Update)Expression$/.test(node.type)) isStable = false;
+        // The text of a sequence would be more than one argument.
+        if (/^(Assignment|Update|Sequence)Expression$/.test(node.type)) isStable = false;
+        // An element can be one the loop writes, through any array that shares its memory.
+        if (part === header.end && writesElements && node.type === 'MemberExpression')
+          isStable &&= !node.computed;
         const variable = part === header.end && node.type === 'Identifier' && variables.get(node);
         if (variable && (written.has(variable) || isInside(variable))) isStable = false;
       },
@@ -294,20 +305,26 @@ function compileLoop(c: Compilation, loop: ForStatement, start: number) {
     values: names(inputs),
     writes: state.length,
   };
+  const compiler = emit.helper('$compiler');
   const maker = emit.lift(
     start,
-    `${emit.helper('$compiler')}.createArrayLoop(${JSON.stringify(source)})`,
+    `${compiler}.createArrayLoop(${JSON.stringify(source)})`,
     loopStart,
     true
   );
   const [from, end] = [text(header.from), text(header.end)];
-  const long = Math.abs(header.step) * (nested ? NESTED_LONG : LONG);
-  const count = header.step > 0 ? `(${end}) - (${from})` : `(${from}) - (${end})`;
+  // Starting a loop that is shorter than this takes longer than it saves.
+  const long = Math.abs(header.step) * (nested ? 64 : 512);
+  const range = header.step > 0 ? `${from}, ${end}` : `${end}, ${from}`;
+  const conditions = [
+    `${compiler}.isLong(${range}, ${long})`,
+    ...[...reads].map((read) => `${compiler}.holdsValue(${read})`),
+  ];
   const result = emit.name();
   const takes = (inputs: Taken[]) => `[${inputs.map(({ from }) => from).join(', ')}]`;
   emit.output.appendLeft(
     loopStart,
-    `{ const ${result} = ${count} >= ${long} ? ${maker}(${takes(list)}, ${takes(constants)}, ${takes(inputs)}, ${from}, ${end}) : undefined;
+    `{ const ${result} = ${conditions.join(' && ')} ? ${maker}(${takes(list)}, ${takes(constants)}, ${takes(inputs)}, ${from}, ${end}) : undefined;
 if (${result}) { ${state.map(({ name }, i) => `${name} = ${result}[${i}];`).join(' ')} } else `
   );
   emit.output.appendRight(loopEnd, ' }');

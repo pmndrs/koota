@@ -186,6 +186,69 @@ it('follows a number of another module that changes', async () => {
   }
 });
 
+it('does the same as written for what a loop can only tell when it runs', async () => {
+  const outside = Array.from({ length: 34 }, (_, i) => 'v' + i);
+  const source = `
+    import {system, trait} from 'koota'
+    export const Scale=trait({by:1})
+    // A list that grows while it is walked, by an element or a getter that reads one
+    export function grow(list, next){ const {items, head}=list; for (let i=0;i<head[0];i++){ const n=next[items[i]]; if (n>=0) items[head[0]++]=n } return head[0] }
+    export function growBy(list, next){ for (let i=0;i<list.size;i++){ const n=next[list.items[i]]; if (n>=0) list.items[list.head[0]++]=n } return list.head[0] }
+    export function count(a, b, n){ let s=0; for (let i=0;i<n;i++) s+=a[b[i]]; return s }
+    export function all(a, b){ let s=0; for (let i=0;i<b.length;i++) s+=a[b[i]]; return s }
+    export function pick(a, b, k, n){ let s=0; for (let i=0;i<(k, n);i++) s+=a[b[i]]; return s }
+    export function many(a, b, v){ const [${outside.join()}]=v; let s=0; for (let i=0;i<1000;i++) s+=a[b[i]]*(${outside.join('+')}); return s }
+    // A walk that reads its record inside the loop
+    export const scale=system((world, a, b, out)=>{ world.query(Scale).each((record)=>{ for (let i=0;i<1000;i++) out[b[i]]+=a[b[i]]*record.by }) })
+  `;
+  const { app, code } = await compile(source);
+  const plain = (await compile(source, undefined, false)).app;
+  expect(loops(code)).toBeGreaterThan(3);
+  const list = () => ({
+    items: new Int32Array(8000).map((_, i) => i % 1000),
+    head: new Int32Array(1),
+    get size() {
+      return this.head[0];
+    },
+  });
+  // What is appended appends again
+  const next = new Int32Array(1000).map((_, i) => (i < 900 ? i + 100 : -1));
+  const a = new Float32Array(1000).fill(1);
+  const b = new Int32Array(1000).map((_, i) => i);
+  const values = outside.map((_, i) => (i < 30 ? 0 : 0.5));
+  const results = (from: any, grown: ReturnType<typeof list>) => {
+    const start = () => {
+      grown.head[0] = 1000;
+      return grown;
+    };
+    const cases = {
+      kernel() {
+        const world = core.createWorld();
+        world.spawn(from.Scale({ by: 2 }));
+        const out = new Float32Array(1000);
+        from.scale(world, a, b, out);
+        world.destroy();
+        return out[999];
+      },
+      element: () => from.grow(start(), next),
+      getter: () => from.growBy(start(), next),
+      bigint: () => from.count(a, b, 1000n),
+      length: () => from.all(a, b),
+      sequence: () => from.pick(a, b, 1000, 600),
+      many: () => from.many(a, b, values),
+    };
+    return Object.entries(cases).map(([name, run]) => {
+      try {
+        return [name, run()];
+      } catch (error) {
+        return [name, String(error)];
+      }
+    });
+  };
+  const [compiled, written] = [list(), list()];
+  for (let run = 0; run < 6; run++) expect(results(app, compiled)).toEqual(results(plain, written));
+});
+
 it('lets go of arrays that nothing else holds', async () => {
   const { setFlagsFromString } = await import('node:v8');
   const { runInNewContext } = await import('node:vm');

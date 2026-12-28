@@ -287,7 +287,7 @@ function spread(cells: OwnedTable<typeof schema>) {
 A loop that appends to a list, as in `list[length++] = i`, counts as well. A loop that only takes each element at its own counter runs as written, since the engine already compiles it well.
 
 > [!NOTE]
-> The loop has to count by a fixed step to an end that stays the same, and only compute. It can read and write elements, use numbers from outside and call `Math`. A loop that calls anything else, leaves early with `break` or `return`, or replaces one of its arrays runs as written. So does a short one, one over plain arrays and one whose arrays are new on every run. The results are the same either way.
+> The loop has to count by a fixed step to an end that stays the same, and only compute. It can read and write elements, use numbers from outside and call `Math`. A loop that calls anything else, leaves early with `break` or `return`, reads a getter or replaces one of its arrays runs as written. So does a short one, one over plain arrays and one whose arrays are new on every run. The results are the same either way.
 
 ### Reads by entity
 
