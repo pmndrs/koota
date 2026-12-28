@@ -663,7 +663,7 @@ describe('module updates', () => {
     world.destroy();
   });
 
-  it('keeps owned tables through an edit and makes new ones of the edited schema', () => {
+  it('keeps the rows of owned tables through an edit and gives new ones the edited defaults', () => {
     const module = moduleScope();
     const world = createWorld();
     function load(schema: any) {
@@ -678,7 +678,8 @@ describe('module updates', () => {
     table.resize(1);
     expect(load({ tags: () => [], size: f32(2) })).toBe(Items);
     expect(first.get(Items)).toBe(table);
-    expect(table.columns.size[0]).toBe(1);
+    table.resize(2);
+    expect(Array.from(table.columns.size.subarray(0, 2))).toEqual([1, 2]);
     const second = world.spawn(Items).get(Items) as any;
     second.resize(1);
     expect(second.columns.size[0]).toBe(2);

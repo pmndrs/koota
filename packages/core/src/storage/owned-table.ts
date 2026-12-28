@@ -3,11 +3,8 @@ import { NumericField } from './numeric';
 import { isRequired, resolveSchema } from './schema';
 import type { Column, OwnedTable, RowSchema } from './types';
 
-/**
- * Makes the value of a trait whose schema is in brackets: a table that belongs to the entity. Its
- * rows are no entities. They are found by their index and live as long as the table.
- */
-export function createOwnedTableFactory<T extends RowSchema>(schemas: readonly [T]) {
+/** The fields of a row, from a schema in brackets. */
+export function resolveRow(schemas: readonly [RowSchema]): Record<string, unknown> {
   const [schema] = schemas;
   if (schemas.length !== 1 || schema === null || typeof schema !== 'object') {
     throw new Error('Koota: [ROW_SCHEMA] Brackets hold one schema, which describes a row.');
@@ -21,7 +18,16 @@ export function createOwnedTableFactory<T extends RowSchema>(schemas: readonly [
       throw new Error(`Koota: [ROW_SCHEMA] New rows hold defaults, so ${name} needs one.`);
     }
   }
-  return () => new RowTable(fields) as unknown as OwnedTable<T>;
+  return fields;
+}
+
+/**
+ * Makes the value of a trait whose schema is in brackets: a table that belongs to the entity. Its
+ * rows are no entities. They are found by their index and live as long as the table. Tables share
+ * the fields they are given, so an edit of a default reaches the new rows of all of them.
+ */
+export function createOwnedTable(fields: Record<string, unknown>): OwnedTable {
+  return new RowTable(fields) as unknown as OwnedTable;
 }
 
 class RowTable {

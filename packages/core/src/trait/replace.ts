@@ -15,8 +15,8 @@ import {
 import { retireQueryLookups } from '../query/archetypes';
 import { grantTableAccess } from '../storage/entity-access';
 import { fieldDefault, NumericField } from '../storage/numeric';
-import { createOwnedTableFactory } from '../storage/owned-table';
-import { isRequired, resolveSchema } from '../storage/schema';
+import { createOwnedTable, resolveRow } from '../storage/owned-table';
+import { isRequired } from '../storage/schema';
 import { allocateColumns, createColumnSet, createTableStore } from '../storage/table';
 import type { EntityAccess, RowSchema, Store, TraitSchema, TraitStorage } from '../storage/types';
 import type { WorldContext } from '../world/types';
@@ -58,29 +58,23 @@ export function replaceableTrait(input?: TraitSchema | readonly [RowSchema], sto
   };
 }
 
-/** Tables that exist stay as they are, and those made later are of the edited schema. */
+/** Tables keep their rows and give new ones the edited defaults. */
 function replaceableOwnedTable(input: readonly [RowSchema], storage?: TraitStorage) {
-  let initialize = createOwnedTableFactory(input);
-  let [schema] = input;
-  const value = trait(() => initialize());
+  const fields = resolveRow(input);
+  const value = trait(() => createOwnedTable(fields));
   if (storage !== undefined) value.setStorage(storage);
   return {
     value,
     prepare(next: readonly [RowSchema], label: string) {
       if (!Array.isArray(next)) throw new IncompatibleEdit(`${label} changed from an owned table.`);
-      const factory = createOwnedTableFactory(next);
-      const before: Record<string, unknown> = resolveSchema(schema, false);
-      const after: Record<string, unknown> = resolveSchema(next[0], false);
-      const names = Object.keys(after);
+      const edited = resolveRow(next);
+      const names = Object.keys(edited);
       if (
-        names.length !== Object.keys(before).length ||
-        !names.every((name) => Object.hasOwn(before, name) && compatible(before[name], after[name]))
+        names.length !== Object.keys(fields).length ||
+        !names.every((name) => Object.hasOwn(fields, name) && compatible(fields[name], edited[name]))
       )
         throw new IncompatibleEdit(`${label}: the fields of an owned table changed.`);
-      return () => {
-        initialize = factory;
-        [schema] = next;
-      };
+      return () => void Object.assign(fields, edited);
     },
   };
 }

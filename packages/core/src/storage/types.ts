@@ -144,9 +144,9 @@ export type RowSchema = SoASchema<NumericDescriptor>;
 
 /**
  * A table that belongs to an entity, as the value of a trait whose schema is in brackets. Its rows
- * have no identity apart from their index.
+ * have no identity apart from their index. Without a schema it stands for any such table.
  */
-export type OwnedTable<T extends RowSchema = RowSchema> = {
+export type OwnedTable<T extends RowSchema = any> = {
   readonly count: number;
   /** Advances when the number of rows changes. Value writes leave it alone. */
   readonly revision: number;
@@ -155,7 +155,7 @@ export type OwnedTable<T extends RowSchema = RowSchema> = {
    * room for more rows than count.
    */
   readonly columns: {
-    readonly [K in keyof T]: Store<T>[K & keyof Store<T>] extends (infer C)[] ? C : never;
+    readonly [K in keyof T]: Store<{ field: T[K] }>['field'][number];
   };
   /**
    * Sets the number of rows. The ones that stay keep their values and new ones hold the defaults.

@@ -1,5 +1,16 @@
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
-import { createWorld, f64, i32, Read, required, trait, u16, u8 } from '../../src';
+import {
+  createWorld,
+  f64,
+  i32,
+  Read,
+  required,
+  trait,
+  u16,
+  u8,
+  type OwnedTable,
+  type TraitRecord,
+} from '../../src';
 
 describe('Owned tables', () => {
   const world = createWorld();
@@ -57,6 +68,22 @@ describe('Owned tables', () => {
     expect(tags).toEqual([['a'], []]);
     items.resize(1);
     expect(items.columns.tags).toEqual([['a']]);
+  });
+
+  it('can be passed to functions that take one kind of table or any', () => {
+    const append = (table: OwnedTable) => {
+      table.resize(table.count + 1);
+      return table.count - 1;
+    };
+    const addPolygon = (polygons: TraitRecord<typeof Polygons>, cost: number) => {
+      const row = append(polygons);
+      polygons.columns.cost[row] = cost;
+      return row;
+    };
+    const polygons = world.spawn(Polygons).get(Polygons)!;
+    addPolygon(polygons, 3);
+    expect(addPolygon(polygons, 4)).toBe(1);
+    expect(Array.from(polygons.columns.cost.subarray(0, 2))).toEqual([3, 4]);
   });
 
   it('advances its revision when rows come or go', () => {
