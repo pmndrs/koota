@@ -154,16 +154,15 @@ await test('changing flock size preserves survivors and can repopulate an empty 
   assert.equal(survivors.length, 1);
   assert.ok(flock.includes(survivors[0]));
   runSchedule(world, 0);
-  assert.deepEqual(
-    world.get(NeighborGrid)!.boids.map((boid) => boid.entity),
-    survivors
-  );
+  const { boids } = world.get(NeighborGrid)!;
+  assert.deepEqual(boids.columns.entity, survivors);
   setCount(0);
   runSchedule(world, 16);
   assert.equal(world.query(Position, Velocity).length, 0);
-  assert.deepEqual(world.get(NeighborGrid)!.boids, []);
+  assert.equal(boids.count, 0);
   setCount(3);
   runSchedule(world, 32);
   assert.equal(world.query(Position, Velocity).length, 3);
-  assert.equal(world.get(NeighborGrid)!.boids.length, 3);
+  assert.equal(boids.count, 3);
+  assert.deepEqual(boids.columns.entity, world.query(Position, Velocity).toArray());
 });

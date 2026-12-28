@@ -148,6 +148,8 @@ Existing records keep their `x` and gain `y: 10`. Newly spawned records default 
 
 For a factory trait such as `trait(() => new Mesh())`, the edited factory runs on future additions. Each existing entity keeps its original object. A relation's `store` factory works the same way for new pairs.
 
+A table that an entity owns, such as `trait([{ x: 0 }])`, keeps its rows, and new rows take the edited defaults. Adding, removing or changing its fields requires a fresh start.
+
 Fields match by name. Removing a field discards its data. Renaming a field removes the old field and initializes a new one. Changing a field's type, tuple length or typed array, adding a required field without a default, switching storage or changing a tag into a record requires a fresh start.
 
 React’s `useTrait` reads the migrated record even if the game is paused. Removing or renaming a declaration or changing the configuration of a relation, identifier, machine or world also triggers a restart.

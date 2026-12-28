@@ -1,13 +1,18 @@
 import type { Entity } from '../entity/types';
 import { $internal, $querySnapshot, $stable, isStable } from '../internal';
-import type { RelationSchema } from '../storage/types';
 import { insertTrait } from '../trait/registry';
 import { createTraitDefinition, pairTraitAccessors } from '../trait/trait';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { isRelationQuiet, releaseDyingPairs } from './pairs';
 import { createPairRecordAccessors } from './record-accessors';
-import type { Relation, RelationDefinition, RelationPair } from './types';
+import type {
+  Relation,
+  RelationDefinition,
+  RelationPair,
+  RelationRecord,
+  RelationStore,
+} from './types';
 
 export const $relationPair = Symbol.for('relationPair');
 export const $relation = Symbol.for('relation');
@@ -35,23 +40,23 @@ class TargetPair<T extends Trait> {
   }
 }
 
-function createRelation<S extends RelationSchema = Record<string, never>>(
+function createRelation<S extends RelationStore = Record<string, never>>(
   definition: RelationDefinition<S> & { exclusive: true }
-): Relation<Trait<S>, true>;
-function createRelation<S extends RelationSchema = Record<string, never>>(
+): Relation<Trait<RelationRecord<S>>, true>;
+function createRelation<S extends RelationStore = Record<string, never>>(
   definition?: RelationDefinition<S> & { exclusive?: false }
-): Relation<Trait<S>, false>;
-function createRelation<S extends RelationSchema = Record<string, never>>(
+): Relation<Trait<RelationRecord<S>>, false>;
+function createRelation<S extends RelationStore = Record<string, never>>(
   definition?: RelationDefinition<S>
-): Relation<Trait<S>>;
-function createRelation<S extends RelationSchema = Record<string, never>>(
+): Relation<Trait<RelationRecord<S>>>;
+function createRelation<S extends RelationStore = Record<string, never>>(
   definition?: RelationDefinition<S>
-): Relation<Trait<S>> {
+): Relation<Trait<RelationRecord<S>>> {
   const relationTrait = createTraitDefinition(
     definition?.store ?? ({} as S),
     'relation',
     pairTraitAccessors
-  ) as unknown as Trait<S>;
+  ) as unknown as Trait<RelationRecord<S>>;
   const traitCtx = relationTrait[$internal];
 
   let autoDestroy: 'source' | 'target' | false = false;
@@ -81,17 +86,17 @@ function createRelation<S extends RelationSchema = Record<string, never>>(
   // properties and no more. A literal that starts with a computed key keeps four in the object,
   // and a fifth would move out along with the identity hash that every lookup keyed by this pair
   // reads.
-  const wildcard: RelationPair<Trait<S>> = {
+  const wildcard: RelationPair<Trait<RelationRecord<S>>> = {
     [$relationPair]: true,
     [$stable]: true,
-    relation: relationFn as unknown as Relation<Trait<S>>,
+    relation: relationFn as unknown as Relation<Trait<RelationRecord<S>>>,
     target: '*',
   };
 
   // Pairs whose target terms are the same objects on every call, listed under the first term.
-  const targetQueryPairs = new WeakMap<object, RelationPair<Trait<S>>[]>();
+  const targetQueryPairs = new WeakMap<object, RelationPair<Trait<RelationRecord<S>>>[]>();
 
-  function relationFn(...args: any[]): RelationPair<Trait<S>> {
+  function relationFn(...args: any[]): RelationPair<Trait<RelationRecord<S>>> {
     let firstArg = args[0];
     if (firstArg === '*') return wildcard;
 
@@ -118,10 +123,10 @@ function createRelation<S extends RelationSchema = Record<string, never>>(
       }
     }
     const stable = args.every(isStable);
-    const pair: RelationPair<Trait<S>> = {
+    const pair: RelationPair<Trait<RelationRecord<S>>> = {
       [$relationPair]: true,
       [$stable]: stable,
-      relation: relationFn as unknown as Relation<Trait<S>>,
+      relation: relationFn as unknown as Relation<Trait<RelationRecord<S>>>,
       targetQuery: args,
     };
     if (stable) {
@@ -133,7 +138,7 @@ function createRelation<S extends RelationSchema = Record<string, never>>(
 
   const relation = Object.assign(relationFn, {
     [$internal]: relationCtx,
-  }) as Relation<Trait<S>>;
+  }) as Relation<Trait<RelationRecord<S>>>;
 
   Object.defineProperty(relation, $relation, {
     value: true,

@@ -66,7 +66,11 @@ type ColumnReduce<C> = {
 };
 
 /** Readonly removes call signatures from function-valued fields. */
-type ReadonlyValue<V> = V extends (...args: never[]) => unknown ? V : Readonly<V>;
+type ReadonlyValue<V> = V extends (...args: never[]) => unknown
+  ? V
+  : V extends ResizableTable<infer C>
+    ? Table<{ readonly [K in keyof C]: ReadonlyColumn<C[K]> }>
+    : Readonly<V>;
 
 type ReadonlyColumn<C> = C extends (infer V)[]
   ? readonly ReadonlyValue<V>[]
@@ -138,6 +142,36 @@ export type RecordDefaults<T, Packed extends Tuple = never> = {
  */
 export type TraitSchema =
   SoASchema<NumericDescriptor> | (() => object | null) | Record<string, never>;
+
+/** Describes a row of a table that an entity owns. It takes the fields a trait takes. */
+export type RowSchema = SoASchema<NumericDescriptor>;
+
+/**
+ * The columns of a page of a store. A factory has one array of records, a schema one array per field.
+ */
+export type StorePage<S> = S extends readonly unknown[]
+  ? S[number]
+  : { readonly [P in keyof S]: S[P] extends readonly unknown[] ? S[P][number] : never };
+
+export type RowColumns<S extends RowSchema> = StorePage<Store<S>>;
+
+/** Dense rows sharing one index. A tuple of length n starts at row * n in its column. */
+export type Table<C = unknown> = {
+  /** Only the first count rows are occupied. Columns can have spare capacity. */
+  readonly count: number;
+  /** Advances when the rows change, including their order. Value writes leave it alone. */
+  readonly revision: number;
+  readonly columns: C;
+};
+
+/** Spreading a table copies its data and leaves this method on the prototype. */
+declare class TableResize {
+  /** Keeps existing rows and gives new ones their defaults. Read the arrays again after growth. */
+  resize(count: number): void;
+}
+
+/** A table whose owner can change the number of rows. */
+export type ResizableTable<C = unknown> = Table<C> & TableResize;
 
 /** Pairs store a separate record for each target and have no numeric columns. */
 export type RelationSchema = SoASchema | (() => object | null) | Record<string, never>;
@@ -404,7 +438,7 @@ export type SchemaCursor<S extends Schema> = S extends AoSFactory
 
 /** The same for a trait that is only read. */
 export type ReadonlySchemaCursor<S extends Schema> = S extends AoSFactory
-  ? Readonly<ReturnType<S>>
+  ? ReadonlyValue<ReturnType<S>>
   : S extends Record<string, never>
     ? undefined
     : {

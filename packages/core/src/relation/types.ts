@@ -6,7 +6,11 @@ import type { Query, QueryParameter } from '../query/types';
 import type {
   AoSFactory,
   CheckTuples,
+  Norm,
   RequiredField,
+  ResizableTable,
+  RowColumns,
+  RowSchema,
   Schema,
   RelationSchema,
 } from '../storage/types';
@@ -24,14 +28,16 @@ export type RelationInputTarget =
 /**
  * The store values a pair takes on add. Required fields must be present and the rest fall back to
  * defaults. A factory store lays the values over its own record, and a required store takes the
- * record itself.
+ * record itself. A table starts empty.
  */
 type RelationInit<T extends Trait = Trait> =
   T extends Trait<infer S extends Schema>
     ? S extends RequiredField
       ? ReturnType<S>
       : S extends AoSFactory
-        ? Partial<ReturnType<S>>
+        ? ReturnType<S> extends ResizableTable
+          ? never
+          : Partial<ReturnType<S>>
         : TraitInit<S>
     : never;
 
@@ -135,12 +141,19 @@ export interface OrderedRelation<T extends Trait = Trait> extends Trait<
   };
 }
 
-export type RelationDefinition<S extends RelationSchema> = {
+/** What a pair stores. In brackets, a schema describes a row of a table that the pair owns. */
+export type RelationStore = RelationSchema | readonly [RowSchema];
+
+export type RelationRecord<S extends RelationStore> = S extends readonly [infer R extends RowSchema]
+  ? () => ResizableTable<RowColumns<Norm<R>>>
+  : S;
+
+export type RelationDefinition<S extends RelationStore> = {
   exclusive?: boolean;
   autoDestroy?: 'orphan' | 'source' | 'target';
   /** @deprecated Use `autoDestroy: 'orphan'` instead */
   autoRemoveTarget?: boolean;
-  store?: S & CheckTuples<S>;
+  store?: S & (S extends readonly [infer R] ? readonly [CheckTuples<R>] : CheckTuples<S>);
 };
 
 /**

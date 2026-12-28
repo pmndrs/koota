@@ -4,7 +4,7 @@ import { compileFunction } from '../compile-function';
 import { ENTITY_ID_MASK } from '../entity/handle';
 import { NumericField } from './numeric';
 import { getStride } from './schema';
-import { $pages, createPage } from './stores';
+import { $pages } from './stores';
 import type { Trait } from '../trait/types';
 import type { CursorCompiler, CursorKind, CursorSet, Schema } from './types';
 
@@ -195,10 +195,7 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
       if (tableReader === undefined) {
         const source = this.compile('record', 'store', 'tp', 'row');
         const first = JSON.stringify(keys[0]);
-        const bound = new Map<string, unknown>([
-          ['$pages', $pages],
-          ['createPage', createPage],
-        ]);
+        const bound = new Map<string, unknown>([['$pages', $pages]]);
         tableReader = compileOnce<CursorCompiler['createTableReader']>(
           `
           ${createCursorClassSource(bound, 'Read', keys, strides, columns, prefix, 'read')}
@@ -272,10 +269,7 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
       // Scalar fields of a growing table share one page with tables. Other columns bind directly.
       if (columns.some((column, k) => column.growing && strides[k] === 0)) {
         hoist = `var ${cursor}pages = ${store}[$pages];`;
-        bind.push(
-          `var ${cursor}page = ${cursor}pages[${page}] ??= createPage(${store}, ${page});`,
-          `${cursor}.${prefix}page = ${cursor}page;`
-        );
+        bind.push(`${cursor}.${prefix}page = ${cursor}pages[${page}];`);
       }
       keys.forEach((key, k) => {
         const column = `${store}[${JSON.stringify(key)}][${page}]`;

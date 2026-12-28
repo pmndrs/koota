@@ -14,10 +14,11 @@ export const syncPoints = system((world) => {
   const particles = world.query(R(Position, Size, Color));
 
   // Each column is already in its attribute's layout, so a table copies over in three blocks.
-  for (const [positions, sizes, colors, { count }, offset] of particles.tables()) {
-    position.array.set(positions.value.subarray(0, count * 3), offset * 3);
-    size.array.set(sizes.value.subarray(0, count), offset);
-    color.array.set(colors.rgba.subarray(0, count * 4), offset * 4);
+  for (const { table, offset } of particles.tables()) {
+    const [positions, sizes, colors] = table.columns;
+    position.array.set(positions.value.subarray(0, table.count * 3), offset * 3);
+    size.array.set(sizes.value.subarray(0, table.count), offset);
+    color.array.set(colors.rgba.subarray(0, table.count * 4), offset * 4);
   }
 
   points.geometry.setDrawRange(0, particles.length);

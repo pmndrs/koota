@@ -663,6 +663,49 @@ describe('module updates', () => {
     world.destroy();
   });
 
+  it('keeps the rows of owned tables through an edit and gives new ones the edited defaults', () => {
+    const module = moduleScope();
+    const world = createWorld();
+    function load(schema: any) {
+      const edit = module.load();
+      const Items = edit.wrap('Items', 'trait', trait)([schema]);
+      edit.commit();
+      return Items as any;
+    }
+    const Items = load({ tags: () => [], size: f32(1) });
+    const first = world.spawn(Items);
+    const table = first.get(Items) as any;
+    table.resize(1);
+    expect(load({ tags: () => [], size: f32(2) })).toBe(Items);
+    expect(first.get(Items)).toBe(table);
+    table.resize(2);
+    expect(Array.from(table.columns.size.subarray(0, 2))).toEqual([1, 2]);
+    const second = world.spawn(Items).get(Items) as any;
+    second.resize(1);
+    expect(second.columns.size[0]).toBe(2);
+    expect(() => load({ tags: () => [], width: f32(2) })).toThrow('fields of an owned table');
+    world.destroy();
+  });
+
+  it('keeps the rows of tables that pairs own', () => {
+    const module = moduleScope();
+    const world = createWorld();
+    function load(cost: number) {
+      const edit = module.load();
+      const Path = edit.wrap('Path', 'relation', relation)({ store: [{ cost }] });
+      edit.commit();
+      return Path;
+    }
+    const Path = load(1);
+    const goal = world.spawn();
+    const path = world.spawn(Path(goal)).get(Path(goal))!;
+    path.resize(1);
+    expect(load(2)).toBe(Path);
+    path.resize(2);
+    expect(path.columns.cost).toEqual([1, 2]);
+    world.destroy();
+  });
+
   it('refreshes a relation factory when the values it captures change', () => {
     const module = moduleScope();
     function load(speed: number) {
@@ -755,7 +798,7 @@ describe('field migration', () => {
       world.set(body, Heat, { limit: 20 });
       if (i < 2) expect(body.get(Heat).limit).toBe(20);
       expect(get(body).limit).toBe(20);
-      expect(world.query(Heat).tables()[0][0]).toHaveProperty('limit.0', 20);
+      expect(world.query(Heat).tables()[0].table.columns).toHaveProperty('limit.0', 20);
       expect(get(body).value).toBe(i + 1);
       world.destroy();
     }
@@ -826,7 +869,7 @@ describe('field migration', () => {
           args[0].y += 1;
         });
         expect(world.get(entity, Position)).toHaveProperty('y', 43);
-        if (storage === 'table') expect((view.tables()[0][0] as any).y[0]).toBe(43);
+        if (storage === 'table') expect((view.tables()[0].table.columns as any).y[0]).toBe(43);
         const next = world.spawn(Position);
         expect(world.get(next, Position)).toEqual({ x: 7, xy: [1, 1], y: 42 });
         const Extra = trait();

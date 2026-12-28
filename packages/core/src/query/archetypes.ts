@@ -48,7 +48,7 @@ export function joinArchetypes(ctx: WorldContext, query: QueryInstance) {
  */
 export function releaseQueryTables(ctx: WorldContext, retired: Archetype[]) {
   if (retired.length === 0) return;
-  for (const { id } of retired) ctx.tableHandles[id] = undefined;
+  for (const { id } of retired) ctx.archetypeHandles[id] = undefined;
   for (const query of ctx.queriesHashMap.values()) {
     for (const { layout } of query.viewBindings) {
       const byId = layout?.tables?.byId;

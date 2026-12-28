@@ -124,7 +124,12 @@ group(`movement ${COUNT} @query @query-walk @movement`, () => {
     world.add(Time);
     const query = createQuery(Position, Read(Velocity, Global(Time)));
     yield () => {
-      for (const [position, velocity, time, { count }] of world.query(query).tables()) {
+      for (const {
+        table,
+        globals: [time],
+      } of world.query(query).tables()) {
+        const [position, velocity] = table.columns;
+        const count = table.count;
         for (let row = 0; row < count; row++) {
           position.x[row] += velocity.x[row] * time.delta;
           position.y[row] += velocity.y[row] * time.delta;
@@ -138,10 +143,9 @@ group(`movement ${COUNT} @query @query-walk @movement`, () => {
 /** The same counted loop over two interleaved float32 columns. */
 group(`typed movement ${COUNT} @query-walk @table-loop`, () => {
   function move(
-    position: { xy: Float32Array },
-    velocity: { xy: ArrayLike<number> },
     { count }: { count: number },
-    _offset?: number
+    position: { xy: Float32Array },
+    velocity: { xy: ArrayLike<number> }
   ) {
     const p = position.xy;
     const v = velocity.xy;
@@ -154,7 +158,7 @@ group(`typed movement ${COUNT} @query-walk @table-loop`, () => {
     const table = { count: COUNT };
     let steps = 0;
     yield () => {
-      move(position, velocity, table);
+      move(table, position, velocity);
       steps++;
     };
     assert.equal(position.xy[COUNT * 2 - 1], steps * 0.5);
@@ -169,7 +173,7 @@ group(`typed movement ${COUNT} @query-walk @table-loop`, () => {
     let last = world.spawn(Position, Velocity);
     for (let i = 1; i < COUNT; i++) last = world.spawn(Position, Velocity);
     const moveTables = () => {
-      for (const entry of moving.tables()) move(...entry);
+      for (const { table } of moving.tables()) move(table, ...table.columns);
     };
     let steps = 0;
     yield () => {

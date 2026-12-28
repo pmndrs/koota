@@ -1,4 +1,4 @@
-import { Global, R, system } from 'koota';
+import { Global, R, Self, system } from 'koota';
 import { Time } from '../time/traits';
 import { particleActions } from './actions';
 import { GRAVITY } from './config';
@@ -15,54 +15,50 @@ import {
 
 export const applyGravity = system((world) => {
   const falling = world.query(Velocity, R(Global(Time)));
-  for (const [{ value: velocity }, { delta }, { count }] of falling.tables()) {
-    for (let row = 0; row < count; row++) velocity[row * 2 + 1] -= GRAVITY * delta;
+  for (const { table, globals } of falling.tables()) {
+    const { value: velocity } = table.columns;
+    const [{ delta }] = globals;
+    for (let row = 0; row < table.count; row++) velocity[row * 2 + 1] -= GRAVITY * delta;
   }
 });
 
 export const applyFlutter = system((world) => {
-  const fluttering = world.query(Velocity, Flutter, R(Global(Time)));
-  for (const [{ value: velocity }, flutter, { delta }, { count }] of fluttering.tables()) {
-    for (let row = 0; row < count; row++) {
-      const v = row * 2;
-      const vy = velocity[v + 1];
-      // Catch the air near the apex and on descent so fluttering ribbons hang and drift down.
-      if (vy >= 40) continue;
-      const phase = (flutter.phase[row] + delta) % 1;
-      flutter.phase[row] = phase;
-      const wave = phase < 0.5 ? phase * 4 - 1 : 3 - phase * 4;
-      const damp = Math.max(0, 1 - flutter.drag[row] * delta);
-      velocity[v] = velocity[v] * damp + wave * flutter.sway[row] * delta;
-      velocity[v + 1] = vy * damp;
-    }
-  }
+  world.query(Velocity, Flutter, R(Global(Time))).each(({ value: velocity }, flutter, { delta }) => {
+    const vy = velocity.$1;
+    // Catch the air near the apex and on descent so fluttering ribbons hang and drift down.
+    if (vy >= 40) return;
+    const phase = (flutter.phase + delta) % 1;
+    flutter.phase = phase;
+    const wave = phase < 0.5 ? phase * 4 - 1 : 3 - phase * 4;
+    const damp = Math.max(0, 1 - flutter.drag * delta);
+    velocity.$0 = velocity.$0 * damp + wave * flutter.sway * delta;
+    velocity.$1 = vy * damp;
+  });
 });
 
 export const updateShimmer = system((world) => {
-  const shimmering = world.query(Size, Color, Shimmer, R(Global(Time)));
-  for (const [size, color, shimmer, { delta }, { count }] of shimmering.tables()) {
-    for (let row = 0; row < count; row++) {
-      const phase = (shimmer.phase[row] + shimmer.speed[row] * delta) % 1;
-      shimmer.phase[row] = phase;
-      const pulse = phase < 0.5 ? phase * 2 : 2 - phase * 2;
-      const glint = pulse * pulse * pulse;
-      size.value[row] = shimmer.base[row] * (0.7 + 0.6 * glint);
-      const flash = glint * 0.65;
-      const r = shimmer.rgb[row * 3];
-      const g = shimmer.rgb[row * 3 + 1];
-      const b = shimmer.rgb[row * 3 + 2];
-      const c = row * 4;
-      color.rgba[c] = r + (255 - r) * flash;
-      color.rgba[c + 1] = g + (255 - g) * flash;
-      color.rgba[c + 2] = b + (255 - b) * flash;
-    }
-  }
+  world.query(Size, Color, Shimmer, R(Global(Time))).each((size, color, shimmer, { delta }) => {
+    const phase = (shimmer.phase + shimmer.speed * delta) % 1;
+    shimmer.phase = phase;
+    const pulse = phase < 0.5 ? phase * 2 : 2 - phase * 2;
+    const glint = pulse * pulse * pulse;
+    size.value = shimmer.base * (0.7 + 0.6 * glint);
+    const flash = glint * 0.65;
+    const r = shimmer.rgb.$0;
+    const g = shimmer.rgb.$1;
+    const b = shimmer.rgb.$2;
+    color.rgba.$0 = r + (255 - r) * flash;
+    color.rgba.$1 = g + (255 - g) * flash;
+    color.rgba.$2 = b + (255 - b) * flash;
+  });
 });
 
 export const moveParticles = system((world) => {
   const moving = world.query(Position, R(Velocity, Global(Time)));
-  for (const [{ value: position }, { value: velocity }, { delta }, { count }] of moving.tables()) {
-    for (let row = 0; row < count; row++) {
+  for (const { table, globals } of moving.tables()) {
+    const [{ value: position }, { value: velocity }] = table.columns;
+    const [{ delta }] = globals;
+    for (let row = 0; row < table.count; row++) {
       position[row * 3] += velocity[row * 2] * delta;
       position[row * 3 + 1] += velocity[row * 2 + 1] * delta;
     }
@@ -70,16 +66,13 @@ export const moveParticles = system((world) => {
 });
 
 export const markExpiredParticles = system((world) => {
-  const particles = world
+  const { floor } = world.get(ParticleCycle)!;
+  world
     .query(Position, Velocity, Size, Color)
-    .select(R(Position, Global(ParticleCycle)));
-  world.defer(() => {
-    for (const [position, { floor }, { count, entities }] of particles.tables()) {
-      for (let row = 0; row < count; row++) {
-        if (position.value[row * 3 + 1] < floor) entities[row].add(IsExpired);
-      }
-    }
-  });
+    .select(R(Position), Self)
+    .each(({ value: position }, entity) => {
+      if (position.$1 < floor) entity.add(IsExpired);
+    });
 });
 
 export const recycleParticles = system((world) => {

@@ -2,18 +2,17 @@ import type { SparseSet } from '@koota/collections';
 import { compileMarkedRows, readRowMarks } from '../archetype/marks';
 import { compileRowBlocks } from '../archetype/row-blocks';
 import { compileRowLookup } from '../archetype/row-pages';
-import { getArchetypeColumns } from '../archetype/rows';
 import { endDefer } from '../command/buffer';
 import { compileFunction } from '../compile-function';
 import { ENTITY_ID_MASK } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { sameParams } from '../query/query';
 import { requiresTrait } from '../query/sources';
-import { readTable } from '../query/tables';
+import { readArchetype } from '../query/tables';
 import { emptyTargetPage } from '../relation/target-pages';
 import { readAoS } from '../storage/accessors';
 import { compileSparseLoop, compileSparseRecord } from '../storage/cursors';
-import { $pages, createPage } from '../storage/stores';
+import { $pages } from '../storage/stores';
 import {
   compileTableCursor,
   compileTableLoop,
@@ -99,7 +98,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   let tabled = false;
   let paged = false;
   let givesRow = false;
-  let givesTable = false;
+  let givesArchetype = false;
   // Whether every walked trait is read and written through a cursor.
   let cursored = true;
 
@@ -195,8 +194,8 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
       givesRow = true;
       return 'rn';
     }
-    if (part.type === 'table') {
-      givesTable = true;
+    if (part.type === 'archetype') {
+      givesArchetype = true;
       return 'tb';
     }
     if (part.type === 'index') {
@@ -290,20 +289,20 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     globals.push(...globalBind);
   }
   if (countIndex) globals.push('var ordinal = 0;');
-  // The Row term hands over the row as it is and the Table term the table of the run, which is
+  // The Row term hands over the row as it is and the Archetype term the handle of the run, which is
   // read once for all its rows.
-  const placed = givesRow || givesTable;
-  if (givesTable) globals.push('var tb;');
-  const tableOfRun = givesTable ? 'tb = readTable(ctx, pg);' : '';
+  const placed = givesRow || givesArchetype;
+  if (givesArchetype) globals.push('var tb;');
+  const archetypeOfRun = givesArchetype ? 'tb = readArchetype(ctx, pg);' : '';
   const rowOfRun = givesRow ? 'var rn = row;' : '';
-  // A walk by entity finds the row in the row pages. The table is read again when the archetype
-  // is another one than the last entity's.
+  // A walk by entity finds the row in the row pages. It reads the handle again when the
+  // entity belongs to a different archetype.
   const rowsOfEntities = placed
-    ? `var rwp = ctx.archetypes.rows${givesTable ? ', rwa = 0' : ''};`
+    ? `var rwp = ctx.archetypes.rows${givesArchetype ? ', rwa = 0' : ''};`
     : '';
   const rowOfEntity = placed
     ? `var rwe = entity & ${ENTITY_ID_MASK}, rwi = rwp[rwe >>> 10], rws = (rwe & 1023) << 1;
-      ${givesTable ? 'if (rwi[rws] !== rwa) tb = readTable(ctx, (rwa = rwi[rws]));' : ''}
+      ${givesArchetype ? 'if (rwi[rws] !== rwa) tb = readArchetype(ctx, (rwa = rwi[rws]));' : ''}
       ${givesRow ? 'var rn = rwi[rws + 1];' : ''}`
     : '';
   const begin = (kind: CursorKind, rows = rowsOfEntities) => {
@@ -382,7 +381,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     const count = kind === 'plain' && swaps && marks !== null && !countIndex;
     let body = step(kind, rowOfRun, handles === 'row' ? 'entity' : 'members[row]');
     if (count) body += 'ordinal++;';
-    const loop = compileTableRunLoop(table, binds, body, marks, handles, tableOfRun);
+    const loop = compileTableRunLoop(table, binds, body, marks, handles, archetypeOfRun);
     return count ? `var ordinal = 0; ${loop}` : loop;
   };
   const dense = (kind: CursorKind) => `function bind_${kind}(buffers, stores) {
@@ -468,14 +467,14 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     if (typeof part !== 'function' && part.type === 'self') return 'ctx.archetypes.byId[pg].entities';
     if (typeof part !== 'function' && part.type !== 'read') return projectedArgs[j];
     const k = column++;
-    return `kp${k}[pg] ?? getArchetypeColumns(held[${k}], pg)`;
+    return `kp${k}[pg]`;
   });
   const columns = (
     name: string,
     rows: string,
     given: string
   ) => `function bind_${name}(buffers, stores) {
-    var walked = buffers.binding.written, held = buffers.binding.instances;
+    var walked = buffers.binding.written;
     var tested = [];
     ${traits.map((_, j) => `var kp${j} = stores[${j}][$pages];`).join(' ')}
     return function ${name}(ctx, kernel, runs) {
@@ -566,12 +565,10 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     'endEach',
     'guardWalk',
     'callTrackWalk',
-    'readTable',
+    'readArchetype',
     'commitGlobal',
     'commitAtomicGlobal',
     '$pages',
-    'createPage',
-    'getArchetypeColumns',
     'readRowMarks',
     `
   // iterators ${iteratorSerial++}
@@ -604,12 +601,10 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     endEach,
     guardWalk,
     callTrackWalk,
-    readTable,
+    readArchetype,
     commitGlobal,
     commitAtomicGlobal,
     $pages,
-    createPage,
-    getArchetypeColumns,
     readRowMarks
   ) as ViewIterators;
 }

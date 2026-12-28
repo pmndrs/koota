@@ -1,8 +1,6 @@
-import { R, Self, type Entity, type World } from 'koota';
-import type { Vec3 } from 'math';
+import { Index, R, Self, type World } from 'koota';
 import { Position, Velocity } from '../boids/traits';
-
-export type GridBoid = { entity: Entity; position: Vec3; cell: number };
+import { NeighborGrid } from './traits';
 
 export function buildNeighborGrid(world: World, radius: number) {
   const cellSize = Math.abs(radius) || 1;
@@ -11,19 +9,22 @@ export function buildNeighborGrid(world: World, radius: number) {
   let minY = Infinity;
   let maxY = -Infinity;
   let minZ = Infinity;
-  const boids: GridBoid[] = [];
-  world
-    .query(R(Position), Velocity)
-    .select(R(Position), Self)
-    .each(({ value: position }, entity) => {
-      const { $0: x, $1: y, $2: z } = position;
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-      if (z < minZ) minZ = z;
-      boids.push({ entity, position: [x, y, z], cell: 0 });
-    });
+  const grid = world.get(NeighborGrid)!;
+  const { boids } = grid;
+  const flock = world.query(Position, Velocity).select(R(Position), Self, Index);
+  boids.resize(flock.length);
+  const { entity, x, y, z, cell } = boids.columns;
+  flock.each(({ value }, bird, row) => {
+    entity[row] = bird;
+    x[row] = value.$0;
+    y[row] = value.$1;
+    z[row] = value.$2;
+    if (x[row] < minX) minX = x[row];
+    if (x[row] > maxX) maxX = x[row];
+    if (y[row] < minY) minY = y[row];
+    if (y[row] > maxY) maxY = y[row];
+    if (z[row] < minZ) minZ = z[row];
+  });
 
   // Leave a one-cell border on every side for neighboring buckets.
   const left = Math.floor(minX / cellSize) - 1;
@@ -31,20 +32,28 @@ export function buildNeighborGrid(world: World, radius: number) {
   const width = Math.floor(maxX / cellSize) - left + 2;
   const back = Math.floor(minZ / cellSize) - 1;
   const layer = width * (Math.floor(maxY / cellSize) - bottom + 2);
-  const cells: GridBoid[][] = [];
-  for (const boid of boids) {
-    const x = Math.floor(boid.position[0] / cellSize) - left;
-    const y = Math.floor(boid.position[1] / cellSize) - bottom;
-    const z = Math.floor(boid.position[2] / cellSize) - back;
-    boid.cell = z * layer + y * width + x;
+  const cells: number[][] = [];
+  for (let row = 0; row < boids.count; row++) {
+    const cx = Math.floor(x[row] / cellSize) - left;
+    const cy = Math.floor(y[row] / cellSize) - bottom;
+    const cz = Math.floor(z[row] / cellSize) - back;
+    cell[row] = cz * layer + cy * width + cx;
+    cells[cell[row]] ??= [];
+  }
+
+  // Only occupied cells need a list. Insert candidates in flock order to break ties consistently.
+  for (let row = 0; row < boids.count; row++) {
+    const at = cell[row];
     for (let dz = -1; dz <= 1; dz++) {
       for (let dy = -1; dy <= 1; dy++) {
         for (let dx = -1; dx <= 1; dx++) {
-          (cells[boid.cell + dz * layer + dy * width + dx] ??= []).push(boid);
+          cells[at + dz * layer + dy * width + dx]?.push(row);
         }
       }
     }
   }
 
-  return { boids, cells, radius };
+  grid.cells = cells;
+  grid.radius = radius;
+  world.changed(NeighborGrid);
 }

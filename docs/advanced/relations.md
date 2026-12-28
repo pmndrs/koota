@@ -72,6 +72,15 @@ holder.has(Holds(target)) // true
 holder.add(Holds(target))
 ```
 
+Wrap the store schema in brackets to give each pair a [table as its record](../trait/introduction.md#tables-as-records). The table starts empty.
+
+```js
+const Path = relation({ store: [{ point: f32([0, 0]), cost: f32(0) }] })
+
+walker.add(Path(goal))
+walker.get(Path(goal)).resize(20)
+```
+
 A relation without a store has no record, so `get` returns `undefined` for its pairs. Check for a pair with `has`.
 
 ## Auto destroy

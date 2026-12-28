@@ -1,6 +1,5 @@
-import { Global, Not, R, system } from 'koota';
-import { Circle, Position, Velocity } from '../../bodies/traits';
-import { Repulse } from '../../repulsors/traits';
+import { Global, R, system } from 'koota';
+import { visitBodies } from '../bodies';
 import { WebGPURenderer } from './traits';
 
 export const uploadBodies = system((world) => {
@@ -13,26 +12,25 @@ export const uploadBodies = system((world) => {
     maxBodies,
     maxRepulsors,
   } = renderer;
-  const bodies = world.query(R(Position, Velocity, Circle), Not(Repulse));
-  const repulsors = world.query(R(Position, Circle, Repulse));
-  renderer.bodyCount = Math.min(bodies.length, maxBodies);
-  renderer.repulsorCount = Math.min(repulsors.length, maxRepulsors);
+  renderer.bodyCount = 0;
+  renderer.repulsorCount = 0;
 
   // Destination offsets are bytes. Source lengths count float32 elements.
-  for (const [position, velocity, circle, { count }, offset] of bodies.tables()) {
-    const rows = Math.min(count, maxBodies - offset);
-    if (rows <= 0) continue;
-    queue.writeBuffer(positions, offset * 8, position.xy, 0, rows * 2);
-    queue.writeBuffer(velocities, offset * 8, velocity.xy, 0, rows * 2);
-    queue.writeBuffer(radii, offset * 4, circle.radius, 0, rows);
-  }
-
-  for (const [position, circle, , { count }, offset] of repulsors.tables()) {
-    const rows = Math.min(count, maxRepulsors - offset);
-    if (rows <= 0) continue;
-    queue.writeBuffer(positions, (maxBodies + offset) * 8, position.xy, 0, rows * 2);
-    queue.writeBuffer(radii, (maxBodies + offset) * 4, circle.radius, 0, rows);
-  }
+  visitBodies(world, ({ columns: { position, velocity, radius }, count }, repulsor) => {
+    const offset = repulsor ? maxBodies + renderer.repulsorCount : renderer.bodyCount;
+    const available = repulsor
+      ? maxRepulsors - renderer.repulsorCount
+      : maxBodies - renderer.bodyCount;
+    const rows = Math.min(count, available);
+    if (rows === 0) return;
+    queue.writeBuffer(positions, offset * 8, position, 0, rows * 2);
+    queue.writeBuffer(radii, offset * 4, radius, 0, rows);
+    if (repulsor) renderer.repulsorCount += rows;
+    else {
+      queue.writeBuffer(velocities, offset * 8, velocity, 0, rows * 2);
+      renderer.bodyCount += rows;
+    }
+  });
 });
 
 export const renderBodies = system((world) => {

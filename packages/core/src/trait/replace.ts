@@ -15,16 +15,25 @@ import {
 import { retireQueryLookups } from '../query/archetypes';
 import { grantTableAccess } from '../storage/entity-access';
 import { fieldDefault, NumericField } from '../storage/numeric';
+import { createTableFactory, type TableFactory } from '../storage/owned-table';
 import { isRequired } from '../storage/schema';
-import { allocateColumns, createColumnSet, createTableStore } from '../storage/table';
-import type { EntityAccess, Store, TraitSchema, TraitStorage } from '../storage/types';
+import { reserveArchetypeColumns, createColumnSet, createTableStore } from '../storage/table';
+import type { EntityAccess, RowSchema, Store, TraitSchema, TraitStorage } from '../storage/types';
 import type { WorldContext } from '../world/types';
 import { holdsTrait } from './membership';
 import { ensureSharedStore } from './shared-records';
 import { applyStorage, signalStorage, trait, type WritableContext } from './trait';
 import type { Trait } from './types';
 
-export function replaceableTrait(input?: TraitSchema, storage?: TraitStorage) {
+export function replaceableTrait(input?: TraitSchema | readonly [RowSchema], storage?: TraitStorage) {
+  if (Array.isArray(input)) {
+    const value = trait(input as unknown as TraitSchema);
+    if (storage !== undefined) value.setStorage(storage);
+    return {
+      value,
+      prepare: (next: unknown, label: string) => prepareRowEdit(value, next, label),
+    };
+  }
   if (typeof input === 'function' && !isRequired(input)) {
     let initialize = input;
     const value = trait(() => initialize());
@@ -41,7 +50,7 @@ export function replaceableTrait(input?: TraitSchema, storage?: TraitStorage) {
     };
   }
 
-  const value = trait(input ?? {});
+  const value = trait((input as TraitSchema) ?? {});
   if (storage !== undefined) value.setStorage(storage);
   const context = value[$internal] as WritableContext;
   const worlds = new Set<WeakRef<WorldContext>>();
@@ -54,6 +63,20 @@ export function replaceableTrait(input?: TraitSchema, storage?: TraitStorage) {
       return prepareTraitReplacement(value, next, label, worlds);
     },
   };
+}
+
+/** Tables keep their rows and give new ones the edited defaults. */
+export function prepareRowEdit(current: Trait, next: unknown, label: string) {
+  if (!Array.isArray(next)) throw new IncompatibleEdit(`${label} changed from an owned table.`);
+  const { row } = current.schema as unknown as TableFactory;
+  const edited = createTableFactory(next as unknown as [RowSchema]).row;
+  const names = Object.keys(edited);
+  if (
+    names.length !== Object.keys(row).length ||
+    !names.every((name) => Object.hasOwn(row, name) && compatible(row[name], edited[name]))
+  )
+    throw new IncompatibleEdit(`${label}: the fields of an owned table changed.`);
+  return () => void Object.assign(row, edited);
 }
 
 function compatible(a: unknown, b: unknown): boolean {
@@ -153,7 +176,8 @@ function prepareTraitReplacement(
     for (const node of nodes) {
       if (instance.splits) {
         if (!instance.inArchetype[node.id] || !node.capacity) continue;
-        allocateColumns({ ...instance, schema: fields, store }, node.id, node.capacity, 0);
+        const slot = node.columns.starts[node.instances.indexOf(instance)];
+        reserveArchetypeColumns({ ...instance, schema: fields, store }, node.id, node.capacity, slot);
       }
       for (const [row, entity] of node.entities.entries()) {
         const id = getEntityId(entity);

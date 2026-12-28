@@ -209,8 +209,10 @@ moving.each((position, velocity, time) => {
 })
 
 // The same selection as columns, one entry per table
-for (const [position, velocity, time, { count }] of moving.tables()) {
-  for (let row = 0; row < count; row++) position.x[row] += velocity.x[row] * time.delta
+for (const { table, globals } of moving.tables()) {
+  const [position, velocity] = table.columns
+  const [time] = globals
+  for (let row = 0; row < table.count; row++) position.x[row] += velocity.x[row] * time.delta
 }
 ```
 
@@ -221,15 +223,15 @@ for (const [position, velocity, time, { count }] of moving.tables()) {
 > - `Read` is faster when the trait is observed by `onChange`, `Changed` or `Where`. For other traits the walk runs at the same speed.
 > - `Read` is ignored inside `Not`, `Or` and tracking modifiers.
 
-## Row and Table
+## Row and Archetype
 
-The `Row` term hands `each` and `get` an entity's row in its table, as a number. The `Table` term hands them the table itself, which is the one [`tables()`](../query/introduction.md#whole-tables) hands out.
+The `Row` term hands `each` and `get` an entity's row in its table, as a number. The `Archetype` term gives the same handle as the `archetype` field in [`tables()`](../query/introduction.md#whole-tables) for those rows.
 
 ```js
-import { Row, Self, Table } from 'koota'
+import { Row, Self, Archetype } from 'koota'
 
-world.query(Position, Table, Row, Self).each((position, table, row, entity) => {
-  table.entities[row] === entity // true
+world.query(Position, Archetype, Row, Self).each((position, archetype, row, entity) => {
+  archetype.entities[row] === entity // true
 })
 ```
 
@@ -250,30 +252,31 @@ const bodies = world.query(Position, Mass)
 const starts = []
 
 // The offset counts the rows of earlier tables, so the tables pack back to back
-for (const [, mass, { id, count }, offset] of bodies.tables()) {
-  starts[id] = offset
-  for (let row = 0; row < count; row++) masses[offset + row] = mass.value[row]
+for (const { table, archetype, offset } of bodies.tables()) {
+  const [, mass] = table.columns
+  starts[archetype.id] = offset
+  for (let row = 0; row < table.count; row++) masses[offset + row] = mass.value[row]
 }
 
-world.query(IsActive, Position, Mass, Table, Row).each((position, mass, table, row) => {
-  position.x += forces[starts[table.id] + row] / mass.value
+world.query(IsActive, Position, Mass, Archetype, Row).each((position, mass, archetype, row) => {
+  position.x += forces[starts[archetype.id] + row] / mass.value
 })
 ```
 
-`get` hands over the row or the table of one entity, alone or beside its traits.
+`get` hands over the row or the archetype of one entity, alone or beside its traits.
 
 ```js
 const row = bodies.select(Row).get(entity)
-const [position, table, at] = bodies.select(Position, Table, Row).get(entity)
+const [position, archetype, at] = bodies.select(Position, Archetype, Row).get(entity)
 ```
 
 > [!NOTE]
 >
-> - `Row` and `Table` only select. The entities are the ones the other parameters match, in any query or ordered relation.
-> - A row is unique only within its table. Select `Table` beside it in a query that can match more than one.
+> - `Row` and `Archetype` only select. The entities are the ones the other parameters match, in any query or ordered relation.
+> - A row is unique only within its table. Select `Archetype` beside it in a query that can match more than one.
 > - Both are good until entities enter, leave or move, which a walk holds off until it ends.
-> - A table is the same object in every query that holds it. Its offset belongs to one query's `tables()`, so keep the offsets of the query that laid out your data.
-> - `tables()` hands out neither, since each entry already holds its table.
+> - Every projection of the same rows shares its `archetype` handle. The `offset` depends on the query, so keep the offsets of the query that laid out your data.
+> - Neither term adds a column. Read `archetype.entities[row]` to find the entity when iterating `tables()`.
 
 ## Tracking modifiers
 

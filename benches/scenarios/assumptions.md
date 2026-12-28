@@ -27,8 +27,8 @@ Start with the frame, then check the parts. Each runs in its own warmed world, s
 
 - **Movement** always runs three walks. A similar time increase with 1 in 16 moving and all moving suggests startup cost. A larger increase at 12 kinds suggests table switches.
 - **Unit lookup** should stay level across kinds. It reads by entity without walking.
-- **N-body** compares `each` with direct `tables()` access. A widening gap points to iterator overhead.
-- **Neighbors** compares `entity.get`, `world.get` and `view.get` on the same workload. Both Neighbors and N-body recycle ids before timing so reads cannot rely on spawn order.
+- **N-body** compares `each`, direct `tables()` access and a single table owned by the world. All three compute the same accelerations from the same positions.
+- **Neighbors** compares `entity.get`, `world.get` and `view.get` with the same spatial index. The world owns the bucket and particle order tables. Both Neighbors and N-body recycle ids before timing so reads cannot rely on spawn order.
 
 ### Composition and storage
 

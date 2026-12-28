@@ -4,7 +4,7 @@ import { compileFunction } from '../compile-function';
 import { ENTITY_ID_MASK } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { requiresTrait } from '../query/sources';
-import { readTable } from '../query/tables';
+import { readArchetype } from '../query/tables';
 import { readAoS } from '../storage/accessors';
 import { notifyTraitChanged } from '../trait/hooks';
 import { isMovable, storageEpoch } from '../trait/trait';
@@ -17,7 +17,7 @@ import type { Lookup, LookupView } from './types';
  * the selected traits: a cursor for a schema trait and the stored value for any other. An
  * entity's row names its archetype and its place there, which the lookup finds once for every
  * selected table trait. A trait stored by entity id is found at the entity's id. A selected Row
- * is that same place and a selected Table the table of that archetype.
+ * is that same place and a selected Archetype its handle.
  *
  * There is no callback to end after and no walk to hold structural changes back. A cursor names
  * a row and writes in place, so it stands for its entity until the next lookup on the view or
@@ -49,7 +49,7 @@ export function createLookup(view: LookupView): Lookup {
   const scope = binding.scope!;
   if (binding.epoch !== storageEpoch) refreshViewBinding(binding);
   // Whether each selected trait is only read, in trait order, and what each value handed over is:
-  // a trait by its place among them, -1 for the row or -2 for the table. Self and Index belong
+  // a trait by its place among them, -1 for the row or -2 for the archetype. Self and Index belong
   // only to each.
   const reads: boolean[] = [];
   const places: number[] = [];
@@ -58,12 +58,13 @@ export function createLookup(view: LookupView): Lookup {
       places.push(reads.length);
       reads.push(typeof part !== 'function');
     } else if (part.type === 'row') places.push(-1);
-    else if (part.type === 'table') places.push(-2);
+    else if (part.type === 'archetype') places.push(-2);
     else if ('instance' in part && part.type !== 'globalAbsent') return unreadable;
   }
   if (places.length === 0) return unreadable;
 
-  let key = places.map((place) => (place >= 0 ? '' : place === -1 ? 'row' : 'table')).join('|') + ':';
+  let key =
+    places.map((place) => (place >= 0 ? '' : place === -1 ? 'row' : 'archetype')).join('|') + ':';
   const guaranteed: boolean[] = [];
   const bound: unknown[] = [];
   for (let i = 0; i < traits.length; i++) {
@@ -102,7 +103,7 @@ export function createLookup(view: LookupView): Lookup {
     renewLookup,
     memberError,
     missingError,
-    readTable,
+    readArchetype,
     ...bound
   );
 }
@@ -153,7 +154,16 @@ function ensureLookupFactory(
 ): LookupFactory {
   let factory = factories.get(key);
   if (factory !== undefined) return factory;
-  const names = ['ctx', 'rows', 'view', 'state', 'renew', 'memberError', 'missingError', 'readTable'];
+  const names = [
+    'ctx',
+    'rows',
+    'view',
+    'state',
+    'renew',
+    'memberError',
+    'missingError',
+    'readArchetype',
+  ];
   const checks: string[] = [];
   const hoist: string[] = [];
   const written: number[] = [];
@@ -163,7 +173,7 @@ function ensureLookupFactory(
   const watched: string[] = [];
   const values: string[] = [];
   const watchedValues: string[] = [];
-  // The row and the table are found as a table trait's row is.
+  // A row lookup gives both the archetype and the row.
   let tables = places.some((place) => place < 0);
   let sparse = false;
   let canMove = false;
@@ -218,7 +228,7 @@ function ensureLookupFactory(
   const offset = '(entity & 1023)';
   // What is handed over, in selection order. A cursor is held for good.
   const handOver = (values: string[]) => (place: number) =>
-    place === -1 ? 'row' : place === -2 ? 'readTable(ctx, ta)' : values[place];
+    place === -1 ? 'row' : place === -2 ? 'readArchetype(ctx, ta)' : values[place];
   const handed = places.map(handOver(values));
   const handedWatched = places.map(handOver(watchedValues));
   const kept = places.map((place) => place >= 0 && instances[place].context.cursor !== undefined);

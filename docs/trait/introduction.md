@@ -234,6 +234,52 @@ const store = [
 const Mesh = trait(() => new THREE.Mesh())
 ```
 
+### Tables as records
+
+An entity keeps its identity even when its row moves. Tracking that identity costs time and memory. In a fixed grid, coordinates already identify each cell, so one entity can represent the whole grid.
+
+With `trait(schema)`, each record holds one row. With `trait([schema])`, each record holds a whole table.
+
+```js
+const Cells = trait([{ heat: f32(0) }])
+const grid = world.spawn(Cells)
+const cells = grid.get(Cells)
+
+const width = 64
+cells.resize(width * width)
+cells.columns.heat[5 * width + 3] = 1 // Cell (3, 5)
+grid.changed(Cells) // Notify subscribers after writing
+```
+
+A query for `Cells` visits grids. Use an entity per cell when cells need their own traits, relations or events.
+
+`get` returns the live table. Its rows stay in place when the grid changes archetypes. A [relation pair](../advanced/relations.md#relations-with-data) can also have a table as its record.
+
+- `resize(count)` keeps existing rows and fills new ones with their defaults. Append a row with `cells.resize(cells.count + 1)`. Growth can replace the arrays, so read them from `columns` again after resizing.
+- Only rows below `count` are occupied. `revision` advances when the row count changes. As with [`tables()`](../query/introduction.md#whole-tables), a typed array can start partway into its buffer.
+- `structuredClone(cells)` copies the data for a save. The copy has no `resize` method.
+
+Use `TraitRecord<typeof Cells>` for this grid’s table and `ResizableTable` for a helper that resizes any table. A helper that takes a `Table` can work on the same columns from either a query or a trait record.
+
+```ts
+import { type Columns, type Table, f32, trait } from 'koota'
+
+const schema = { heat: f32(0) }
+const Cell = trait(schema)
+const Cells = trait([schema])
+
+function clear({ count, columns }: Table<Columns<typeof Cell>>) {
+  columns.heat.fill(0, 0, count)
+}
+
+for (const { table } of world.query(Cell).tables()) clear(table)
+const grid = world.spawn(Cells)
+const cells = grid.get(Cells)!
+cells.resize(64 * 64)
+clear(cells)
+grid.changed(Cells)
+```
+
 ## Storage
 
 A trait's storage decides where its records live. Koota chooses between two strategies.

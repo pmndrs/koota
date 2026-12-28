@@ -17,6 +17,7 @@ export { getEntityId, unpackEntity } from './entity/handle';
 export {
   createAdded,
   createChanged,
+  Archetype,
   Global,
   Index,
   Not,
@@ -25,7 +26,6 @@ export {
   Read as R,
   Row,
   Self,
-  Table,
   Where,
 } from './query/modifiers';
 export { $modifier, $query, createQuery } from './query/query';
@@ -50,13 +50,13 @@ export type {
   QueryUnsubscriber,
   QueryHash,
   ValuePredicate,
+  ArchetypeModifier,
   GlobalModifier,
   IndexModifier,
   ReadModifier,
   ReadTerm,
   RowModifier,
   SelfModifier,
-  TableModifier,
 } from './query/types';
 export { $identifier, $identifierPair, identifier } from './identifier/identifier';
 export type {
@@ -87,7 +87,7 @@ export { record } from './trait/record';
 export { trait } from './trait/trait';
 export { fromStandardSchema } from './storage/from-standard-schema';
 export { required } from './storage/schema';
-export { setColumnStagger } from './storage/stores';
+export { setColumnStagger } from './storage/columns';
 export {
   f16,
   f32,
@@ -122,9 +122,12 @@ export type {
   Norm,
   ReadonlyTupleCursor,
   RequiredField,
+  ResizableTable,
+  RowSchema,
   Schema,
   Store,
   StoreType,
+  Table,
   TraitStorage,
   TupleCursor,
 } from './storage/types';

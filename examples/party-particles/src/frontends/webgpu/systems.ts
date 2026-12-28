@@ -19,10 +19,11 @@ export const uploadParticles = system((world) => {
 
   // Each column is already in its buffer's layout. Destination offsets are bytes and source
   // lengths count elements.
-  for (const [position, size, color, { count }, offset] of particles.tables()) {
-    queue.writeBuffer(positions, offset * 12, position.value, 0, count * 3);
-    queue.writeBuffer(sizes, offset * 4, size.value, 0, count);
-    queue.writeBuffer(colors, offset * 4, color.rgba, 0, count * 4);
+  for (const { table, offset } of particles.tables()) {
+    const [position, size, color] = table.columns;
+    queue.writeBuffer(positions, offset * 12, position.value, 0, table.count * 3);
+    queue.writeBuffer(sizes, offset * 4, size.value, 0, table.count);
+    queue.writeBuffer(colors, offset * 4, color.rgba, 0, table.count * 4);
   }
 });
 

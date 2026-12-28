@@ -97,13 +97,13 @@ export function walkSlots(
   for (const term of terms) {
     const info = module.known(term);
     if (info?.tag) continue;
-    // Self, Index, Row and Table occupy a callback position wherever they appear in the query.
+    // Self, Index, Row and Archetype occupy a callback position wherever they appear in the query.
     if (
       !byRows &&
       (info?.kind === 'Self' ||
         info?.kind === 'Index' ||
         info?.kind === 'Row' ||
-        info?.kind === 'Table')
+        info?.kind === 'Archetype')
     ) {
       if (info.kind === 'Self') entity = callback.params[position];
       position++;

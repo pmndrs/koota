@@ -256,7 +256,7 @@ export function isSelectionModifier(param: QueryParameter): param is SelectionMo
   return (
     isModifier(param) &&
     (param.type === 'row' ||
-      param.type === 'table' ||
+      param.type === 'archetype' ||
       param.type === 'self' ||
       param.type === 'index')
   );

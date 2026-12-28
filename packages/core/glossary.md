@@ -1,35 +1,35 @@
 # Glossary
 
-In Koota, a **world** owns **entities** and their data. For example, each car in a race can be an entity. A car keeps its identity as its **traits** change. All cars share the same `Position` trait definition, and each has its own **record** of coordinates. By default, traits use table **storage**. Cars with the same set of table traits share an **archetype**, even when their positions differ. Some traits have special roles. An **identifier** lets you look up a car by number, a **relation** links it to its driver, and a **machine** defines the allowed transitions between `Ready`, `Racing`, and `Finished`. **Actions** are named operations you bind to a world. For example, a `startRace` action can issue a **command** for each ready car to enter `Racing`. A **hook** can start each car’s timer when it enters that state. A **query** for `Racing`, `Position`, and `Velocity` finds cars across archetypes. Each frame, a movement **system** walks the resulting **view** to update each car’s position using its velocity. When the app is built, a **compiler** can rewrite that system so the same walk takes fewer steps.
+In a race, each car is an **entity**. Two **traits** describe where it is and where it has been. The car’s current position is part of its row in a **table** shared with other cars. The car owns a whole table of past positions, one row per sample.
 
-**[World](src/world/)**. The runtime context that owns a set of entities and their data. Worlds can share trait definitions. Each query runs against one world. By default, worlds share a page table that maps entity pages to their owners. An isolated world has its own page table and entity ID space.
+**[World](../../docs/world/introduction.md)**. A collection of entities and their data. Each entity belongs to one world.
 
-**[Entity](src/entity/)**. An entity is both an identity in a world and a handle for accessing its data. Its identity stays the same as its traits and relations change.
+**[Entity](../../docs/entity/introduction.md)**. A stable identity in a world. Depending on the trait, the same entity can identify one row in a shared table or an entire table of its own.
 
-**[Trait](src/trait/)**. A named kind of data an entity can have. The `Position` **definition** describes its `x` and `y` fields. A **record** holds one entity’s coordinates, such as `{ x: 3, y: 4 }`. A **cursor** is a borrowed position on one entity’s row that reads and writes its fields in place, where a record is a copy of them. For a tag such as `Selected`, presence alone is the data. Trait hooks report an entity gaining, losing or writing a trait. The trait domain chooses each trait’s storage. Other domains tell it how a trait is used, and only the trait domain moves a trait to another storage.
+**[Trait](../../docs/trait/introduction.md)**. A named kind of data an entity can have. A trait’s **definition** describes the data, and a **record** holds one entity’s values. A **tag** expresses a fact by its presence alone, such as eligibility to race.
 
-**[Archetype](src/archetype/)**. A group of entities in a world that share the same set of table traits. Their trait values and sparse traits can differ. Adding or removing a table trait moves an entity to another archetype.
+**[Table](../../docs/query/introduction.md#whole-tables)**. A collection of rows with the same fields, one column per field. An archetype manages a shared table’s rows, one per entity. An entity that owns a whole table manages its rows as one trait value. Those rows have no separate identity.
 
-**[Table](src/query/tables.ts)**. The rows of one archetype. A query hands out the columns of its tables as they are stored. They are good until entities enter, leave or move. Writes to a column are visible immediately and skip change detection.
+**[Archetype](../../docs/advanced/query-modifiers.md#row-and-archetype)**. A group of entities in one world with the same set of table traits. Gaining or losing a table trait changes an entity’s archetype. Changing a trait’s value leaves it in the same group.
 
-**[Storage](src/storage/)**. How a world organizes a trait’s records. With `table` storage, the default, records are grouped by archetype. With `sparse` storage, an entity can gain or lose the trait without changing archetypes. Which one a trait uses is the trait domain’s choice.
+**[Storage](../../docs/trait/introduction.md#storage)**. How a world organizes trait data. Table storage groups records by archetype. An entity can gain or lose a sparse trait without changing archetypes.
 
-**[Relation](src/relation/)**. A directed link from one entity to another. The link can carry its own record, such as the quantity of an item in a particular inventory.
+**[Relation](../../docs/advanced/relations.md)**. A directed link between entities, such as a car’s link to its driver. The link can carry data of its own.
 
-**[Identifier](src/identifier/)**. A namespace of keys for looking up entities in a world. Within a scope, an exclusive identifier gives each key at most one owner. A shared identifier allows several entities to use the same key. A command waiting in the buffer **reserves** the free exclusive keys it assigns, so a lookup resolves them before the command runs.
+**[Identifier](../../docs/advanced/identifiers.md)**. A way to find entities by a key, such as a car’s race number. An exclusive key identifies at most one entity in its scope. A shared key can identify several.
 
-**[Machine](src/machine/)**. A finite state machine, an explicit set of states and the transitions allowed between them. Each state is a trait, and an entity using the machine has exactly one at a time. A **transition** moves it to another state, and a query can match a state like any other trait. A machine hook reports each transition.
+**[Machine](../../docs/advanced/machines.md)**. A set of states and the allowed **transitions** between them. Each state is a trait. A car can be ready, racing or finished, one state at a time.
 
-**[Query](src/query/)**. A set of conditions for selecting entities, such as having both `Position` and `Velocity`. Running a query in a world returns a view of the matching entities without guaranteeing their order. A domain that writes tells the query domain what changed, and only the query domain updates which entities match. A query can also report only what was added or written since it last ran. The query domain remembers what each such query has reported.
+**[Query](../../docs/query/introduction.md)**. A set of conditions for selecting entities in a world. A query for cars still racing can match cars across several archetypes.
 
-**[View](src/view/)**. A sequence of entities that can be walked. A query returns a view of its matches. An ordered relation maintains a view of related entities, such as a parent’s children. You can sort a view and choose which trait records to access as you walk it.
+**[View](../../docs/query/introduction.md#query-views)**. A sequence of entities, such as the cars matching a query or the cars in starting order.
 
-**[Hook](src/hook/)**. A callback attached to a point in a lifecycle, such as an entity gaining a trait. Each domain names its own points, and this one keeps their subscribers and calls them. A hook can cover every entity or just one.
+**[Hook](../../docs/advanced/events.md)**. A point in a lifecycle where you can respond to an event. A **subscription** links a response to that hook until you unsubscribe.
 
-**[Command](src/command/)**. An operation captured as data so the world can decide when to apply it. Commands normally run immediately. During a **defer scope**, such as a view’s `each` walk, a hook, or another command, new commands wait in a **buffer**. They run in order when the outermost scope ends. A command’s **phases** determine what hooks can observe. When adding traits, the world **writes** all the new traits, **reconciles** affected queries, then **notifies** add hooks. Before removing traits or destroying an entity, it notifies removal hooks while they can still read all the entity’s traits. A command that changes several things runs them as one **batch**, which holds the later phases until every domain has written its part. The world has **settled** when the buffer is empty. A settled world with no open defer scopes is **at rest** and can safely change a trait’s storage.
+**[Command](../../docs/world/introduction.md#deferring-changes)**. A request to change the world, such as adding a car to a race. The world can apply the change immediately or defer it.
 
-**[System](src/system/)**. A unit of work that reads or updates a world. The app decides when systems run and in what order. For example, it can run the movement system before checking for collisions at the cars’ new positions. The system domain gives each system created with `system()` a stable identity and tracks which one is running on each world. The view domain uses that identity to keep each system’s query views separate.
+**[System](../../docs/world/introduction.md#systems)**. A unit of work that reads or updates a world.
 
-**[Actions](src/actions.ts)**. A group of named operations that read or write a world’s data. An action such as `equip` can link a character to an item and update the character’s traits.
+**[Actions](../../README.md#mutate-world-with-actions)**. Named operations for a world. An action to start a race can issue a command for each ready car to begin racing.
 
-**[Compiler](../vite/src/compiler/)**. A build step that rewrites an app’s systems and actions into code that does the same thing with less work. It reads what the code names, such as a trait and its fields, and replaces a call with one made for that place. It changes code only where it can show the result is the same and leaves the rest as written, so compiled and hand-written code run side by side. Compiled code reaches the other domains through a surface of its own that no other code uses.
+**[Compiler](../../docs/frameworks/vite.md#optimizing-systems)**. A tool that makes systems and actions more efficient while preserving their behavior.

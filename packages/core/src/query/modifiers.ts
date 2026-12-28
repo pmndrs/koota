@@ -18,8 +18,8 @@ import type {
   RowModifier,
   SelfModifier,
   SelectionModifier,
-  Table as TableHandle,
-  TableModifier,
+  ArchetypeHandle,
+  ArchetypeModifier,
   TrackingModifierFactory,
   ValuePredicate,
   WhereModifier,
@@ -304,7 +304,7 @@ export const Index: IndexModifier = selectionModifier('index', 0.875);
 /**
  * Hands each and get the entity's row in its table as one more value, which indexes the table's
  * columns and entities. It filters nothing, so the entities are the ones the other terms match.
- * A row means something only with its table, which the Table term hands over.
+ * A row is local to its archetype, which the Archetype term hands over.
  */
 export const Row: RowModifier = selectionModifier('row', 0.5);
 
@@ -315,13 +315,11 @@ export const Row: RowModifier = selectionModifier('row', 0.5);
 export type Row = number;
 
 /**
- * Hands each and get the table the entity is stored in as one more value. It is the table
- * tables() hands out for a query that holds it, and it filters nothing.
+ * Hands each and get the archetype holding the entity. Every tables() result for those
+ * rows exposes the same handle as its archetype.
  */
-export const Table: TableModifier = selectionModifier('table', 0.625);
-
-/** What a walk or get hands over for the Table term, and what ends an entry of tables(). */
-export type Table = TableHandle;
+export const Archetype: ArchetypeModifier = selectionModifier('archetype', 0.625);
+export type Archetype = ArchetypeHandle;
 
 /**
  * Hands each the value of every term read only, in the order given. A walk does not write the
