@@ -257,6 +257,8 @@ tile.changed(Polygons) // Tell listeners after writing to the columns
 
 The trait is added, queried and observed like any other, and its rows go when the entity does. The rows themselves are not entities, so they have no traits, relations or events of their own. Refer to one with its entity and its row index. Make the rows entities instead when they come and go one by one, hold different traits or have to be found after others are removed.
 
+Add a row with `resize(count + 1)`. Room grows ahead, so adding one at a time is cheap. A table is plain data apart from `resize`, so `structuredClone` copies its rows for a save.
+
 `resize` can replace the arrays, so read them from `columns` again after it. `revision` advances when the number of rows changes. Only the rows below `count` are occupied. A large typed column starts partway into its `buffer`, as in `tables()`, so pass the array itself on. Use `TraitRecord<typeof Polygons>` for this specific table. A helper that resizes any table it owns can take `ResizableTable`, which extends `Table` with `resize(count)`.
 
 A function that takes a `Table` can work on either source. The entity that owns a table can move between archetypes without moving the rows inside it. A query for `Cells` visits the owners. Each owner's table is a single value in the outer query.

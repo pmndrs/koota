@@ -15,7 +15,7 @@ import {
 import { retireQueryLookups } from '../query/archetypes';
 import { grantTableAccess } from '../storage/entity-access';
 import { fieldDefault, NumericField } from '../storage/numeric';
-import { createOwnedTable, resolveRow } from '../storage/owned-table';
+import { createTableFactory, type TableFactory } from '../storage/owned-table';
 import { isRequired } from '../storage/schema';
 import { reserveArchetypeColumns, createColumnSet, createTableStore } from '../storage/table';
 import type { EntityAccess, RowSchema, Store, TraitSchema, TraitStorage } from '../storage/types';
@@ -26,7 +26,14 @@ import { applyStorage, signalStorage, trait, type WritableContext } from './trai
 import type { Trait } from './types';
 
 export function replaceableTrait(input?: TraitSchema | readonly [RowSchema], storage?: TraitStorage) {
-  if (Array.isArray(input)) return replaceableOwnedTable(input as unknown as [RowSchema], storage);
+  if (Array.isArray(input)) {
+    const value = trait(input as unknown as TraitSchema);
+    if (storage !== undefined) value.setStorage(storage);
+    return {
+      value,
+      prepare: (next: unknown, label: string) => prepareRowEdit(value, next, label),
+    };
+  }
   if (typeof input === 'function' && !isRequired(input)) {
     let initialize = input;
     const value = trait(() => initialize());
@@ -59,24 +66,17 @@ export function replaceableTrait(input?: TraitSchema | readonly [RowSchema], sto
 }
 
 /** Tables keep their rows and give new ones the edited defaults. */
-function replaceableOwnedTable(input: readonly [RowSchema], storage?: TraitStorage) {
-  const fields = resolveRow(input);
-  const value = trait(() => createOwnedTable(fields));
-  if (storage !== undefined) value.setStorage(storage);
-  return {
-    value,
-    prepare(next: readonly [RowSchema], label: string) {
-      if (!Array.isArray(next)) throw new IncompatibleEdit(`${label} changed from an owned table.`);
-      const edited = resolveRow(next);
-      const names = Object.keys(edited);
-      if (
-        names.length !== Object.keys(fields).length ||
-        !names.every((name) => Object.hasOwn(fields, name) && compatible(fields[name], edited[name]))
-      )
-        throw new IncompatibleEdit(`${label}: the fields of an owned table changed.`);
-      return () => void Object.assign(fields, edited);
-    },
-  };
+export function prepareRowEdit(current: Trait, next: unknown, label: string) {
+  if (!Array.isArray(next)) throw new IncompatibleEdit(`${label} changed from an owned table.`);
+  const { row } = current.schema as unknown as TableFactory;
+  const edited = createTableFactory(next as unknown as [RowSchema]).row;
+  const names = Object.keys(edited);
+  if (
+    names.length !== Object.keys(row).length ||
+    !names.every((name) => Object.hasOwn(row, name) && compatible(row[name], edited[name]))
+  )
+    throw new IncompatibleEdit(`${label}: the fields of an owned table changed.`);
+  return () => void Object.assign(row, edited);
 }
 
 function compatible(a: unknown, b: unknown): boolean {

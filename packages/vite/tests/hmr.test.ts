@@ -687,6 +687,25 @@ describe('module updates', () => {
     world.destroy();
   });
 
+  it('keeps the rows of tables that pairs own', () => {
+    const module = moduleScope();
+    const world = createWorld();
+    function load(cost: number) {
+      const edit = module.load();
+      const Path = edit.wrap('Path', 'relation', relation)({ store: [{ cost }] });
+      edit.commit();
+      return Path;
+    }
+    const Path = load(1);
+    const goal = world.spawn();
+    const path = world.spawn(Path(goal)).get(Path(goal))!;
+    path.resize(1);
+    expect(load(2)).toBe(Path);
+    path.resize(2);
+    expect(path.columns.cost).toEqual([1, 2]);
+    world.destroy();
+  });
+
   it('refreshes a relation factory when the values it captures change', () => {
     const module = moduleScope();
     function load(speed: number) {

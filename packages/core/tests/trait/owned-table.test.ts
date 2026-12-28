@@ -183,6 +183,22 @@ describe('Owned tables', () => {
     expect(Array.from(polygons.columns.cost.subarray(0, 2))).toEqual([3, 4]);
   });
 
+  it('copies as plain data that a save can bring back', () => {
+    const polygons = world.spawn(Polygons).get(Polygons)!;
+    polygons.resize(3);
+    polygons.columns.cost[2] = 5;
+
+    const saved = structuredClone(polygons);
+    expect(saved.count).toBe(3);
+    expect(saved.columns.cost[2]).toBe(5);
+
+    const loaded = world.spawn(Polygons).get(Polygons)!;
+    Object.assign(loaded, { count: saved.count });
+    Object.assign(loaded.columns, saved.columns);
+    loaded.resize(10);
+    expect([loaded.columns.cost[2], loaded.columns.area[9]]).toEqual([5, 1]);
+  });
+
   it('advances its revision when rows come or go', () => {
     const polygons = world.spawn(Polygons).get(Polygons)!;
     polygons.resize(4);

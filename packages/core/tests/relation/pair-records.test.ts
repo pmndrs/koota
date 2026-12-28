@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createWorld, identifier, record, relation, trait, type Entity } from '../../src';
+import { createWorld, f32, identifier, record, relation, trait, type Entity } from '../../src';
 import { hasNativeGc, waitForFinalization } from '../utils/gc';
 
 describe.each([false, true])('Pair records, exclusive: %s', (exclusive) => {
@@ -141,6 +141,20 @@ describe.each([false, true])('Pair records, exclusive: %s', (exclusive) => {
     source.remove(Link(target));
     source.add(Link(target));
     expect(source.get(Link(target))).toEqual({ weight: 1, items: [] });
+  });
+
+  it('lets a pair own a table', () => {
+    const Path = relation({ exclusive, store: [{ cost: f32(1), name: '' }] });
+    const [home, work] = [world.spawn(), world.spawn()];
+    const walker = world.spawn(Path(home));
+    const path = walker.get(Path(home))!;
+    path.resize(2);
+    path.columns.cost[1] = 3;
+    expect(walker.get(Path(home))!.columns.cost[1]).toBe(3);
+
+    walker.remove(Path(home));
+    walker.add(Path(work));
+    expect(walker.get(Path(work))!.count).toBe(0);
   });
 });
 

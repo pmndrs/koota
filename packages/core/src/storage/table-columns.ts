@@ -1,5 +1,6 @@
 import { createColumn, fillColumn, getFieldStride, growColumn } from './columns';
-import { fieldDefault } from './numeric';
+import { compileFunction } from '../compile-function';
+import { fieldDefault, NumericField } from './numeric';
 import type { Column } from './types';
 
 type Fields = Record<string, unknown>;
@@ -56,6 +57,76 @@ export function fillTableRows(schema: Fields, columns: TableColumns, first: numb
       fillColumn(column, field, first, end);
     }
   }
+}
+
+export type TableRows = {
+  /** Makes the columns of a table without rows. */
+  create(): TableColumns;
+  /** Adds the rows from first to end, which are the last ones, and makes room for them. */
+  fill(columns: TableColumns, first: number, end: number): void;
+};
+
+/**
+ * Compiles how a table that manages its own rows gets them, so adding one walks no fields. Typed
+ * columns all have room for the same number of rows. Any other holds exactly the rows there are.
+ * The defaults are read on every call, so an edit of the schema reaches it.
+ */
+export function compileTableRows(schema: Fields): TableRows {
+  const empty: Column[] = [];
+  const creates: string[] = [];
+  const binds: string[] = [];
+  const grows: string[] = [];
+  const keeps: string[] = [];
+  const writes: string[] = [];
+  let room = '';
+  Object.keys(schema).forEach((key, k) => {
+    const field = schema[key];
+    const name = JSON.stringify(key);
+    const stride = getFieldStride(field);
+    const isTyped = field instanceof NumericField;
+    // A typed column without rows holds nothing, so tables can share one.
+    empty.push(createColumn(field, 0, k));
+    creates.push(`columns[${name}] = ${isTyped ? `empty[${k}]` : '[]'};`);
+    binds.push(`var c${k} = columns[${name}], d${k} = schema[${name}]${isTyped ? '.value' : ''};`);
+    if (isTyped) {
+      room ||= `c${k}.length / ${stride}`;
+      grows.push(`var g${k} = growColumn(c${k}, schema[${name}], capacity, ${k});`);
+      keeps.push(`columns[${name}] = c${k} = g${k};`);
+    }
+    if (Array.isArray(fieldDefault(field))) {
+      for (let i = 0; i < stride; i++) writes.push(`c${k}[row * ${stride} + ${i}] = d${k}[${i}];`);
+    } else writes.push(`c${k}[row] = d${k}${typeof field === 'function' ? '()' : ''};`);
+  });
+  // The columns are replaced once all of them could grow. Whole columns are faster to fill than
+  // rows when there are many.
+  return compileFunction(
+    'schema',
+    'empty',
+    'TableColumns',
+    'nextCapacity',
+    'growColumn',
+    'fillTableRows',
+    `return {
+      create: function () {
+        var columns = new TableColumns();
+        ${creates.join(' ')}
+        return columns;
+      },
+      fill: function (columns, first, end) {
+        ${binds.join(' ')}
+        ${
+          room &&
+          `if (${room} < end) {
+            var capacity = nextCapacity(${room}, end);
+            ${grows.join(' ')}
+            ${keeps.join(' ')}
+          }`
+        }
+        if (end - first > 64) fillTableRows(schema, columns, first, end);
+        else for (var row = first; row < end; row++) { ${writes.join(' ')} }
+      }
+    };`
+  )(schema, empty, TableColumns, nextCapacity, growColumn, fillTableRows) as TableRows;
 }
 
 /** Drop references held by removed rows. Typed columns keep their capacity. */

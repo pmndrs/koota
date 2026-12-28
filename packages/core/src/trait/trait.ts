@@ -7,7 +7,7 @@ import {
   type StandardFields,
   type StandardJSONSchema,
 } from '../storage/from-standard-schema';
-import { createOwnedTable, resolveRow } from '../storage/owned-table';
+import { createTableFactory } from '../storage/owned-table';
 import { isRequired, resolveSchema } from '../storage/schema';
 import { createStoreFactory } from '../storage/stores';
 import { createTableAccessors } from '../storage/table';
@@ -59,10 +59,6 @@ function createTrait<S extends TraitSchema>(schema: S & CheckTuples<S>): Trait<N
 function createTrait(
   schema: TraitSchema | StandardJSONSchema | readonly [RowSchema] = tagSchema
 ): Trait {
-  if (Array.isArray(schema)) {
-    const fields = resolveRow(schema as unknown as [RowSchema]);
-    schema = () => createOwnedTable(fields);
-  }
   if (isStandardJSONSchema(schema)) schema = fromStandardSchema(schema);
   // A plain trait starts in the tables unless setStorage declares otherwise.
   return createTraitDefinition(schema as TraitSchema, 'trait', undefined, 'table', false);
@@ -81,6 +77,7 @@ export function createTraitDefinition<S extends TraitSchema>(
   storage: TraitStorage = 'sparse',
   pinned = true
 ): Trait<Norm<S>> {
+  if (Array.isArray(schema)) schema = createTableFactory(schema as never) as unknown as S;
   const isAoS = typeof schema === 'function';
   const isTag = !isAoS && Object.keys(schema).length === 0;
   const type: StoreType = isAoS ? 'aos' : isTag ? 'tag' : 'soa';
