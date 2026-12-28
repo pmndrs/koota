@@ -61,10 +61,10 @@ describe('Owned tables', () => {
 
   it('keeps its numbers together in memory', () => {
     const polygons = world.spawn(Polygons).get(Polygons)!;
-    polygons.resize(3);
+    polygons.resize(5000);
     const { area, first, next, cost } = polygons.columns;
     expect(new Set([area, first, next, cost].map((column) => column.buffer)).size).toBe(1);
-    expect(area.buffer.byteLength).toBe(3 * (1 + 2 + 8 + 8));
+    expect(area.buffer.byteLength).toBe(5000 * (1 + 2 + 8 + 8));
   });
 
   it('advances its revision when rows come or go', () => {

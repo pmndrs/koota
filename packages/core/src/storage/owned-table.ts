@@ -1,7 +1,6 @@
 import type { OwnedTable } from '../query/types';
 import { NumericField } from './numeric';
 import { isRequired, resolveSchema } from './schema';
-import { columnStagger } from './stores';
 import type { Column, NumericColumn, RowSchema } from './types';
 
 type Field = { name: string; field: unknown; stride: number };
@@ -77,11 +76,8 @@ class RowTable {
       const fields = this.#typed.filter(({ field }) => field.shared === shared);
       let bytes = 0;
       const offsets = fields.map(({ field, stride }) => {
-        const size = capacity * stride * field.array.BYTES_PER_ELEMENT;
-        // Columns a power of two apart slow each other down. See createColumn.
-        if (columnStagger && size >= 16384) bytes += 64;
         const offset = bytes;
-        bytes += size;
+        bytes += capacity * stride * field.array.BYTES_PER_ELEMENT;
         return offset;
       });
       const Buffer =
