@@ -6,12 +6,16 @@ import { assertEntityAllocated } from '../entity/entity-index';
 import { ENTITY_ID_MASK } from '../entity/handle';
 import { sharedPageOwners } from '../entity/page-allocator';
 import type { Entity } from '../entity/types';
-import { $internal } from '../internal';
+import { $internal, $movedRead, $read } from '../internal';
 import type { Trait } from '../trait/types';
+import { noop } from './accessors';
 import { getStride } from './schema';
-import type { Schema } from './types';
+import type { EntityAccess, Schema } from './types';
 
 type Reader = (entity: Entity) => unknown;
+
+/** The column readers of one call site, each beside the accessor of the trait it was made for. */
+type Bound = { source?: unknown; read?: Reader; movedSource?: unknown; moved?: Reader };
 
 /**
  * The code the Vite plugin puts in place of entity.get(Trait) and what follows it. It finds the
@@ -22,26 +26,105 @@ type Reader = (entity: Entity) => unknown;
  * It answers only for what it finds. Anything else goes to the code as it was written, which then
  * throws or answers as it would without the plugin: a receiver that is no entity, a trait no world
  * uses yet and an entity that lacks the trait. When the code takes undefined for an entity that
- * lacks the trait, that is common enough to answer here. Every build reads this way, and
+ * lacks the trait, that is common enough to answer here, and so is an entity that is undefined
+ * where the code reads it through a chain. Every build reads this way, and
  * assertions add the check of the entity that get makes. A state of a machine has a store in each
  * world and none on the trait, so it is always read as written.
  *
- * The stores are read from the trait on each call, since the reader is made before any world
- * registers the trait and a world can move the trait later. Each reader is a function of its own,
- * so V8 sees only the values of those columns in it.
+ * It takes the way get takes, by the accessors a world put on the trait, and reads the columns
+ * they read through a function bound to them. V8 then knows the columns, as it does in get. The
+ * reader is made before any world registers the trait, so it binds at the first read that finds
+ * an accessor, and again when a hot edit replaced it. Each reader is a function of its own, so V8
+ * sees only the values of those columns in it.
  */
 export function createEntityReader(
   trait: Trait,
   written: Reader,
+  chained: boolean,
   optional: boolean,
   pick?: string | string[],
   element?: number
 ): Reader {
   const context = trait[$internal];
   if (context.type === 'tag') return written;
+  const bound: Bound = {};
+  const access = trait as EntityAccess;
+  const tag = `// ${trait.id} ${[pick].flat().join()} ${element ?? ''}`;
+
+  function bind() {
+    bound.source = access[$read];
+    // Until a world keeps the trait in tables, its first accessor reads by entity id.
+    const inTables = context.tableStore !== undefined;
+    const store = inTables ? context.tableStore : context.sharedStore;
+    bound.read = bindColumns(trait, store, inTables, optional ? noop : written, tag, pick, element);
+  }
+
+  function bindMoved() {
+    bound.movedSource = access[$movedRead];
+    bound.moved = bindColumns(trait, context.sharedStore, false, noop, tag, pick, element);
+  }
+
+  return compileFunction(
+    'args',
+    `${tag}
+    const [trait, $read, $movedRead, bound, bind, bindMoved, mask, written, alive, owners] = args;
+    return function (entity) {
+      ${chained ? 'if (entity === undefined) return undefined;' : ''}
+      if (typeof entity !== 'number') return written(entity);
+      ${assertsEnabled ? `alive(owners[(entity & ${ENTITY_ID_MASK}) >>> 10], entity);` : ''}
+      const moved = trait[$movedRead];
+      if (moved !== undefined) {
+        if (moved !== bound.movedSource) bindMoved();
+        const value = bound.moved(entity);
+        if (value !== undefined) return value;
+        ${optional ? 'if (mask.tables === 0) return undefined;' : ''}
+      }
+      const source = trait[$read];
+      if (source !== undefined) {
+        if (source !== bound.source) bind();
+        return bound.read(entity);
+      }
+      return written(entity);
+    };`
+  )([
+    trait,
+    $read,
+    $movedRead,
+    bound,
+    bind,
+    bindMoved,
+    context.sharedMask,
+    written,
+    assertEntityAllocated,
+    sharedPageOwners,
+  ]) as Reader;
+}
+
+/**
+ * Reads what a call site picks from one store, in the tables or by entity id. An entity whose
+ * record is not there and a field a hot edit took away go to miss, which is noop where undefined
+ * is the answer.
+ *
+ * Code that takes no undefined throws on a miss. A table without the trait has no column, so the
+ * read throws by itself and needs no test. An entity with no row is sent past the column at id 0,
+ * which holds the defaults that stand in for a missing trait elsewhere. A test would leave the
+ * loop of the call site through a branch that never ran, and V8 then repeats every check of the
+ * read on each turn instead of once before the loop. Development keeps the test, for the message
+ * the code as written gives.
+ */
+function bindColumns(
+  trait: Trait,
+  store: unknown,
+  inTables: boolean,
+  miss: Reader,
+  tag: string,
+  pick: string | string[] | undefined,
+  element: number | undefined
+): Reader {
   const schema = trait.schema as Schema;
-  const whole = context.type === 'aos';
+  const whole = trait[$internal].type === 'aos';
   const names = whole ? [''] : pick === undefined ? Object.keys(schema) : [pick].flat();
+  if (!whole && !names.every((name) => Object.hasOwn(schema, name))) return miss;
   const values = names.map((name, k) => {
     const stride = whole ? 0 : getStride(schema, name);
     if (stride === 0) return `c${k}[o]`;
@@ -51,59 +134,27 @@ export function createEntityReader(
   });
   const record = names.map((name, k) => `${JSON.stringify(name)}: ${values[k]}`);
   const result = whole || typeof pick === 'string' ? values[0] : `{ ${record.join(', ')} }`;
-  /** Copies from a store at page p and offset o. The first column is missing without the trait. */
-  const copy = (store: string) => {
-    const [first, ...others] = names.map((name, k) => {
-      return `var c${k} = ${store}${whole ? '' : `[${JSON.stringify(name)}]`}[p];`;
-    });
-    return `${first} if (c0 !== undefined) { ${others.join(' ')} return ${result}; }`;
-  };
-  // One value is read in each place its store is found, so V8 merges nothing before the read. A
-  // larger copy is written once, so the function stays small enough to inline.
-  const single = !result.includes(',');
-  const use = (store: string) => (single ? copy(store) : `store = ${store};`);
-  // A hot edit can give a trait that takes them other fields than the ones read here, and the code
-  // as written reads those. With assertions on, the handle is checked as get checks it.
-  const edited =
-    context.schemaId === undefined
-      ? ''
-      : `if (context.schemaId !== ${context.schemaId}) return written(entity);`;
-  const alive = assertsEnabled ? `alive(owners[(entity & ${ENTITY_ID_MASK}) >>> 10], entity);` : '';
+  // A record or a tuple that shares a return with undefined is allocated. A miss that goes through
+  // a call keeps the two apart, so V8 can take the record apart where it is used.
+  const none = miss === noop && !/^[{[]/.test(result) ? 'return undefined;' : 'return miss(entity);';
+  const throws = inTables && miss !== noop && !assertsEnabled;
+  const test = (missing: string) => (throws ? '' : `if (${missing}) ${none}`);
+  const locate = inTables
+    ? `var words = rows[p]; ${compileRowAt('words', 'o')} ${test('ta === 0')} p = ${throws ? 'ta === 0 ? -1 : ta' : 'ta'}; o = row;`
+    : test('(mask.table[p][o << 2] & mask.bit) === 0');
+  const [first, ...others] = names.map((_, k) => `var c${k} = s${k}[p];`);
   return compileFunction(
-    'context',
-    'mask',
+    'store',
     'rows',
-    'written',
-    'alive',
-    'owners',
-    `// ${trait.id} ${names.join()} ${element ?? ''}
+    'mask',
+    'miss',
+    `${tag}
+    ${names.map((name, k) => `const s${k} = store${whole ? '' : `[${JSON.stringify(name)}]`};`).join(' ')}
     return function (entity) {
-      if (typeof entity !== 'number') return written(entity);
-      ${edited}
-      ${alive}
       var p = (entity << 8) >>> 18, o = entity & 1023;
-      var sparse = context.sharedStore, tables = context.tableStore, store;
-      if (sparse !== undefined && (mask.table[p][o << 2] & mask.bit) !== 0) {
-        ${use('sparse')}
-      } else if (tables !== undefined && mask.tables !== 0) {
-        var words = rows[p];
-        ${compileRowAt('words', 'o')}
-        if (ta !== 0) {
-          p = ta;
-          o = row;
-          ${use('tables')}
-        }
-      }
-      ${single ? '' : `if (store !== undefined) { ${copy('store')} }`}
-      ${optional ? 'if (mask.users !== 0 && (sparse !== undefined || tables !== undefined)) return undefined;' : ''}
-      return written(entity);
+      ${locate}
+      ${first} ${test('c0 === undefined')} ${others.join(' ')}
+      return ${result};
     };`
-  )(
-    context,
-    context.sharedMask,
-    sharedRows,
-    written,
-    assertEntityAllocated,
-    sharedPageOwners
-  ) as Reader;
+  )(store, sharedRows, trait[$internal].sharedMask, miss) as Reader;
 }

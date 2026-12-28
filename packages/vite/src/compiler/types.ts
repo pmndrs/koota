@@ -46,7 +46,8 @@ export type Definition = {
   /** The members that are numbers, when the record is an object the schema writes out. */
   members?: Set<string>;
   tag?: boolean;
-  table?: boolean;
+  /** The storage a trait declares, where it is written out. */
+  storage?: unknown;
   /** What a relation stores with each pair, as the definition of a trait with that schema. */
   store?: Definition;
 };

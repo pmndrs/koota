@@ -76,7 +76,8 @@ function readKernel(
     else if (info.kind === 'machine') continue;
     else if (info.kind !== 'trait') return;
     else if (info.tag === false && info.keys) {
-      if (held.has(info)) return;
+      // A trait stored by entity id has no columns to hand over.
+      if (held.has(info) || info.storage === 'sparse') return;
       held.set(info, places.length);
       places.push({ info, term });
     } else if (!info.tag) return;

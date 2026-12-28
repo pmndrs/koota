@@ -107,7 +107,7 @@ export function definition(
   ) {
     const value = definition(callee.object, imports, functions);
     const storage = input.arguments[0];
-    if (value) value.table = storage?.type === 'Literal' && storage.value === 'table';
+    if (value && storage?.type === 'Literal') value.storage = storage.value;
     return value;
   }
   const kind = imports.name(callee);

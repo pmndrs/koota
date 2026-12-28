@@ -76,7 +76,7 @@ function cursorReads(
   prefix?: string
 ) {
   const { known, variables, parents } = module;
-  const table = [...records.keys()].some((info) => info.table);
+  const table = [...records.keys()].some((info) => info.storage === 'table');
   const owner = entity?.type === 'Identifier' ? variables.get(entity) : undefined;
   const replacements = new Map<Node, string>();
   const calls: Node[] = [];
@@ -237,7 +237,12 @@ function inspectGet(
     if (ends(member)) return { node: member, pick, optional };
   }
   if (!whole) return;
-  return { node: call, pick: usedFields(call, info, parents, variables), optional: true };
+  // Taking undefined apart throws where the record is read.
+  const declarator = outer(call, parents);
+  const optional = !(
+    declarator?.type === 'VariableDeclarator' && declarator.id.type === 'ObjectPattern'
+  );
+  return { node: call, pick: usedFields(call, info, parents, variables), optional };
 }
 
 /** The fields the code reads of a record it takes apart at once or keeps in a variable. */
@@ -414,7 +419,7 @@ export function readEntity(c: Compilation, call: ESTree.CallExpression) {
     : `(${entity}) => ${entity}${before}`;
   const reader = emit.lift(
     readyAt.get(trait) ?? module.start,
-    `${emit.helper('$compiler')}.${pair ? 'createPairReader' : 'createEntityReader'}(${trait}, ${written}, ${use.optional}${pick.join('')})`
+    `${emit.helper('$compiler')}.${pair ? 'createPairReader' : 'createEntityReader'}(${trait}, ${written}, ${pair ? '' : `${callee.optional}, `}${use.optional}${pick.join('')})`
   );
   output.appendLeft(call.start, reader + '(');
   if (pair) {
