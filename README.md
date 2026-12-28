@@ -1880,7 +1880,7 @@ tile.changed(Polygons) // Tell listeners after writing to the columns
 
 The trait is added, queried and observed like any other, and its rows go when the entity does. The rows themselves are not entities, so they have no traits, relations or events of their own. Refer to one with its entity and its row index. Make the rows entities instead when they come and go one by one, hold different traits or have to be found after others are removed.
 
-`resize` can replace the arrays, so read them from `columns` again after it. `revision` advances when the number of rows changes. Only the rows below `count` are occupied. Typed columns lie next to each other in one block of memory, so pass on an array itself, not its `buffer`.
+`resize` can replace the arrays, so read them from `columns` again after it. `revision` advances when the number of rows changes. Only the rows below `count` are occupied. A large typed column starts partway into its `buffer`, as in `tables()`, so pass the array itself on.
 
 #### Storage
 

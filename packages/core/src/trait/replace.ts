@@ -182,7 +182,8 @@ function prepareTraitReplacement(
     for (const node of nodes) {
       if (instance.splits) {
         if (!instance.inArchetype[node.id] || !node.capacity) continue;
-        allocateColumns({ ...instance, schema: fields, store }, node.id, node.capacity, 0);
+        const slot = node.columns.starts[node.instances.indexOf(instance)];
+        allocateColumns({ ...instance, schema: fields, store }, node.id, node.capacity, slot);
       }
       for (const [row, entity] of node.entities.entries()) {
         const id = getEntityId(entity);

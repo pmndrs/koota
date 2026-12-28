@@ -87,7 +87,7 @@ export { record } from './trait/record';
 export { trait } from './trait/trait';
 export { fromStandardSchema } from './storage/from-standard-schema';
 export { required } from './storage/schema';
-export { setColumnStagger } from './storage/stores';
+export { setColumnStagger } from './storage/columns';
 export {
   f16,
   f32,

@@ -402,6 +402,12 @@ describe('Trait', () => {
       const [{ mass, speed }] = world.query(Body).tables()[0];
       expect(new Float64Array(mass.buffer)[4095]).toBe(4095);
       expect(new Float64Array(speed.buffer)[4095]).toBe(-4095);
+
+      const Cells = trait([{ mass: f64(0), speed: f64(0) }]);
+      const cells = world.spawn(Cells).get(Cells)!;
+      cells.resize(4096);
+      cells.columns.speed[4095] = 3;
+      expect(new Float64Array(cells.columns.speed.buffer)[4095]).toBe(3);
     } finally {
       setColumnStagger(true);
     }

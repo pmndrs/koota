@@ -4,9 +4,10 @@ import { compileRowLookup } from '../archetype/row-pages';
 import { compileFunction } from '../compile-function';
 import { $internal } from '../internal';
 import { createInitializer, createRowWriter, createLocatedAccessors, noop } from './accessors';
+import { createColumn, fillColumn, getFieldStride } from './columns';
 import { createCursorCompiler } from './cursors';
 import { fieldDefault, NumericField } from './numeric';
-import { $pages, createColumn, createRowClearFunction, growColumns, type PageCache } from './stores';
+import { $pages, createRowClearFunction, growColumns, type PageCache } from './stores';
 import { readRecordIn, writeRecordIn } from './entity-access';
 import type { Column, ColumnSet, Schema, StoreType, TableAccessors } from './types';
 
@@ -67,12 +68,6 @@ const EMPTY_COLUMN_SET: ColumnSet = {
   fillDefaults: undefined,
   layout: '',
 };
-
-/** How many elements a field takes in its column, which is more than one only for a tuple. */
-export function getFieldStride(field: unknown): number {
-  const value = fieldDefault(field);
-  return Array.isArray(value) ? value.length : 1;
-}
 
 /** The part a field has in the key of a compiled layout: the kind of its array and its stride. */
 function describeField(field: unknown, stride: number): string {
@@ -208,20 +203,6 @@ export function fillDefaultRows(
   }
 }
 
-/** Fills the rows from first to end of a column with a default, which is an array for a tuple. */
-export function fillColumn(column: Column, value: unknown, first: number, end: number) {
-  const elements = Array.isArray(value) ? value : [value];
-  const stride = elements.length;
-  if (elements.every((element) => Object.is(element, elements[0]))) {
-    column.fill(elements[0] as never, first * stride, end * stride);
-    return;
-  }
-  for (let c = 0; c < stride; c++) {
-    const element = elements[c];
-    for (let i = first * stride + c; i < end * stride; i += stride) column[i] = element;
-  }
-}
-
 /** One copier and swapper source per column layout. */
 const rowCopiers = new Map<string, ColumnSet['copy']>();
 const rowSwapperFactories = new Map<
@@ -320,7 +301,7 @@ export function createTableStore(trait: Trait, ids: number): unknown {
   const store = trait[$internal].createStore() as unknown[] | TableStore;
   if (Array.isArray(store)) store.push([]);
   else {
-    for (const key in store) store[key].push(createColumn(trait.schema[key], 1));
+    for (const key in store) store[key].push(createColumn(trait.schema[key], 1, 0));
     store[$pages] = [undefined];
   }
   for (let id = 1; id < ids; id++) padTableStore(store);

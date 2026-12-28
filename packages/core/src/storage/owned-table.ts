@@ -1,10 +1,7 @@
+import { createColumn, fillColumn, growColumn } from './columns';
 import { NumericField } from './numeric';
 import { isRequired, resolveSchema } from './schema';
-import { fillColumn, getFieldStride } from './table';
-import type { Column, NumericColumn, OwnedTable, RowSchema } from './types';
-
-type Field = { name: string; field: unknown; stride: number };
-type TypedField = Field & { field: NumericField };
+import type { Column, OwnedTable, RowSchema } from './types';
 
 /**
  * Makes the value of a trait whose schema is in brackets: a table that belongs to the entity. Its
@@ -15,22 +12,16 @@ export function createOwnedTableFactory<T extends RowSchema>(schemas: readonly [
   if (schemas.length !== 1 || schema === null || typeof schema !== 'object') {
     throw new Error('Koota: [ROW_SCHEMA] Brackets hold one schema, which describes a row.');
   }
-  const fields = Object.entries(resolveSchema(schema, false)).map(([name, field]): Field => {
-    if (isRequired(field)) {
-      throw new Error(`Koota: [ROW_SCHEMA] New rows hold defaults, so ${name} needs one.`);
-    }
-    return { name, field, stride: getFieldStride(field) };
-  });
-  if (fields.length === 0) {
+  const fields: Record<string, unknown> = resolveSchema(schema, false);
+  if (Object.keys(fields).length === 0) {
     throw new Error('Koota: [ROW_SCHEMA] The rows of a table need at least one field.');
   }
-  // The widest numbers come first, so every column starts where its numbers are aligned.
-  const typed = fields
-    .filter((field): field is TypedField => field.field instanceof NumericField)
-    .sort((a, b) => b.field.array.BYTES_PER_ELEMENT - a.field.array.BYTES_PER_ELEMENT);
-  const plain = fields.filter(({ field }) => !(field instanceof NumericField));
-
-  return () => new RowTable(fields, typed, plain) as unknown as OwnedTable<T>;
+  for (const name in fields) {
+    if (isRequired(fields[name])) {
+      throw new Error(`Koota: [ROW_SCHEMA] New rows hold defaults, so ${name} needs one.`);
+    }
+  }
+  return () => new RowTable(fields) as unknown as OwnedTable<T>;
 }
 
 class RowTable {
@@ -38,15 +29,16 @@ class RowTable {
   revision = 0;
   readonly columns: Record<string, Column> = {};
   #capacity = 0;
-  #typed: TypedField[];
-  #plain: Field[];
+  #fields: Record<string, unknown>;
 
-  constructor(fields: Field[], typed: TypedField[], plain: Field[]) {
-    this.#typed = typed;
-    this.#plain = plain;
-    // The columns keep the order of the schema.
-    for (const { name } of fields) this.columns[name] = [];
-    this.#allocate(0, 0);
+  constructor(fields: Record<string, unknown>) {
+    this.#fields = fields;
+    let slot = 0;
+    for (const name in fields) {
+      const field = fields[name];
+      this.columns[name] = field instanceof NumericField ? createColumn(field, 0, slot) : [];
+      slot++;
+    }
   }
 
   resize(count: number) {
@@ -55,52 +47,28 @@ class RowTable {
     }
     if (count === this.count) return;
     const kept = Math.min(this.count, count);
-    if (count > this.#capacity) this.#allocate(Math.max(count, this.#capacity * 2), kept);
-    for (const { name, field } of this.#typed) {
-      if (count > kept) fillColumn(this.columns[name], field.value, kept, count);
+    const isFull = count > this.#capacity;
+    const capacity = isFull ? Math.max(count, this.#capacity * 2) : this.#capacity;
+    let slot = 0;
+    for (const name in this.#fields) {
+      const field = this.#fields[name];
+      let column = this.columns[name];
+      if (field instanceof NumericField) {
+        if (isFull) column = this.columns[name] = growColumn(column, field, capacity, slot);
+        if (count > kept) fillColumn(column, field.value, kept, count);
+      } else resizePlain(column as unknown[], field, kept, count);
+      slot++;
     }
-    for (const field of this.#plain) {
-      resizePlain(this.columns[field.name] as unknown[], field, kept, count);
-    }
+    // A default can throw. The table then still has the rows and the room it had.
+    this.#capacity = capacity;
     this.count = count;
     this.revision++;
   }
-
-  /**
-   * Lays the typed columns one after the other in one block and copies the rows that stay. A loop
-   * over columns a power of two apart runs several times slower, so large ones have a cache line
-   * between them.
-   */
-  #allocate(capacity: number, kept: number) {
-    for (const shared of [false, true]) {
-      const fields = this.#typed.filter(({ field }) => field.shared === shared);
-      if (fields.length === 0) continue;
-      let bytes = 0;
-      const offsets = fields.map(({ field, stride }) => {
-        const offset = bytes;
-        const size = capacity * stride * field.array.BYTES_PER_ELEMENT;
-        bytes += size < 4096 ? size : size + 64;
-        return offset;
-      });
-      const Buffer =
-        shared && typeof SharedArrayBuffer !== 'undefined' ? SharedArrayBuffer : ArrayBuffer;
-      const block = new Buffer(bytes);
-      fields.forEach(({ name, field, stride }, i) => {
-        const View: new (buffer: ArrayBufferLike, offset: number, length: number) => NumericColumn =
-          field.array;
-        const column = new View(block, offsets[i], capacity * stride);
-        if (kept > 0) {
-          column.set((this.columns[name] as NumericColumn).subarray(0, kept * stride));
-        }
-        this.columns[name] = column;
-      });
-    }
-    this.#capacity = capacity;
-  }
 }
 
-function resizePlain(column: unknown[], { field, stride }: Field, kept: number, count: number) {
-  column.length = kept * stride;
+/** Gives a plain column exactly as many rows as there are, so it holds on to no value of others. */
+function resizePlain(column: unknown[], field: unknown, kept: number, count: number) {
+  column.length = kept * (Array.isArray(field) ? field.length : 1);
   for (let row = kept; row < count; row++) {
     if (Array.isArray(field)) column.push(...field);
     else column.push(typeof field === 'function' ? field() : field);
