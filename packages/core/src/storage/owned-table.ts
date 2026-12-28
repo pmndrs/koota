@@ -47,6 +47,7 @@ class RowTable {
   readonly columns: TableColumns;
   #row: Record<string, unknown>;
   #rows: TableRows;
+  #resizing = false;
 
   constructor(row: Record<string, unknown>, rows: TableRows) {
     this.columns = rows.create();
@@ -60,14 +61,18 @@ class RowTable {
     }
     const { columns, count: before } = this;
     if (count === before) return;
+    if (this.#resizing) throw new Error('Koota: A default cannot resize its own table.');
     if (count < before) truncateTableRows(this.#row, columns, count);
     else {
+      this.#resizing = true;
       try {
         this.#rows.fill(columns, before, count);
       } catch (error) {
         // A default can throw. The table then still has the rows it had.
         truncateTableRows(this.#row, columns, before);
         throw error;
+      } finally {
+        this.#resizing = false;
       }
     }
     this.count = count;

@@ -100,8 +100,8 @@ export function compileTableRows(schema: Fields): TableRows {
       for (let i = 0; i < stride; i++) writes.push(`c${k}[row * ${stride} + ${i}] = d${k}[${i}];`);
     } else writes.push(`c${k}[row] = d${k}${typeof field === 'function' ? '()' : ''};`);
   });
-  // The columns are replaced once all of them could grow. Whole columns are faster to fill than
-  // rows when there are many.
+  // A factory can throw. Keep new arrays private until all the defaults have been written.
+  const stage = room && keys.some((key) => typeof schema[key] === 'function');
   return compileFunction(
     'schema',
     'empty',
@@ -122,11 +122,13 @@ export function compileTableRows(schema: Fields): TableRows {
           `if (${room} < end) {
             var capacity = nextCapacity(${room}, end);
             ${grows.join(' ')}
+            ${stage ? 'var original = columns; columns = Object.assign(new TableColumns(), columns);' : ''}
             ${keeps.join(' ')}
           }`
         }
         if (end - first > 64) fillTableRows(schema, columns, first, end);
         else for (var row = first; row < end; row++) { ${writes.join(' ')} }
+        ${stage ? 'if (original) Object.assign(original, columns);' : ''}
       }
     };`
   )(schema, empty, TableColumns, nextCapacity, growColumn, fillTableRows) as TableRows;

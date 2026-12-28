@@ -156,8 +156,12 @@ describe('Owned tables', () => {
     items.resize(1);
     items.columns.value[0] = 7;
     const { revision } = items;
+    const value = items.columns.value;
     fail = true;
-    expect(() => items.resize(8)).toThrow('failed default');
+    for (const count of [8, 100]) {
+      expect(() => items.resize(count)).toThrow('failed default');
+      expect(items.columns.value).toBe(value);
+    }
     expect(items.count).toBe(1);
     expect(items.revision).toBe(revision);
     expect(items.columns.label).toEqual(['none']);
@@ -165,6 +169,26 @@ describe('Owned tables', () => {
     items.resize(2);
     expect(items.columns.label).toEqual(['none', 'none']);
     expect([...items.columns.value.subarray(0, 2)]).toEqual([7, 2]);
+  });
+
+  it('prevents a default from removing rows while the table grows', () => {
+    let onCreate = () => {};
+    const Items = trait([
+      {
+        price: 1,
+        item: () => {
+          onCreate();
+          return {};
+        },
+      },
+    ]);
+    const items = world.spawn(Items).get(Items)!;
+    items.resize(1);
+    items.columns.price[0] = 8;
+    onCreate = () => items.resize(0);
+    expect(() => items.resize(2)).toThrow('cannot resize');
+    expect(items.count).toBe(1);
+    expect(items.columns.price).toEqual([8]);
   });
 
   it('can be passed to functions that take one kind of table or any', () => {
@@ -188,6 +212,9 @@ describe('Owned tables', () => {
     polygons.resize(3);
     polygons.columns.cost[2] = 5;
 
+    const { ...copy } = polygons;
+    expectTypeOf(copy).not.toHaveProperty('resize');
+    expect(copy).not.toHaveProperty('resize');
     const saved = structuredClone(polygons);
     expect(saved.count).toBe(3);
     expect(saved.columns.cost[2]).toBe(5);

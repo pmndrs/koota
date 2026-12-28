@@ -9,8 +9,10 @@ import {
   Read,
   trait,
   Where,
+  type Columns,
   type ConfigurableTrait,
   type Entity,
+  type ReadonlyCursor,
   type Trait,
   type World,
 } from '../../src';
@@ -64,6 +66,30 @@ describe('Query tables', () => {
     expect(point.table.columns.x).toBe(same.table.columns.x);
     expect(point.globals).toHaveLength(1);
     expect(point.archetype).toBe(archetype);
+  });
+
+  it('keeps both column shapes when a term can be a tag', () => {
+    const Position = trait({ x: 1 });
+    const Speed = trait({ value: 2 });
+    const Moving = trait();
+    world.add(Position, Speed, Moving);
+    world.spawn(Position, Speed, Moving);
+    function read(term: typeof Speed | typeof Moving) {
+      const { table, globals } = world
+        .query(Position, term, Read(Global(term, Position)))
+        .tables()[0];
+      expectTypeOf(table.columns).toEqualTypeOf<
+        Columns<typeof Position> | readonly [Columns<typeof Position>, Columns<typeof Speed>]
+      >();
+      expectTypeOf(globals).toEqualTypeOf<
+        | readonly [ReadonlyCursor<typeof Position>]
+        | readonly [ReadonlyCursor<typeof Speed>, ReadonlyCursor<typeof Position>]
+      >();
+      return { columns: table.columns, globals };
+    }
+    expect(read(Moving)).toMatchObject({ columns: { x: expect.any(Array) }, globals: [{ x: 1 }] });
+    expect(read(Speed).columns).toHaveLength(2);
+    expect(read(Speed).globals).toHaveLength(2);
   });
 
   it('keeps offsets and table counts in sync as entities move between archetypes', () => {

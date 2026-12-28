@@ -164,11 +164,14 @@ export type Table<C = unknown> = {
   readonly columns: C;
 };
 
-/** A table whose owner can change the number of rows. */
-export type ResizableTable<C = unknown> = Table<C> & {
+/** Spreading a table copies its data and leaves this method on the prototype. */
+declare class TableResize {
   /** Keeps existing rows and gives new ones their defaults. Read the arrays again after growth. */
   resize(count: number): void;
-};
+}
+
+/** A table whose owner can change the number of rows. */
+export type ResizableTable<C = unknown> = Table<C> & TableResize;
 
 /** Pairs store a separate record for each target and have no numeric columns. */
 export type RelationSchema = SoASchema | (() => object | null) | Record<string, never>;

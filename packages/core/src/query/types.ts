@@ -557,13 +557,17 @@ type StoreArguments<
     ? StoreArgument<unknown[][] | Record<string, unknown[][]>, Pages>[]
     : [];
 
-/** The world values tables hands out, one for each trait that is not a tag. */
+/** A term that can be a tag can contribute either zero or one value. */
+type WorldRecord<T> = T extends Trait ? (IsTag<T> extends true ? [] : [ReadonlyCursor<T>]) : never;
+
 type WorldRecords<T extends Trait[]> = T extends [
   infer First extends Trait,
   ...infer Rest extends Trait[],
 ]
-  ? [...(IsTag<First> extends true ? [] : [ReadonlyCursor<First>]), ...WorldRecords<Rest>]
-  : [];
+  ? [...WorldRecord<First>, ...WorldRecords<Rest>]
+  : number extends T['length']
+    ? unknown[]
+    : [];
 
 export type PageStores<T extends unknown[]> = { [K in keyof T]: StorePage<T[K]> };
 
@@ -581,11 +585,11 @@ export type ReadonlyColumns<T extends Trait> = StorePage<ReadonlyStore<ExtractSt
 
 export type PageStoresFromParameters<T extends QueryParameter[]> = StoreArguments<T, true>;
 
-type SelectedColumns<T extends QueryParameter[]> = number extends T['length']
-  ? unknown
-  : PageStoresFromParameters<T> extends [infer Only]
-    ? Only
-    : Readonly<PageStoresFromParameters<T>>;
+/** Unwrap each possible projection separately. A tag can leave just one column group. */
+type SelectedColumns<
+  T extends QueryParameter[],
+  C extends unknown[] = PageStoresFromParameters<T>,
+> = number extends C['length'] ? unknown : C extends [infer Only] ? Only : Readonly<C>;
 
 type SelectedGlobals<T extends QueryParameter[]> = T extends [
   infer First,
