@@ -71,13 +71,17 @@ function setWithWorld(
   setTrait(getEntityContext(entity), entity, trait, value, triggerChanged);
 }
 
-function addManyEntityTraits(entity: Entity, traits: ConfigurableTrait[]) {
+/**
+ * The calls with several traits take them as a rest parameter of their own. A method that
+ * handed its array on would build it on every call, once any call had come this way.
+ */
+function addManyEntityTraits(entity: Entity, ...traits: ConfigurableTrait[]) {
   addManyTraits(getEntityContext(entity), entity, traits);
 }
 
 function removeManyEntityTraits(
   entity: Entity,
-  traits: (Trait | RelationPair | Identifier | IdentifierPair)[]
+  ...traits: (Trait | RelationPair | Identifier | IdentifierPair)[]
 ) {
   const ctx = sharedPageOwners[getEntityId(entity) >>> 10];
   // A released page has no owner. Its world was destroyed, so nothing is left to remove.
@@ -126,7 +130,7 @@ export function installEntityMethods() {
         addOneTrait(getEntityContext(this), this, config);
         return;
       }
-      addManyEntityTraits(this, traits);
+      addManyEntityTraits(this, ...traits);
     },
 
     upsert(this: Entity, trait: Trait | RelationPair, value: any) {
@@ -149,7 +153,7 @@ export function installEntityMethods() {
         if (ctx !== null) removeOneTrait(ctx, this, trait);
         return;
       }
-      removeManyEntityTraits(this, traits);
+      removeManyEntityTraits(this, ...traits);
     },
 
     has(this: Entity, trait: Trait | RelationPair | Identifier | IdentifierPair) {
