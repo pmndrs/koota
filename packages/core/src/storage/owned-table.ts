@@ -7,7 +7,7 @@ import {
   truncateTableRows,
 } from './table-columns';
 import { isRequired, resolveSchema } from './schema';
-import type { OwnedTable, RowSchema } from './types';
+import type { ResizableTable, RowSchema } from './types';
 
 /** The fields of a row, from a schema in brackets. */
 export function resolveRow(schemas: readonly [RowSchema]): Record<string, unknown> {
@@ -32,7 +32,7 @@ export function resolveRow(schemas: readonly [RowSchema]): Record<string, unknow
  * rows are no entities. They are found by their index and live as long as the table. Tables share
  * the fields they are given, so an edit of a default reaches the new rows of all of them.
  */
-export function createOwnedTable(fields: Record<string, unknown>): OwnedTable<TableColumns> {
+export function createOwnedTable(fields: Record<string, unknown>): ResizableTable<TableColumns> {
   return new RowTable(fields);
 }
 

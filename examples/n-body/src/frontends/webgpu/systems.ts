@@ -19,18 +19,18 @@ export const uploadBodies = system((world) => {
   renderer.repulsorCount = Math.min(repulsors.length, maxRepulsors);
 
   // Destination offsets are bytes. Source lengths count float32 elements.
-  for (const { columns, count, offset } of bodies.tables()) {
-    const [position, velocity, circle] = columns;
-    const rows = Math.min(count, maxBodies - offset);
+  for (const { table, offset } of bodies.tables()) {
+    const [position, velocity, circle] = table.columns;
+    const rows = Math.min(table.count, maxBodies - offset);
     if (rows <= 0) continue;
     queue.writeBuffer(positions, offset * 8, position.xy, 0, rows * 2);
     queue.writeBuffer(velocities, offset * 8, velocity.xy, 0, rows * 2);
     queue.writeBuffer(radii, offset * 4, circle.radius, 0, rows);
   }
 
-  for (const { columns, count, offset } of repulsors.tables()) {
-    const [position, circle] = columns;
-    const rows = Math.min(count, maxRepulsors - offset);
+  for (const { table, offset } of repulsors.tables()) {
+    const [position, circle] = table.columns;
+    const rows = Math.min(table.count, maxRepulsors - offset);
     if (rows <= 0) continue;
     queue.writeBuffer(positions, (maxBodies + offset) * 8, position.xy, 0, rows * 2);
     queue.writeBuffer(radii, (maxBodies + offset) * 4, circle.radius, 0, rows);

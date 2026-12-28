@@ -9,7 +9,7 @@ import {
   trait,
   u16,
   u8,
-  type OwnedTable,
+  type ResizableTable,
   type Table,
   type TraitRecord,
 } from '../../src';
@@ -28,15 +28,18 @@ describe('Owned tables', () => {
     owned.resize(8);
     const polygons = world.query(Polygon);
     const first = world.spawn(Polygon);
-    const columns = polygons.tables()[0].columns;
+    const columns = polygons.tables()[0].table.columns;
     for (let i = 1; i < owned.count; i++) world.spawn(Polygon);
 
     function raise({ count, columns: { area, center } }: Table<Columns<typeof Polygon>>) {
       for (let row = 0; row < count; row++) center[row * 3 + 1] += area[row];
     }
 
-    const selected = polygons.tables()[0];
+    const { table: selected } = polygons.tables()[0];
+    expectTypeOf(selected).toEqualTypeOf<Table<Columns<typeof Polygon>>>();
+    expectTypeOf(owned).toEqualTypeOf<ResizableTable<Columns<typeof Polygon>>>();
     expect(selected.columns).toBe(columns);
+    expect(selected.count).toBe(owned.count);
     expectTypeOf(selected).not.toHaveProperty('resize');
     raise(selected);
     raise(owned);
@@ -52,7 +55,7 @@ describe('Owned tables', () => {
       expectTypeOf(table.columns.area).not.toHaveProperty('fill');
       expect(table.columns.area[0]).toBe(1);
     });
-    const table = tiles.tables()[0].columns[0];
+    const table = tiles.tables()[0].table.columns[0];
     expectTypeOf(table).not.toHaveProperty('resize');
     expectTypeOf(table.columns.area).not.toHaveProperty('set');
     expect(table.count).toBe(2);
@@ -63,18 +66,18 @@ describe('Owned tables', () => {
     const tile = world.spawn(Polygons);
     const polygons = tile.get(Polygons)!;
     const tiles = world.query(Polygons);
-    const outer = tiles.tables()[0];
-    const { archetype, revision } = outer;
+    const { table: outer, archetype } = tiles.tables()[0];
+    const { revision } = outer;
     expect(outer.columns[0]).toBe(polygons);
     polygons.resize(32);
-    expect(tiles.tables()[0].revision).toBe(revision);
+    expect(tiles.tables()[0].table.revision).toBe(revision);
     expect(outer.count).toBe(1);
 
     const innerRevision = polygons.revision;
     tile.add(Visible);
     const moved = tiles.tables()[0];
     expect(moved.archetype).not.toBe(archetype);
-    expect(moved.columns[0]).toBe(polygons);
+    expect(moved.table.columns[0]).toBe(polygons);
     expect(polygons.revision).toBe(innerRevision);
   });
 
@@ -165,7 +168,7 @@ describe('Owned tables', () => {
   });
 
   it('can be passed to functions that take one kind of table or any', () => {
-    const append = (table: OwnedTable) => {
+    const append = (table: ResizableTable) => {
       table.resize(table.count + 1);
       return table.count - 1;
     };

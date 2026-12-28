@@ -1096,21 +1096,21 @@ Koota detects writes to observed traits in `each`. A cursor moves on with the wa
 
 #### Walking tables
 
-`query.tables()` hands out the storage itself. It returns an indexable array of [whole tables](docs/query/introduction.md#whole-tables) in storage order. Every table has `columns`, `count` and `revision`, including [tables owned by an entity](#owned-tables). A query also supplies the `archetype` that holds its rows, their `offset` in the result and the `globals` read from the world.
+`query.tables()` returns one `{ table, archetype, offset, globals }` object per [whole table](docs/query/introduction.md#whole-tables) in storage order. The `table` has `columns`, `count` and `revision`, just like a [table owned by an entity](#owned-tables). Destructure only the fields you need.
 
 ```js
 // Several traits give a tuple of column groups in selection order
-for (const { columns, count } of world.query(Position, R(Velocity)).tables()) {
-  const [position, velocity] = columns
-  for (let row = 0; row < count; row++) position.x[row] += velocity.x[row]
+for (const { table } of world.query(Position, R(Velocity)).tables()) {
+  const [position, velocity] = table.columns
+  for (let row = 0; row < table.count; row++) position.x[row] += velocity.x[row]
 }
 
 // A tuple field is one array, with a row's values starting at the row times its length
 const Position2D = trait({ xy: f32([0, 0]) })
 
 // The offset counts the rows of earlier tables, so the tables pack back to back
-for (const { columns, count, offset } of world.query(R(Position2D)).tables()) {
-  device.queue.writeBuffer(positionBuffer, offset * 8, columns.xy, 0, count * 2)
+for (const { table, offset } of world.query(R(Position2D)).tables()) {
+  device.queue.writeBuffer(positionBuffer, offset * 8, table.columns.xy, 0, table.count * 2)
 }
 ```
 
@@ -1139,11 +1139,8 @@ world
   })
 
 // Velocity still filters the query
-for (const { columns: position, count } of world
-  .query(Position, Velocity)
-  .select(Position)
-  .tables()) {
-  position.x.fill(0, 0, count)
+for (const { table } of world.query(Position, Velocity).select(Position).tables()) {
+  table.columns.x.fill(0, 0, table.count)
 }
 ```
 
@@ -1825,9 +1822,9 @@ import { f32, trait, u8 } from 'koota'
 const Body = trait({ position: f32([0, 0]), opacity: u8(255) })
 const body = world.spawn(Body)
 
-for (const { columns, count } of world.query(Body).tables()) {
-  const { position, opacity } = columns
-  for (let row = 0; row < count; row++) {
+for (const { table } of world.query(Body).tables()) {
+  const { position, opacity } = table.columns
+  for (let row = 0; row < table.count; row++) {
     position[row * 2] += 1 // Float32Array, two values per row
     opacity[row] = 128 // Uint8Array, one value per row
   }
@@ -1885,7 +1882,7 @@ tile.changed(Polygons) // Tell listeners after writing to the columns
 
 The trait is added, queried and observed like any other, and its rows go when the entity does. The rows themselves are not entities, so they have no traits, relations or events of their own. Refer to one with its entity and its row index. Make the rows entities instead when they come and go one by one, hold different traits or have to be found after others are removed.
 
-`resize` can replace the arrays, so read them from `columns` again after it. `revision` advances when the number of rows changes. Only the rows below `count` are occupied. A large typed column starts partway into its `buffer`, as in `tables()`, so pass the array itself on. Type a table with `TraitRecord<typeof Polygons>`, or `OwnedTable` for any.
+`resize` can replace the arrays, so read them from `columns` again after it. `revision` advances when the number of rows changes. Only the rows below `count` are occupied. A large typed column starts partway into its `buffer`, as in `tables()`, so pass the array itself on. Use `TraitRecord<typeof Polygons>` for this specific table. A helper that resizes any table it owns can take `ResizableTable`, which extends `Table` with `resize(count)`.
 
 #### Storage
 

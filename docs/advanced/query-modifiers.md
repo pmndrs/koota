@@ -209,12 +209,10 @@ moving.each((position, velocity, time) => {
 })
 
 // The same selection as columns, one entry per table
-for (const {
-  columns: [position, velocity],
-  globals: [time],
-  count,
-} of moving.tables()) {
-  for (let row = 0; row < count; row++) position.x[row] += velocity.x[row] * time.delta
+for (const { table, globals } of moving.tables()) {
+  const [position, velocity] = table.columns
+  const [time] = globals
+  for (let row = 0; row < table.count; row++) position.x[row] += velocity.x[row] * time.delta
 }
 ```
 
@@ -227,7 +225,7 @@ for (const {
 
 ## Row and Archetype
 
-The `Row` term hands `each` and `get` an entity's row in its table, as a number. The `Archetype` term gives the handle shared by every [query table](../query/introduction.md#whole-tables) over those rows.
+The `Row` term hands `each` and `get` an entity's row in its table, as a number. The `Archetype` term gives the same handle as the `archetype` field in [`tables()`](../query/introduction.md#whole-tables) for those rows.
 
 ```js
 import { Row, Self, Archetype } from 'koota'
@@ -254,14 +252,10 @@ const bodies = world.query(Position, Mass)
 const starts = []
 
 // The offset counts the rows of earlier tables, so the tables pack back to back
-for (const {
-  columns: [, mass],
-  archetype: { id },
-  count,
-  offset,
-} of bodies.tables()) {
-  starts[id] = offset
-  for (let row = 0; row < count; row++) masses[offset + row] = mass.value[row]
+for (const { table, archetype, offset } of bodies.tables()) {
+  const [, mass] = table.columns
+  starts[archetype.id] = offset
+  for (let row = 0; row < table.count; row++) masses[offset + row] = mass.value[row]
 }
 
 world.query(IsActive, Position, Mass, Archetype, Row).each((position, mass, archetype, row) => {
@@ -282,7 +276,7 @@ const [position, archetype, at] = bodies.select(Position, Archetype, Row).get(en
 > - A row is unique only within its table. Select `Archetype` beside it in a query that can match more than one.
 > - Both are good until entities enter, leave or move, which a walk holds off until it ends.
 > - Every projection of the same rows shares its `archetype` handle. The `offset` depends on the query, so keep the offsets of the query that laid out your data.
-> - Neither term adds a column. Read `table.archetype` and use the row index when iterating `tables()`.
+> - Neither term adds a column. Read `archetype.entities[row]` to find the entity when iterating `tables()`.
 
 ## Tracking modifiers
 

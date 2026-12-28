@@ -14,7 +14,7 @@ import { createTableAccessors } from '../storage/table';
 import type {
   CheckTuples,
   Norm,
-  OwnedTable,
+  ResizableTable,
   RecordDefaults,
   RowColumns,
   RowSchema,
@@ -54,7 +54,7 @@ function createTrait<T extends Record<string, unknown> = never>(
 /** In brackets, a schema describes a row of a table that the entity owns. */
 function createTrait<S extends RowSchema>(
   schema: readonly [S & CheckTuples<S>]
-): Trait<() => OwnedTable<RowColumns<Norm<S>>>>;
+): Trait<() => ResizableTable<RowColumns<Norm<S>>>>;
 function createTrait<S extends TraitSchema>(schema: S & CheckTuples<S>): Trait<Norm<S>>;
 function createTrait(
   schema: TraitSchema | StandardJSONSchema | readonly [RowSchema] = tagSchema

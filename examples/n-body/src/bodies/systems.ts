@@ -10,18 +10,17 @@ export const updateGravity = system((world) => {
     .tables();
 
   // A pair can update a later table before its turn.
-  for (const { columns, count } of tables) {
-    const [, , acceleration] = columns;
-    acceleration.x.fill(0, 0, count);
-    acceleration.y.fill(0, 0, count);
+  for (const { table } of tables) {
+    const [, , acceleration] = table.columns;
+    acceleration.x.fill(0, 0, table.count);
+    acceleration.y.fill(0, 0, table.count);
   }
 
   for (let t = 0; t < tables.length; t++) {
-    const {
-      columns: [{ xy: a }, { value: massA }, accelerationA, { xy: velocity }],
-      globals: [{ delta }],
-      count,
-    } = tables[t];
+    const { table, globals } = tables[t];
+    const [{ xy: a }, { value: massA }, accelerationA, { xy: velocity }] = table.columns;
+    const [{ delta }] = globals;
+    const count = table.count;
     for (let i = 0; i < count; i++) {
       const x = a[i * 2];
       const y = a[i * 2 + 1];
@@ -31,7 +30,7 @@ export const updateGravity = system((world) => {
 
       // Earlier pairs have already added their pull to this body.
       for (let u = t; u < tables.length; u++) {
-        const other = tables[u];
+        const other = tables[u].table;
         const b = other.columns[0].xy;
         const massB = other.columns[1].value;
         const accelerationB = other.columns[2];
@@ -61,10 +60,10 @@ export const updateGravity = system((world) => {
 
 export const moveBodies = system((world) => {
   const tables = world.query(Position, R(Velocity, Global(Time))).tables();
-  for (const { columns, count, globals } of tables) {
-    const [{ xy: position }, { xy: velocity }] = columns;
+  for (const { table, globals } of tables) {
+    const [{ xy: position }, { xy: velocity }] = table.columns;
     const [{ delta }] = globals;
     const step = SPEED * delta;
-    for (let i = 0; i < count * 2; i++) position[i] += velocity[i] * step;
+    for (let i = 0; i < table.count * 2; i++) position[i] += velocity[i] * step;
   }
 });

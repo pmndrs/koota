@@ -315,8 +315,8 @@ export const Row: RowModifier = selectionModifier('row', 0.5);
 export type Row = number;
 
 /**
- * Hands each and get the archetype holding the entity. It is the handle exposed by
- * table.archetype in every projection of the same rows.
+ * Hands each and get the archetype holding the entity. Every tables() result for those
+ * rows exposes the same handle as its archetype.
  */
 export const Archetype: ArchetypeModifier = selectionModifier('archetype', 0.625);
 export type Archetype = ArchetypeHandle;

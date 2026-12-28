@@ -14,7 +14,7 @@ import type {
   SelectionLayout,
   ArchetypeHandle,
   TableCache,
-  TableEntry,
+  CachedTableEntry,
 } from './types';
 
 /**
@@ -25,7 +25,7 @@ import type {
  * A selection is checked the first time. Its layout is made again when a trait it reads or
  * tests changes storage, so a layout that keeps tables still has whole ones.
  */
-export function getQueryTables(query: QueryInstance, binding: ViewBinding): TableEntry[] {
+export function getQueryTables(query: QueryInstance, binding: ViewBinding): CachedTableEntry[] {
   const { ctx } = query;
   const cache = ensureSelectionLayout(query, binding).tables ?? createTableCache(query, binding);
   const graph = ctx.archetypes;
@@ -143,16 +143,14 @@ function refreshTables(query: QueryInstance, binding: ViewBinding, cache: TableC
           ? getArchetypeColumns(traits[0], node.id)
           : traits.map((instance) => getArchetypeColumns(instance, node.id));
       entry = byId[node.id] = {
-        count,
-        revision: archetype.revision,
-        columns,
+        table: { columns, count, revision: archetype.revision },
         archetype,
         offset,
         globals: cache.values,
       };
     } else {
-      entry.count = count;
-      entry.revision = archetype.revision;
+      entry.table.count = count;
+      entry.table.revision = archetype.revision;
       entry.archetype = archetype;
       entry.offset = offset;
     }

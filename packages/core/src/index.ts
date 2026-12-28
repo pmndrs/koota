@@ -46,7 +46,6 @@ export type {
   TrackingModifierFactory,
   QueryParameter,
   QueryView,
-  QueryTable,
   QuerySubscriber,
   QueryUnsubscriber,
   QueryHash,
@@ -121,9 +120,9 @@ export type {
 export type {
   AoSFactory,
   Norm,
-  OwnedTable,
   ReadonlyTupleCursor,
   RequiredField,
+  ResizableTable,
   RowSchema,
   Schema,
   Store,

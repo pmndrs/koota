@@ -53,8 +53,8 @@ describe('Where', () => {
     expect(visit).toHaveBeenCalledExactlyOnceWith(low);
     expect(check).not.toHaveBeenCalled();
 
-    const { columns: health, archetype: table } = world.query(Health).tables()[0];
-    health.current[table.entities.indexOf(healthy)] = 1;
+    const { table, archetype } = world.query(Health).tables()[0];
+    table.columns.current[archetype.entities.indexOf(healthy)] = 1;
     healthy.changed(Health);
     low.set(Health, { current: 100 });
     visit.mockClear();

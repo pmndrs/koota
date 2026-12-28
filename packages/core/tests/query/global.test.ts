@@ -165,7 +165,7 @@ describe('Global', () => {
 
     const {
       globals: [wind, time],
-      count,
+      table: { count },
     } = query.tables()[0];
     expectTypeOf(wind).toEqualTypeOf<Readonly<{ x: number }>>();
     expect([wind.x, time.delta, count]).toEqual([3, 0.5, 1]);

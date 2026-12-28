@@ -20,9 +20,9 @@ export const syncInstances = system((world) => {
   const start = Math.min(bodies.length, capacity);
 
   // The offset counts the rows of the tables before this one, so it is the first instance to fill.
-  for (const { columns, count, offset } of bodies.tables()) {
-    const [position, circle, velocity] = columns;
-    const rows = Math.min(count, capacity - offset);
+  for (const { table, offset } of bodies.tables()) {
+    const [position, circle, velocity] = table.columns;
+    const rows = Math.min(table.count, capacity - offset);
     for (let row = 0; row < rows; row++) {
       const m = (offset + row) * 16;
       const scale = circle.radius[row] / 60;
@@ -43,10 +43,10 @@ export const syncInstances = system((world) => {
     }
   }
 
-  for (const { columns, count, offset } of repulsors.tables()) {
-    const [position, circle] = columns;
+  for (const { table, offset } of repulsors.tables()) {
+    const [position, circle] = table.columns;
     const first = start + offset;
-    const rows = Math.min(count, capacity - first);
+    const rows = Math.min(table.count, capacity - first);
     for (let row = 0; row < rows; row++) {
       const m = (first + row) * 16;
       const scale = circle.radius[row] / 60;

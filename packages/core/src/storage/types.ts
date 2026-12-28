@@ -68,7 +68,7 @@ type ColumnReduce<C> = {
 /** Readonly removes call signatures from function-valued fields. */
 type ReadonlyValue<V> = V extends (...args: never[]) => unknown
   ? V
-  : V extends OwnedTable<infer C>
+  : V extends ResizableTable<infer C>
     ? Table<{ readonly [K in keyof C]: ReadonlyColumn<C[K]> }>
     : Readonly<V>;
 
@@ -164,8 +164,8 @@ export type Table<C = unknown> = {
   readonly columns: C;
 };
 
-/** A table held as a trait value. Its rows have no identity apart from their index. */
-export type OwnedTable<C = unknown> = Table<C> & {
+/** A table whose owner can change the number of rows. */
+export type ResizableTable<C = unknown> = Table<C> & {
   /** Keeps existing rows and gives new ones their defaults. Read the arrays again after growth. */
   resize(count: number): void;
 };

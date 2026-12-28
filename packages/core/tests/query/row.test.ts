@@ -21,15 +21,15 @@ describe('Row and Archetype', () => {
 
   it('hands each the archetype and the row of every entity', () => {
     const positions = world.query(Position, Archetype, Row, Self);
-    const archetypes = positions.tables().map((table) => table.archetype);
+    const archetypes = positions.tables().map(({ archetype }) => archetype);
     let seen = 0;
 
-    positions.each((position, table, row, entity) => {
+    positions.each((position, archetype, row, entity) => {
       expectTypeOf(row).toEqualTypeOf<number>();
-      expectTypeOf(table).toEqualTypeOf<Archetype>();
+      expectTypeOf(archetype).toEqualTypeOf<Archetype>();
       // Each projection of these rows shares the same archetype.
-      expect(archetypes).toContain(table);
-      expect(table.entities[row]).toBe(entity);
+      expect(archetypes).toContain(archetype);
+      expect(archetype.entities[row]).toBe(entity);
       expect(position.x).toBe(entity.get(Position)!.x);
       seen++;
     });
@@ -64,9 +64,9 @@ describe('Row and Archetype', () => {
     const expected: Entity[] = [];
     world.query(Position, Archetype, Row).each((...args) => {
       expect(args).toHaveLength(3);
-      const [position, table, row] = args;
+      const [position, archetype, row] = args;
       if (position.x % 2 === 0) {
-        expected.push(table.entities[row]);
+        expected.push(archetype.entities[row]);
         position.x++;
       }
     });
@@ -79,11 +79,12 @@ describe('Row and Archetype', () => {
     const values = new Float64Array(10);
     const starts: number[] = [];
     for (const {
-      columns: position,
+      table,
       archetype: { id },
-      count,
       offset,
     } of world.query(R(Position)).tables()) {
+      const position = table.columns;
+      const count = table.count;
       starts[id] = offset;
       for (let row = 0; row < count; row++) values[offset + row] = position.x[row];
     }
@@ -95,10 +96,12 @@ describe('Row and Archetype', () => {
 
     // A sparse trait filters the walk and leaves the rows where they are.
     const visited: Entity[] = [];
-    world.query(IsActive, R(Position), Archetype, Row, Self).each((position, table, row, entity) => {
-      visited.push(entity);
-      expect(values[starts[table.id] + row]).toBe(position.x);
-    });
+    world
+      .query(IsActive, R(Position), Archetype, Row, Self)
+      .each((position, archetype, row, entity) => {
+        visited.push(entity);
+        expect(values[starts[archetype.id] + row]).toBe(position.x);
+      });
 
     expect(visited).toHaveLength(active.length);
   });
@@ -109,9 +112,9 @@ describe('Row and Archetype', () => {
 
     const row = positions.select(Row).get(last);
     expectTypeOf(row).toEqualTypeOf<Row>();
-    const table = positions.select(Archetype).get(last);
-    expectTypeOf(table).toEqualTypeOf<Archetype>();
-    expect(table.entities[row]).toBe(last);
+    const archetype = positions.select(Archetype).get(last);
+    expectTypeOf(archetype).toEqualTypeOf<Archetype>();
+    expect(archetype.entities[row]).toBe(last);
 
     const [position, at, beside] = positions.select(Self, R(Position), Archetype, Row).get(last);
     expect(position.x).toBe(last.get(Position)!.x);
@@ -120,7 +123,7 @@ describe('Row and Archetype', () => {
 
   it('indexes a column with the row where one table holds the trait', () => {
     const heavy = world.query(Mass);
-    const { columns: mass } = heavy.tables()[0];
+    const { columns: mass } = heavy.tables()[0].table;
     const rows = heavy.select(Row);
 
     for (const entity of heavy) mass.value[rows.get(entity)] = 2;

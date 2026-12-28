@@ -35,8 +35,8 @@ describe('Storage in isolated worlds', () => {
         const entity = world.spawn(Body({ x: step }), ...flags.filter((_, bit) => mask & (1 << bit)));
         trace.push(entity, world.queryFirst(Body, flag));
         // The simulation asks for whole tables itself, which is part of its inputs.
-        for (const { archetype: table } of world.query(R(Body), flags[0]).tables()) {
-          for (let row = 0; row < table.count; row++) trace.push(table.entities[row]);
+        for (const { table, archetype } of world.query(R(Body), flags[0]).tables()) {
+          for (let row = 0; row < table.count; row++) trace.push(archetype.entities[row]);
         }
         if (step % 3 === 0) world.query(Body, flag).destroy(2);
         if (step % 7 === 0) world.query(Body).remove(flag);
@@ -87,7 +87,7 @@ describe('Storage in isolated worlds', () => {
     expect(sorted.toArray()).toEqual([toggled, warm]);
     expect(read(warm).value).toBe(7);
     expect(busy.get(toggled, Heat)).toEqual({ value: 3 });
-    expect(dense.query(Heat).tables()[0].columns.value[0]).toBe(13);
+    expect(dense.query(Heat).tables()[0].table.columns.value[0]).toBe(13);
 
     // A reset world starts with the trait in tables again.
     busy.reset();
@@ -142,11 +142,11 @@ describe('Storage in isolated worlds', () => {
     world.spawn(Body);
     expect(bodies.tables()).toHaveLength(2);
     // The first request brings the trait back.
-    const { columns: body, archetype: table } = marked.tables()[0];
+    const { table, archetype } = marked.tables()[0];
     expect(bodies.tables()).toHaveLength(3);
     expect(table.count).toBe(1);
-    expect(table.entities[0]).toBe(held);
-    expect(body.x[0]).toBe(0);
+    expect(archetype.entities[0]).toBe(held);
+    expect(table.columns.x[0]).toBe(0);
   });
 
   it('iterates a listened query in row order after an entity changes tables', () => {

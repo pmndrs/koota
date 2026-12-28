@@ -20,9 +20,9 @@ export const syncInstances = system((world) => {
   const matrix = new Matrix4();
   // The flock moves in 3D and the view projects it onto the XY plane.
   // The offset counts the rows of the tables before this one, so it is the first instance to fill.
-  for (const { columns, count, offset } of boids.tables()) {
-    const [position, velocity] = columns;
-    for (let row = 0; row < count; row++) {
+  for (const { table, offset } of boids.tables()) {
+    const [position, velocity] = table.columns;
+    for (let row = 0; row < table.count; row++) {
       const i = row * 3;
       matrix
         .makeRotationZ(Math.atan2(velocity.value[i + 1], velocity.value[i]))

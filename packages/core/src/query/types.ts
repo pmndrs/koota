@@ -103,16 +103,17 @@ export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extend
    */
   readonly get: ViewGet<T>;
   /**
-   * Returns the nonempty tables in storage order. They are good until a structural change, so
-   * wrap a loop that makes one in world.defer. The array is reused by the next call.
-   * One data trait gives its columns directly. Several give a tuple in selection order.
+   * Returns { table, archetype, offset, globals } for each nonempty table in storage order.
+   * Use the results before the next structural change or call. Wrap a loop that changes
+   * membership in world.defer. The query reuses the array and its entries.
+   * table.columns holds one data trait directly or a tuple of several in selection order.
    * Read(Global(T)) values are separate, in globals. Tags supply no columns or values.
    * Requires whole tables. The first call can restore and reserve table storage for the row
    * traits, invalidating other columns. If a walk or hook of the world blocks the move, the
    * call throws and the move is made when the walk or hook ends.
    * Declared sparse traits and optional columns throw. Column writes do not send change events.
    */
-  tables(): readonly QueryTable<SelectedColumns<T>, Readonly<SelectedGlobals<T>>>[];
+  tables(): readonly Readonly<TableEntry<Table<SelectedColumns<T>>, SelectedGlobals<T>>>[];
 
   select<U extends QueryParameter[]>(...params: U): QueryView<U>;
   /** Caches a derived order. Omit deps or pass [] to sort on every access. */
@@ -475,20 +476,19 @@ export type ColumnGlobals = {
   terms: { instance: TraitInstance; at: number; absent: boolean }[];
 };
 
-/**
- * The columns selected from an archetype. Different selections of the same rows share the
- * archetype, even when their columns, globals or offsets differ.
- */
-export type QueryTable<C = unknown, G extends readonly unknown[] = readonly unknown[]> = Table<C> & {
-  readonly archetype: ArchetypeHandle;
+/** Different selections can share an archetype while their columns, offsets and globals differ. */
+type TableEntry<T extends Table, G extends readonly unknown[]> = {
+  table: T;
+  archetype: ArchetypeHandle;
   /** The number of rows in earlier tables of this result. */
-  readonly offset: number;
+  offset: number;
   /** The world values read once for the whole selection. */
-  readonly globals: G;
+  globals: Readonly<G>;
 };
 
-/** The query updates its cached projections in place. */
-export type TableEntry = { -readonly [K in keyof QueryTable]: QueryTable[K] };
+/** The query updates the cached table and its context in place. */
+type MutableTable = { -readonly [K in keyof Table]: Table[K] };
+export type CachedTableEntry = TableEntry<MutableTable, unknown[]>;
 
 /**
  * The tables a selection hands out. Entries are kept by archetype id, and the list of those whose
@@ -496,8 +496,8 @@ export type TableEntry = { -readonly [K in keyof QueryTable]: QueryTable[K] };
  */
 export type TableCache = {
   revision: number;
-  entries: TableEntry[];
-  byId: (TableEntry | undefined)[];
+  entries: CachedTableEntry[];
+  byId: (CachedTableEntry | undefined)[];
   globals: ColumnGlobals | null;
   values: unknown[];
 };

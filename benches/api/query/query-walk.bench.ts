@@ -125,10 +125,11 @@ group(`movement ${COUNT} @query @query-walk @movement`, () => {
     const query = createQuery(Position, Read(Velocity, Global(Time)));
     yield () => {
       for (const {
-        columns: [position, velocity],
+        table,
         globals: [time],
-        count,
       } of world.query(query).tables()) {
+        const [position, velocity] = table.columns;
+        const count = table.count;
         for (let row = 0; row < count; row++) {
           position.x[row] += velocity.x[row] * time.delta;
           position.y[row] += velocity.y[row] * time.delta;
@@ -172,7 +173,7 @@ group(`typed movement ${COUNT} @query-walk @table-loop`, () => {
     let last = world.spawn(Position, Velocity);
     for (let i = 1; i < COUNT; i++) last = world.spawn(Position, Velocity);
     const moveTables = () => {
-      for (const table of moving.tables()) move(table, ...table.columns);
+      for (const { table } of moving.tables()) move(table, ...table.columns);
     };
     let steps = 0;
     yield () => {
