@@ -163,6 +163,14 @@ export function when<T>(
   return [content, end];
 }
 
+/** Leaves a part as it is for as long as this is true. */
+export function hold(isHeld: () => boolean, build: () => Child): Child {
+  const part = createPart(getContexts(), build);
+  onRefresh(() => isHeld() || refreshPart(part));
+  onLeave(() => endPart(part));
+  return part.content;
+}
+
 /**
  * Shows each item of a list. One with the same key as before keeps what was built for it, which
  * reads the item there is now from the function it gets.

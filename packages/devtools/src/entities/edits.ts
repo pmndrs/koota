@@ -9,8 +9,8 @@ import {
 
 /**
  * What can be changed on an entity of the app. Every edit goes through the world, so systems and
- * subscribers see it as any other change. The panel can be a refresh behind the app, so each allows
- * for an entity that is already gone.
+ * subscribers see it as any other change. The panel can be behind the app, so each allows for an
+ * entity or a trait that is already gone.
  */
 
 export function destroyEntity(world: World, entity: Entity) {
@@ -55,7 +55,7 @@ export function writeField(
   path: ValuePath,
   value: unknown
 ) {
-  if (!world.has(entity)) return;
+  if (!world.has(entity) || !world.has(entity, trait)) return;
   const write = (current: unknown) => {
     let target = current as Record<string, unknown>;
     for (const key of path.slice(0, -1)) {

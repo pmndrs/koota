@@ -30,7 +30,7 @@ import { TraitValue } from './trait-value';
  * entities. Identifiers and machines have a single term to show, so it sits on the row. An
  * identifier also opens to its key, which is edited as a field.
  */
-export function EntityTraitRow(entity: Entity, trait: Trait): Child {
+export function EntityTraitRow(entity: Entity, trait: Trait, onRemove: () => void): Child {
   const world = getAppWorld();
   const { openTrait } = getNavigation();
   const getVersion = followVersion(world, linkRevision(trait));
@@ -78,7 +78,10 @@ export function EntityTraitRow(entity: Entity, trait: Trait): Child {
           icon: true,
           danger: true,
           tooltip: 'Remove trait',
-          onclick: () => removeTrait(world, entity, trait),
+          onclick: () => {
+            removeTrait(world, entity, trait);
+            onRemove();
+          },
         },
         DestroyIcon()
       ),

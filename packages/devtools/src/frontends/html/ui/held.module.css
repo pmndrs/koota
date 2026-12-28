@@ -1,0 +1,7 @@
+.held {
+  transition: opacity 0.15s;
+}
+
+.gone {
+  opacity: 0.4;
+}

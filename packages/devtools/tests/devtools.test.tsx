@@ -308,6 +308,32 @@ describe('Devtools', () => {
     expect(within(row('speed')).getByText('7')).toBeTruthy();
   });
 
+  it('keeps the place of a trait that comes and goes', () => {
+    const world = createWorld();
+    const Shield = trait({ strength: 5 });
+    const ship = world.spawn(Health, Shield, IsDevtoolsSelected);
+    render(world);
+    const getName = () => screen.queryByText(getTraitName(Shield), { selector: '[aria-expanded] *' });
+    fireEvent.click(getName()!);
+
+    ship.remove(Shield);
+    refresh();
+    expect(within(row('strength')).getByText('5')).toBeTruthy();
+    ship.add(Shield({ strength: 6 }));
+    vi.advanceTimersByTime(3000);
+    expect(within(row('strength')).getByText('6')).toBeTruthy();
+
+    ship.remove(Shield);
+    vi.advanceTimersByTime(3000);
+    expect(getName()).toBeNull();
+
+    // One that is removed here goes right away.
+    ship.add(Shield);
+    refresh();
+    fireEvent.click(within(getName()!.closest('[role=button]')!).getByLabelText('Remove trait'));
+    expect(getName()).toBeNull();
+  });
+
   it('opens a large array a hundred values at a time', () => {
     const world = createWorld();
     const Heights = trait(() => new Float32Array(16_000).fill(1));

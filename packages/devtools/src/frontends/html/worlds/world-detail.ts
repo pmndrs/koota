@@ -1,7 +1,7 @@
 import { getWorldEntity, getWorldName } from '../../../worlds/world-info';
-import { followEntityTraits } from '../app-data';
 import { getAppWorld } from '../app-world';
 import { EntityTraitRows, EntityTraits } from '../entities/entity-traits';
+import { followLingeringTraits } from '../entities/lingering-traits';
 import { AddTrait } from '../entities/trait-picker';
 import { PageTitle } from '../page-title';
 import { PageActions, PageBody, PageHeader, SectionLabel } from '../ui/page';
@@ -45,15 +45,15 @@ export function WorldTraits(): Child {
   return when(
     () => getWorldEntity(world),
     (entity) => {
-      const traits = followEntityTraits(world, entity);
+      const traits = followLingeringTraits(entity);
       return [
         PageHeader(
           {},
           SectionLabel('World traits'),
-          RowMeta(() => traits().length),
+          RowMeta(() => traits.list().length),
           PageActions(AddTrait(entity))
         ),
-        PageBody({ keptAs: 'traits' }, () => EntityTraitRows(entity)),
+        PageBody({ keptAs: 'traits' }, () => EntityTraitRows(entity, traits)),
       ];
     }
   );
