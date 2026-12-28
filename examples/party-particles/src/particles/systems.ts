@@ -15,14 +15,18 @@ import {
 
 export const applyGravity = system((world) => {
   const falling = world.query(Velocity, R(Global(Time)));
-  for (const [{ value: velocity }, { delta }, { count }] of falling.tables()) {
+  for (const { columns, count, globals } of falling.tables()) {
+    const { value: velocity } = columns;
+    const [{ delta }] = globals;
     for (let row = 0; row < count; row++) velocity[row * 2 + 1] -= GRAVITY * delta;
   }
 });
 
 export const applyFlutter = system((world) => {
   const fluttering = world.query(Velocity, Flutter, R(Global(Time)));
-  for (const [{ value: velocity }, flutter, { delta }, { count }] of fluttering.tables()) {
+  for (const { columns, count, globals } of fluttering.tables()) {
+    const [{ value: velocity }, flutter] = columns;
+    const [{ delta }] = globals;
     for (let row = 0; row < count; row++) {
       const v = row * 2;
       const vy = velocity[v + 1];
@@ -40,7 +44,9 @@ export const applyFlutter = system((world) => {
 
 export const updateShimmer = system((world) => {
   const shimmering = world.query(Size, Color, Shimmer, R(Global(Time)));
-  for (const [size, color, shimmer, { delta }, { count }] of shimmering.tables()) {
+  for (const { columns, count, globals } of shimmering.tables()) {
+    const [size, color, shimmer] = columns;
+    const [{ delta }] = globals;
     for (let row = 0; row < count; row++) {
       const phase = (shimmer.phase[row] + shimmer.speed[row] * delta) % 1;
       shimmer.phase[row] = phase;
@@ -61,7 +67,9 @@ export const updateShimmer = system((world) => {
 
 export const moveParticles = system((world) => {
   const moving = world.query(Position, R(Velocity, Global(Time)));
-  for (const [{ value: position }, { value: velocity }, { delta }, { count }] of moving.tables()) {
+  for (const { columns, count, globals } of moving.tables()) {
+    const [{ value: position }, { value: velocity }] = columns;
+    const [{ delta }] = globals;
     for (let row = 0; row < count; row++) {
       position[row * 3] += velocity[row * 2] * delta;
       position[row * 3 + 1] += velocity[row * 2 + 1] * delta;
@@ -74,7 +82,12 @@ export const markExpiredParticles = system((world) => {
     .query(Position, Velocity, Size, Color)
     .select(R(Position, Global(ParticleCycle)));
   world.defer(() => {
-    for (const [position, { floor }, { count, entities }] of particles.tables()) {
+    for (const {
+      columns: position,
+      globals: [{ floor }],
+      count,
+      archetype: { entities },
+    } of particles.tables()) {
       for (let row = 0; row < count; row++) {
         if (position.value[row * 3 + 1] < floor) entities[row].add(IsExpired);
       }

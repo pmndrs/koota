@@ -48,14 +48,20 @@ const each = system((world) => {
 /** Every body against every body, over the columns of the tables as they are stored. */
 const tables = system((world) => {
   const all = world.query(R(Position), Acceleration).tables();
-  for (const [position, acceleration, { count }] of all) {
+  for (const {
+    columns: [position, acceleration],
+    count,
+  } of all) {
     for (let row = 0; row < count; row++) {
       const x = position.x[row];
       const y = position.y[row];
       let ax = 0;
       let ay = 0;
-      for (const [other, , sources] of all) {
-        for (let j = 0; j < sources.count; j++) {
+      for (const {
+        columns: [other],
+        count: sources,
+      } of all) {
+        for (let j = 0; j < sources; j++) {
           const dx = other.x[j] - x;
           const dy = other.y[j] - y;
           // In two dimensions the pull falls off with distance, so a pair costs one division.

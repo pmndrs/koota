@@ -29,12 +29,8 @@ export const handleRepulse = system((world) => {
     const radiusSq = radius * radius;
     const force = repulse.force;
     const { $0: rx, $1: ry } = position.xy;
-    for (const [
-      { xy: bodyPosition },
-      { xy: bodyVelocity },
-      { value: bodyMass },
-      { count },
-    ] of bodies) {
+    for (const { columns, count } of bodies) {
+      const [{ xy: bodyPosition }, { xy: bodyVelocity }, { value: bodyMass }] = columns;
       for (let row = 0; row < count; row++) {
         const dx = bodyPosition[row * 2] - rx;
         const dy = bodyPosition[row * 2 + 1] - ry;

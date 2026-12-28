@@ -66,7 +66,11 @@ type ColumnReduce<C> = {
 };
 
 /** Readonly removes call signatures from function-valued fields. */
-type ReadonlyValue<V> = V extends (...args: never[]) => unknown ? V : Readonly<V>;
+type ReadonlyValue<V> = V extends (...args: never[]) => unknown
+  ? V
+  : V extends OwnedTable<infer C>
+    ? Table<{ readonly [K in keyof C]: ReadonlyColumn<C[K]> }>
+    : Readonly<V>;
 
 type ReadonlyColumn<C> = C extends (infer V)[]
   ? readonly ReadonlyValue<V>[]
@@ -143,24 +147,26 @@ export type TraitSchema =
 export type RowSchema = SoASchema<NumericDescriptor>;
 
 /**
- * A table that belongs to an entity, as the value of a trait whose schema is in brackets. Its rows
- * have no identity apart from their index. Without a schema it stands for any such table.
+ * The columns of a page of a store. A factory has one array of records, a schema one array per field.
  */
-export type OwnedTable<T extends RowSchema = any> = {
+export type StorePage<S> = S extends readonly unknown[]
+  ? S[number]
+  : { readonly [P in keyof S]: S[P] extends readonly unknown[] ? S[P][number] : never };
+
+export type RowColumns<S extends RowSchema> = StorePage<Store<S>>;
+
+/** Dense rows sharing one index. A tuple of length n starts at row * n in its column. */
+export type Table<C = unknown> = {
+  /** Only the first count rows are occupied. Columns can have spare capacity. */
   readonly count: number;
-  /** Advances when the number of rows changes. Value writes leave it alone. */
+  /** Advances when the rows change, including their order. Value writes leave it alone. */
   readonly revision: number;
-  /**
-   * An array for each field, where a tuple takes as many elements as it is long. An array can have
-   * room for more rows than count.
-   */
-  readonly columns: {
-    readonly [K in keyof T]: Store<{ field: T[K] }>['field'][number];
-  };
-  /**
-   * Sets the number of rows. The ones that stay keep their values and new ones hold the defaults.
-   * It can replace the arrays, so read them from columns again.
-   */
+  readonly columns: C;
+};
+
+/** A table held as a trait value. Its rows have no identity apart from their index. */
+export type OwnedTable<C = unknown> = Table<C> & {
+  /** Keeps existing rows and gives new ones their defaults. Read the arrays again after growth. */
   resize(count: number): void;
 };
 
@@ -429,7 +435,7 @@ export type SchemaCursor<S extends Schema> = S extends AoSFactory
 
 /** The same for a trait that is only read. */
 export type ReadonlySchemaCursor<S extends Schema> = S extends AoSFactory
-  ? Readonly<ReturnType<S>>
+  ? ReadonlyValue<ReturnType<S>>
   : S extends Record<string, never>
     ? undefined
     : {

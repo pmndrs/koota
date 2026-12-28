@@ -779,7 +779,7 @@ describe('field migration', () => {
       world.set(body, Heat, { limit: 20 });
       if (i < 2) expect(body.get(Heat).limit).toBe(20);
       expect(get(body).limit).toBe(20);
-      expect(world.query(Heat).tables()[0][0]).toHaveProperty('limit.0', 20);
+      expect(world.query(Heat).tables()[0].columns).toHaveProperty('limit.0', 20);
       expect(get(body).value).toBe(i + 1);
       world.destroy();
     }
@@ -850,7 +850,7 @@ describe('field migration', () => {
           args[0].y += 1;
         });
         expect(world.get(entity, Position)).toHaveProperty('y', 43);
-        if (storage === 'table') expect((view.tables()[0][0] as any).y[0]).toBe(43);
+        if (storage === 'table') expect((view.tables()[0].columns as any).y[0]).toBe(43);
         const next = world.spawn(Position);
         expect(world.get(next, Position)).toEqual({ x: 7, xy: [1, 1], y: 42 });
         const Extra = trait();

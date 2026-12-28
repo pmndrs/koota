@@ -466,7 +466,7 @@ describe('Query', () => {
     last.each((point, self, index) => expect([point.x, self, index]).toEqual([2, entity, 0]));
     expect(last.get(entity).x).toBe(2);
     expect(first.get(entity).x).toBe(2);
-    const [column, table] = last.tables()[0];
+    const { columns: column, archetype: table } = last.tables()[0];
     expect(column.x[0]).toBe(2);
     expect(table.entities[0]).toBe(entity);
 

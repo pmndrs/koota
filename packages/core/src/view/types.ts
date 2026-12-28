@@ -15,8 +15,8 @@ import type {
   RowModifier,
   SelfModifier,
   SelectionModifier,
-  Table,
-  TableModifier,
+  ArchetypeHandle,
+  ArchetypeModifier,
   UnwrapModifierData,
 } from '../query/types';
 import type { QueryLayout, SelectionLayout } from '../query/types';
@@ -59,8 +59,8 @@ export type InstancesFromParameters<
               ? InstancesFromParameters<GlobalTraits<G>, false, Read>
               : First extends RowModifier
                 ? [number]
-                : First extends TableModifier
-                  ? [Table]
+                : First extends ArchetypeModifier
+                  ? [ArchetypeHandle]
                   : First extends Modifier
                     ? IsNotModifier<First> extends true
                       ? []

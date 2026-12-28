@@ -1,13 +1,9 @@
 import { getEntityId, PAGE_SIZE } from '../entity/handle';
 import { growPageTable } from '../entity/page-table';
 import type { Entity } from '../entity/types';
-import { getColumnPage } from '../storage/stores';
-import {
-  allocateColumns,
-  compileRowSwap,
-  copySharedRow,
-  growArchetypeColumns,
-} from '../storage/table';
+import { $pages, type TablePages } from '../storage/stores';
+import { compileRowSwap, copySharedRow, reserveArchetypeColumns } from '../storage/table';
+import { nextCapacity } from '../storage/table-columns';
 import type { NumericColumn } from '../storage/types';
 import type { TraitInstance } from '../trait/types';
 import { carryMarks, clearMarks, growMarks, swapMarks } from './marks';
@@ -51,7 +47,7 @@ function appendRow(archetype: Archetype, entity: Entity): number {
   const entities = archetype.entities;
   const row = entities.length;
   // A new row almost always has room. Growing the columns is the rare case and a call.
-  if (row === archetype.capacity) growArchetype(archetype, row === 0 ? 4 : row * 2);
+  if (row === archetype.capacity) growArchetype(archetype, row + 1);
   entities.push(entity);
   archetype.version++;
   return row;
@@ -61,19 +57,13 @@ function appendRow(archetype: Archetype, entity: Entity): number {
  * Makes room for a number of rows. Many archetypes hold a handful of entities, so the columns
  * start with room for four and double from there.
  */
-function growArchetype(archetype: Archetype, capacity: number) {
-  const { id, instances } = archetype;
-  const starts = archetype.columns.starts;
-  if (archetype.capacity === 0) {
-    for (let i = 0; i < instances.length; i++) {
-      allocateColumns(instances[i], id, capacity, starts[i]);
-    }
-  } else {
-    for (let i = 0; i < instances.length; i++) {
-      if (growArchetypeColumns(instances[i], id, capacity, starts[i])) {
-        archetype.columns.fillDefaults = undefined;
-        archetype.columns.swap = undefined;
-      }
+function growArchetype(archetype: Archetype, needed: number) {
+  const { id, instances, columns } = archetype;
+  const capacity = nextCapacity(archetype.capacity, needed);
+  for (let i = 0; i < instances.length; i++) {
+    if (reserveArchetypeColumns(instances[i], id, capacity, columns.starts[i])) {
+      columns.fillDefaults = undefined;
+      columns.swap = undefined;
     }
   }
   archetype.capacity = capacity;
@@ -84,7 +74,7 @@ function growArchetype(archetype: Archetype, capacity: number) {
 export function makeRoom(archetype: Archetype, count: number) {
   const { capacity, entities } = archetype;
   const needed = entities.length + count;
-  if (needed > capacity) growArchetype(archetype, Math.max(4, capacity * 2, needed));
+  if (needed > capacity) growArchetype(archetype, needed);
 }
 
 /** The last row of the archetype fills the vacated one, so its rows stay adjacent. */
@@ -300,7 +290,9 @@ export function holdsDyingRow(graph: ArchetypeGraph, archetype: Archetype): bool
  * the column at id 0, whose single row stands in.
  */
 export function getArchetypeColumns(instance: TraitInstance, id: number) {
-  return getColumnPage(instance, instance.inArchetype[id] ? id : 0);
+  const page = instance.inArchetype[id] ? id : 0;
+  const store = instance.store;
+  return Array.isArray(store) ? store[page] : (store as TablePages)[$pages][page]!;
 }
 
 /**

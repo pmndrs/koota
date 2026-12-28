@@ -70,6 +70,7 @@ export function setColumnStagger(enabled: boolean) {
  * its rows lie one after the other. The slot is the place the column has among those walked with it.
  */
 export function createColumn(field: unknown, capacity: number, slot: number): Column {
+  if (capacity === 0 && !(field instanceof NumericField)) return [];
   if (typeof field === 'number') return ensureNumberTemplate(field).slice(0, capacity);
   if (field instanceof NumericField) {
     const stride = typeof field.value === 'number' ? 1 : field.value.length;
@@ -129,7 +130,7 @@ function growObjectColumn(page: unknown[], field: unknown, capacity: number) {
 export function growColumn(column: Column, field: unknown, capacity: number, slot: number): Column {
   if (!Array.isArray(column)) {
     const next = createColumn(field, capacity, slot) as NumericColumn;
-    next.set(column);
+    if (column.length) next.set(column);
     return next;
   }
   if (typeof field === 'number') growNumberColumn(column as number[], field, capacity);
@@ -140,14 +141,18 @@ export function growColumn(column: Column, field: unknown, capacity: number, slo
 
 /** Fills the rows from first to end of a column with a default, which is an array for a tuple. */
 export function fillColumn(column: Column, value: unknown, first: number, end: number) {
-  const elements = Array.isArray(value) ? value : [value];
-  const stride = elements.length;
-  if (elements.every((element) => Object.is(element, elements[0]))) {
-    column.fill(elements[0] as never, first * stride, end * stride);
+  if (!Array.isArray(value)) {
+    if (end === first + 1) column[first] = value as never;
+    else column.fill(value as never, first, end);
+    return;
+  }
+  const stride = value.length;
+  if (value.every((element) => Object.is(element, value[0]))) {
+    column.fill(value[0] as never, first * stride, end * stride);
     return;
   }
   for (let c = 0; c < stride; c++) {
-    const element = elements[c];
+    const element = value[c];
     for (let i = first * stride + c; i < end * stride; i += stride) column[i] = element;
   }
 }

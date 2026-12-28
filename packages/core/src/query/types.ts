@@ -4,7 +4,7 @@ import type { SparseSet } from '@koota/collections';
 import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { Relation, RelationPair } from '../relation/types';
-import type { ReadonlyStore } from '../storage/types';
+import type { ReadonlyStore, StorePage, Table } from '../storage/types';
 import type { Archetype, MarkReaders, MarkTest } from '../archetype/types';
 import type {
   ConfigurableTrait,
@@ -60,8 +60,8 @@ export type QuerySubscriptions = Map<QuerySubscriber, QuerySubscription> & {
 export type QueryUnsubscriber = () => void;
 
 /** Good until entities enter, leave or move in the table. Only rows below count are occupied. */
-export type Table = {
-  /** Identifies this table within the world until reset. */
+export type ArchetypeHandle = {
+  /** Identifies this archetype within the world until reset. */
   readonly id: number;
   /** Advances when rows change, including their order. Value writes leave it alone. */
   readonly revision: number;
@@ -105,14 +105,14 @@ export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extend
   /**
    * Returns the nonempty tables in storage order. They are good until a structural change, so
    * wrap a loop that makes one in world.defer. The array is reused by the next call.
-   * Each tuple holds the selected columns and Read(Global(T)) values, then the table and its
-   * offset, the number of rows in the tables before it in this result.
+   * One data trait gives its columns directly. Several give a tuple in selection order.
+   * Read(Global(T)) values are separate, in globals. Tags supply no columns or values.
    * Requires whole tables. The first call can restore and reserve table storage for the row
    * traits, invalidating other columns. If a walk or hook of the world blocks the move, the
    * call throws and the move is made when the walk or hook ends.
    * Declared sparse traits and optional columns throw. Column writes do not send change events.
    */
-  tables(): readonly (readonly [...PageStoresFromParameters<T>, table: Table, offset: number])[];
+  tables(): readonly QueryTable<SelectedColumns<T>, Readonly<SelectedGlobals<T>>>[];
 
   select<U extends QueryParameter[]>(...params: U): QueryView<U>;
   /** Caches a derived order. Omit deps or pass [] to sort on every access. */
@@ -227,8 +227,8 @@ export type GlobalModifier<T extends Trait[] = Trait[]> = Modifier<[], 'global'>
 /** Selects an entity's row in its table. It joins no membership. */
 export type RowModifier = Modifier<[], 'row'>;
 
-/** Selects the table an entity is stored in. It joins no membership. */
-export type TableModifier = Modifier<[], 'table'>;
+/** Selects the archetype an entity is stored in. It joins no membership. */
+export type ArchetypeModifier = Modifier<[], 'archetype'>;
 
 /** Selects the current entity for each without filtering. */
 export type SelfModifier = Modifier<[], 'self'>;
@@ -236,7 +236,7 @@ export type SelfModifier = Modifier<[], 'self'>;
 /** Selects the zero-based position in this walk. */
 export type IndexModifier = Modifier<[], 'index'>;
 
-export type SelectionModifier = RowModifier | TableModifier | SelfModifier | IndexModifier;
+export type SelectionModifier = RowModifier | ArchetypeModifier | SelfModifier | IndexModifier;
 
 /** A term a walk can be handed read only. */
 export type ReadTerm = Trait | GlobalModifier;
@@ -467,16 +467,29 @@ export type SelectionLayout = {
 };
 
 /**
- * The traits of the world a selection names, each with its place among the arguments. A tag has
- * none: it has to be on the world, and takes no argument. Neither has an absent trait, which has
- * to be off it.
+ * World values in selection order. Required tags and excluded traits only check membership,
+ * so they have no slot in globals.
  */
 export type ColumnGlobals = {
   writable: boolean;
   terms: { instance: TraitInstance; at: number; absent: boolean }[];
 };
 
-export type TableEntry = [...any[], Table, number];
+/**
+ * The columns selected from an archetype. Different selections of the same rows share the
+ * archetype, even when their columns, globals or offsets differ.
+ */
+export type QueryTable<C = unknown, G extends readonly unknown[] = readonly unknown[]> = Table<C> & {
+  readonly archetype: ArchetypeHandle;
+  /** The number of rows in earlier tables of this result. */
+  readonly offset: number;
+  /** The world values read once for the whole selection. */
+  readonly globals: G;
+};
+
+/** The query updates its cached projections in place. */
+export type TableEntry = { -readonly [K in keyof QueryTable]: QueryTable[K] };
+
 /**
  * The tables a selection hands out. Entries are kept by archetype id, and the list of those whose
  * table holds entities is of the graph revision given. The world values are read into one list.
@@ -513,7 +526,7 @@ export type StoresFromParameters<T extends QueryParameter[]> = StoreArguments<T,
 
 type StoreArgument<S, Pages extends boolean> = Pages extends true ? StorePage<S> : S;
 
-/** Table tuples interleave world values with pages. Only row traits have backing stores. */
+/** Only row traits have backing stores. */
 type StoreArguments<
   T extends QueryParameter[],
   Pages extends boolean,
@@ -531,10 +544,8 @@ type StoreArguments<
             ]
         : First extends ReadModifier<infer R extends ReadTerm[]>
           ? StoreArguments<R, Pages, true>
-          : First extends GlobalModifier<infer G extends Trait[]>
-            ? [Pages, Read] extends [true, true]
-              ? WorldRecords<G>
-              : []
+          : First extends GlobalModifier
+            ? []
             : First extends Modifier
               ? IsNotModifier<First> extends true
                 ? []
@@ -554,11 +565,6 @@ type WorldRecords<T extends Trait[]> = T extends [
   ? [...(IsTag<First> extends true ? [] : [ReadonlyCursor<First>]), ...WorldRecords<Rest>]
   : [];
 
-/** The columns tables hands out for one trait. */
-type StorePage<S> = S extends readonly unknown[]
-  ? S[number]
-  : { [P in keyof S]: S[P] extends readonly unknown[] ? S[P][number] : never };
-
 export type PageStores<T extends unknown[]> = { [K in keyof T]: StorePage<T[K]> };
 
 /**
@@ -574,6 +580,28 @@ export type Columns<T extends Trait> = StorePage<ExtractStore<T>>;
 export type ReadonlyColumns<T extends Trait> = StorePage<ReadonlyStore<ExtractStore<T>>>;
 
 export type PageStoresFromParameters<T extends QueryParameter[]> = StoreArguments<T, true>;
+
+type SelectedColumns<T extends QueryParameter[]> = number extends T['length']
+  ? unknown
+  : PageStoresFromParameters<T> extends [infer Only]
+    ? Only
+    : Readonly<PageStoresFromParameters<T>>;
+
+type SelectedGlobals<T extends QueryParameter[]> = T extends [
+  infer First,
+  ...infer Rest extends QueryParameter[],
+]
+  ? [
+      ...(First extends ReadModifier<infer R extends ReadTerm[]>
+        ? SelectedGlobals<R>
+        : First extends GlobalModifier<infer G extends Trait[]>
+          ? WorldRecords<G>
+          : []),
+      ...SelectedGlobals<Rest>,
+    ]
+  : number extends T['length']
+    ? unknown[]
+    : [];
 
 /**
  * A step in the tree of resolved inline parameter lists. The list ending here holds its query.

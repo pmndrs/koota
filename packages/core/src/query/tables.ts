@@ -12,7 +12,7 @@ import type {
   ColumnGlobals,
   QueryInstance,
   SelectionLayout,
-  Table,
+  ArchetypeHandle,
   TableCache,
   TableEntry,
 } from './types';
@@ -31,12 +31,10 @@ export function getQueryTables(query: QueryInstance, binding: ViewBinding): Tabl
   const graph = ctx.archetypes;
   if (graph.leaving !== undefined) guardDyingRow(query, graph);
   const globals = cache.globals;
-  const values = globals === null ? null : readGlobals(ctx, globals, cache.values);
-  if (values === undefined) return [];
-  if (cache.revision !== graph.revision) refreshTables(query, binding, cache, values);
+  if (globals !== null && !readGlobals(ctx, globals, cache.values)) return [];
+  if (cache.revision !== graph.revision) refreshTables(query, binding, cache);
   const entries = cache.entries;
   if (entries.length === 0) return entries;
-  if (values !== null) writeGlobals(globals!, entries, values);
   // A column write tells no one, so the traits handed out to write count as written from here,
   // which also has a sort keyed on one of them read again.
   const written = binding.written;
@@ -117,35 +115,16 @@ function restoreTables(query: QueryInstance) {
   }
 }
 
-/**
- * Puts the world values read for this call in every entry. A schema record is one object that
- * updates in place, so only a value stored whole, which can be replaced between calls, is written.
- */
-function writeGlobals(globals: ColumnGlobals, entries: TableEntry[], values: unknown[]) {
-  const terms = globals.terms;
-  for (let i = 0; i < terms.length; i++) {
-    const { instance, at } = terms[i];
-    if (at < 0 || instance.context.cursor !== undefined) continue;
-    for (let t = 0; t < entries.length; t++) entries[t][at] = values[i];
-  }
-}
-
 /** Some rows of a matching table are outside the query, or a selected trait is outside the tables. */
 function isPartial(query: QueryInstance, layout: SelectionLayout, columns: number) {
   return query.rowFilter !== null || (columns !== 0 && layout.storage !== 'table');
 }
 
 /**
- * Lists an entry for each table that holds entities, which ends with the table and the count of
- * rows in the entries before it. Entries are kept by archetype, so a table that empties or fills
- * only changes the list.
+ * Each selection keeps its projections by archetype. Only the row metadata and offset change.
+ * All its tables share the same globals array, refreshed once per call.
  */
-function refreshTables(
-  query: QueryInstance,
-  binding: ViewBinding,
-  cache: TableCache,
-  values: unknown[] | null
-) {
+function refreshTables(query: QueryInstance, binding: ViewBinding, cache: TableCache) {
   const { ctx } = query;
   const nodes = query.nodes!;
   const { entries, byId } = cache;
@@ -155,23 +134,27 @@ function refreshTables(
     const node = nodes[i];
     const count = node.entities.length;
     if (count === 0) continue;
-    const table = readTable(ctx, node.id);
+    const archetype = readArchetype(ctx, node.id);
     let entry = byId[node.id];
     if (entry === undefined) {
-      const columns: unknown[] = binding.instances.map((instance) =>
-        getArchetypeColumns(instance, node.id)
-      );
-      // World values go in at their place in the selection.
-      if (values !== null) {
-        const terms = cache.globals!.terms;
-        for (let t = 0; t < terms.length; t++) {
-          if (terms[t].at >= 0) columns.splice(terms[t].at, 0, values[t]);
-        }
-      }
-      entry = byId[node.id] = [...columns, table, offset];
+      const traits = binding.instances;
+      const columns =
+        traits.length === 1
+          ? getArchetypeColumns(traits[0], node.id)
+          : traits.map((instance) => getArchetypeColumns(instance, node.id));
+      entry = byId[node.id] = {
+        count,
+        revision: archetype.revision,
+        columns,
+        archetype,
+        offset,
+        globals: cache.values,
+      };
     } else {
-      entry[entry.length - 2] = table;
-      entry[entry.length - 1] = offset;
+      entry.count = count;
+      entry.revision = archetype.revision;
+      entry.archetype = archetype;
+      entry.offset = offset;
     }
     entries[n++] = entry;
     offset += count;
@@ -195,38 +178,34 @@ function createPartialTablesError(query: QueryInstance) {
 
 /**
  * Reads the world values a selection names into the list given. A world that lacks one of the
- * traits, or holds one that has to be absent, gives undefined, and the selection has no tables.
+ * traits, or holds one that has to be absent, gives the selection no tables.
  */
 function readGlobals(ctx: WorldContext, globals: ColumnGlobals, values: unknown[]) {
-  if (ctx.worldEntity === null) return;
+  if (ctx.worldEntity === null) return false;
   const eid = getEntityId(ctx.worldEntity);
   for (let i = 0; i < globals.terms.length; i++) {
     const { instance, at, absent } = globals.terms[i];
-    if (holdsTrait(ctx, eid, instance) === absent) return;
+    if (holdsTrait(ctx, eid, instance) === absent) return false;
     if (at < 0) continue;
     const { cursor, get } = instance.context;
-    if (cursor === undefined) values[i] = get(ctx, eid, instance.store);
+    if (cursor === undefined) values[at] = get(ctx, eid, instance.store);
     else {
-      const copy = (values[i] ??= cursor.createCopy());
+      const copy = (values[at] ??= cursor.createCopy());
       cursor.readCopy(ctx, eid, instance.store, copy);
     }
   }
-  return values;
+  return true;
 }
 
-/**
- * The handle of an archetype's table. A world keeps one for each table, which tables() hands out
- * with the columns and a row names as its table. A table whose rows changed gets a new handle,
- * so a saved one never stands for other rows.
- */
-export function readTable(ctx: WorldContext, id: number): Table {
+/** All selections share a handle until the rows of this archetype change. */
+export function readArchetype(ctx: WorldContext, id: number): ArchetypeHandle {
   const node = ctx.archetypes.byId[id];
-  const table = ctx.tableHandles[id];
-  if (table !== undefined && table.revision === node.version) return table;
-  return (ctx.tableHandles[id] = createTable(node));
+  const handle = ctx.archetypeHandles[id];
+  if (handle !== undefined && handle.revision === node.version) return handle;
+  return (ctx.archetypeHandles[id] = createArchetypeHandle(node));
 }
 
-function createTable(node: Archetype): Table {
+function createArchetypeHandle(node: Archetype): ArchetypeHandle {
   return {
     id: node.id,
     revision: node.version,

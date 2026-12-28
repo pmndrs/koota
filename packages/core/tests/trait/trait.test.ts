@@ -365,7 +365,7 @@ describe('Trait', () => {
     });
     const body = world.spawn(Body({ speed: 3 }));
 
-    const [{ mass, speed, position }] = world.query(Body).tables()[0];
+    const { mass, speed, position } = world.query(Body).tables()[0].columns;
     expectTypeOf(mass).toEqualTypeOf<Float64Array<ArrayBuffer>>();
     expectTypeOf(speed).toEqualTypeOf<Float64Array<ArrayBufferLike>>();
     expectTypeOf(position).toEqualTypeOf<Float32Array<ArrayBufferLike>>();
@@ -381,11 +381,14 @@ describe('Trait', () => {
     const Pixel = trait({ rgba: u8.shared([0, 0, 0, 255]) });
     const first = world.spawn(Pixel({ rgba: [1, 2, 3, 4] }));
     const pixels = world.query(Pixel);
-    const capacity = world.defer(() => pixels.tables()[0][0].rgba.length / 4);
+    const capacity = world.defer(() => pixels.tables()[0].columns.rgba.length / 4);
     for (let i = 0; i < capacity; i++) world.spawn(Pixel);
 
     world.defer(() => {
-      for (const [{ rgba }, { count }] of pixels.tables()) {
+      for (const {
+        columns: { rgba },
+        count,
+      } of pixels.tables()) {
         expect(rgba.buffer).toBeInstanceOf(SharedArrayBuffer);
         expect(rgba[count * 4 - 1]).toBe(255);
       }
@@ -399,7 +402,7 @@ describe('Trait', () => {
       const Body = trait({ mass: f64(0), speed: f64(0) });
       for (let i = 0; i < 4096; i++) world.spawn(Body({ mass: i, speed: -i }));
 
-      const [{ mass, speed }] = world.query(Body).tables()[0];
+      const { mass, speed } = world.query(Body).tables()[0].columns;
       expect(new Float64Array(mass.buffer)[4095]).toBe(4095);
       expect(new Float64Array(speed.buffer)[4095]).toBe(-4095);
 
@@ -448,7 +451,10 @@ describe('Trait', () => {
     });
 
     moved.remove(Tag);
-    for (const [{ position }, { count }] of world.query(Sprite).tables()) {
+    for (const {
+      columns: { position },
+      count,
+    } of world.query(Sprite).tables()) {
       for (let row = 0; row < count; row++) position[row * 2 + 1]++;
     }
 
@@ -462,7 +468,7 @@ describe('Trait', () => {
     const Point = trait(xy);
     const Velocity = trait(xy);
     const body = world.spawn(Point, Velocity({ x: 1, y: 2 }));
-    const [p, v] = world.query(Point, Velocity).tables()[0];
+    const [p, v] = world.query(Point, Velocity).tables()[0].columns;
     expectTypeOf(p.x).toEqualTypeOf<Float64Array<ArrayBuffer>>();
     expect(v.x).toBeInstanceOf(Float64Array);
     p.x[0] += v.x[0];
@@ -593,9 +599,9 @@ describe('Trait', () => {
       expect(plain.get(Links)!.matrix[15]).toBe(2);
       expect(changed.mock.calls).toEqual([[plain]]);
       // One typed column holds every entity's tuple.
-      for (const [links, table] of world.query(Links).tables()) {
+      for (const { columns: links, count } of world.query(Links).tables()) {
         expect(links.near).toBeInstanceOf(Int32Array);
-        expect(links.near.length).toBeGreaterThanOrEqual(table.count * 127);
+        expect(links.near.length).toBeGreaterThanOrEqual(count * 127);
       }
       expect(() => i32([])).toThrow(TypeError);
       // The type cannot hold a value to a length it does not know, so development builds do.
@@ -633,8 +639,8 @@ describe('Trait', () => {
         i % 2 === 0 ? world.spawn(Position({ value: [i, i, i] })) : world.spawn()
       ).filter((entity) => entity.has(Position));
 
-      for (const [position, { count }] of world.query(Position).tables()) {
-        expectTypeOf(position).toEqualTypeOf<{ value: number[]; mass: number[] }>();
+      for (const { columns: position, count } of world.query(Position).tables()) {
+        expectTypeOf(position).toEqualTypeOf<{ readonly value: number[]; readonly mass: number[] }>();
         for (let row = 0; row < count; row++) position.value[row * 3 + 1] += position.mass[row];
       }
 

@@ -163,9 +163,12 @@ describe('Global', () => {
       }).toThrow(TypeError);
     });
 
-    const [, wind, time, table] = query.tables()[0];
+    const {
+      globals: [wind, time],
+      count,
+    } = query.tables()[0];
     expectTypeOf(wind).toEqualTypeOf<Readonly<{ x: number }>>();
-    expect([wind.x, time.delta, table.count]).toEqual([3, 0.5, 1]);
+    expect([wind.x, time.delta, count]).toEqual([3, 0.5, 1]);
   });
 
   describe('with no other terms', () => {

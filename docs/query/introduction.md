@@ -85,12 +85,18 @@ Use an [ordered view](#ordered-views) or an [ordered relation](../advanced/relat
 
 #### Whole tables
 
-For a dense walk of data, a loop over the columns is faster. `query.tables()` returns an indexable array with one entry per nonempty matching table in storage order. Each entry contains the selected columns and world values in selection order, followed by the table and its offset.
+For a dense walk of data, a loop over the columns is faster. `query.tables()` returns an indexable array with one entry per nonempty matching table in storage order. Each table has `columns`, `count` and `revision`, just like an [owned table](../trait/introduction.md#owned-tables).
+
+One selected data trait gives its columns directly. Several give a tuple of column groups in selection order. A tag contributes no columns, so a selection of only tags has `columns: []`. World values appear separately in the `globals` tuple. Adding a global or a tag keeps the shape of the row data.
 
 ```js
 const moving = world.query(Position, R(Velocity, Global(Time)))
 
-for (const [position, velocity, { delta }, { count }] of moving.tables()) {
+for (const {
+  columns: [position, velocity],
+  globals: [{ delta }],
+  count,
+} of moving.tables()) {
   for (let row = 0; row < count; row++) position.x[row] += velocity.x[row] * delta
 }
 ```
@@ -109,10 +115,11 @@ Tables are handed out as they are stored, with no copy and no scope. That leaves
 - **A query's first call can move rows.** If Koota had made one of its traits sparse, the first `tables()` call brings it back, which moves rows of tables you already hold from other queries. Set the trait's storage to `'table'` to rule that out.
 
 ```js
+const living = world.query(R(Lifetime))
 world.defer(() => {
-  for (const [, lifetime, { count, entities }] of living.tables()) {
+  for (const { columns, count, archetype } of living.tables()) {
     for (let row = 0; row < count; row++) {
-      if (lifetime.left[row] <= 0) entities[row].destroy()
+      if (columns.left[row] <= 0) archetype.entities[row].destroy()
     }
   }
 })
@@ -120,18 +127,18 @@ world.defer(() => {
 
 [`R(Global(Time))`](../advanced/query-modifiers.md#global) reads the world value once per call to `tables`. A missing world trait yields no rows.
 
-Rows start at zero in each table. `count` is the number of rows to process and `entities[i]` is the entity at row `i`. The offset that ends the entry counts the rows in earlier tables of this result. Select [`Table` and `Row`](../advanced/query-modifiers.md#row-and-table) to get an entity's table and row from `each` or `get`.
+Rows start at zero in each table. Process the first `count` rows. The entity at row `i` is `table.archetype.entities[i]`. The `offset` counts the rows in earlier tables of this result. Select [`Archetype` and `Row`](../advanced/query-modifiers.md#row-and-archetype) to get an entity's archetype and row from `each` or `get`.
 
-`id` identifies a table within a world until reset. `revision` advances when entities enter, leave, or change rows.
+`archetype.id` identifies the same set of table traits within a world until reset. `revision` advances when entities enter, leave, or change rows.
 
 For example, upload [typed columns](../trait/introduction.md#typed-numeric-columns) to a WebGPU buffer without packing a second array.
 
 ```js
 const Position = trait({ xy: f32([0, 0]) })
 
-for (const [{ xy }, { count }, offset] of world.query(R(Position)).tables()) {
+for (const { columns, count, offset } of world.query(R(Position)).tables()) {
   // Each position takes eight bytes. The source length counts floats.
-  device.queue.writeBuffer(buffer, offset * 8, xy, 0, count * 2)
+  device.queue.writeBuffer(buffer, offset * 8, columns.xy, 0, count * 2)
 }
 ```
 

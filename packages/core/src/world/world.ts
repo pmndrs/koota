@@ -126,7 +126,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     systemRounds: [],
     notQueries: [],
     unlistedQueries: [],
-    tableHandles: [],
+    archetypeHandles: [],
     moveId: 0,
     destroyId: 0,
     moveFlips: [],
@@ -650,7 +650,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
     ctx.actionInstances.length = 0;
     ctx.notQueries.length = 0;
     ctx.unlistedQueries.length = 0;
-    ctx.tableHandles.length = 0;
+    ctx.archetypeHandles.length = 0;
     ctx.targetQueries.length = 0;
     dropPairNotes(ctx);
     ctx.targetFlags.length = 0;

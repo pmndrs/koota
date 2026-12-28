@@ -1,7 +1,13 @@
-import { createColumn, fillColumn, growColumn } from './columns';
-import { NumericField } from './numeric';
+import {
+  type TableColumns,
+  createTableColumns,
+  growTableColumns,
+  nextCapacity,
+  fillTableRows,
+  truncateTableRows,
+} from './table-columns';
 import { isRequired, resolveSchema } from './schema';
-import type { Column, OwnedTable, RowSchema } from './types';
+import type { OwnedTable, RowSchema } from './types';
 
 /** The fields of a row, from a schema in brackets. */
 export function resolveRow(schemas: readonly [RowSchema]): Record<string, unknown> {
@@ -26,25 +32,24 @@ export function resolveRow(schemas: readonly [RowSchema]): Record<string, unknow
  * rows are no entities. They are found by their index and live as long as the table. Tables share
  * the fields they are given, so an edit of a default reaches the new rows of all of them.
  */
-export function createOwnedTable(fields: Record<string, unknown>): OwnedTable {
-  return new RowTable(fields) as unknown as OwnedTable;
+export function createOwnedTable(fields: Record<string, unknown>): OwnedTable<TableColumns> {
+  return new RowTable(fields);
 }
 
 class RowTable {
   count = 0;
   revision = 0;
-  readonly columns: Record<string, Column> = {};
+  #columns?: TableColumns;
   #capacity = 0;
   #fields: Record<string, unknown>;
 
   constructor(fields: Record<string, unknown>) {
     this.#fields = fields;
-    let slot = 0;
-    for (const name in fields) {
-      const field = fields[name];
-      this.columns[name] = field instanceof NumericField ? createColumn(field, 0, slot) : [];
-      slot++;
-    }
+  }
+
+  // A first resize can allocate at the requested size. Once read, the group stays the same.
+  get columns() {
+    return (this.#columns ??= createTableColumns(this.#fields, 0, 0));
   }
 
   resize(count: number) {
@@ -52,31 +57,27 @@ class RowTable {
       throw new RangeError(`Koota: A table cannot have ${count} rows.`);
     }
     if (count === this.count) return;
-    const kept = Math.min(this.count, count);
-    const isFull = count > this.#capacity;
-    const capacity = isFull ? Math.max(count, this.#capacity * 2) : this.#capacity;
-    let slot = 0;
-    for (const name in this.#fields) {
-      const field = this.#fields[name];
-      let column = this.columns[name];
-      if (field instanceof NumericField) {
-        if (isFull) column = this.columns[name] = growColumn(column, field, capacity, slot);
-        if (count > kept) fillColumn(column, field.value, kept, count);
-      } else resizePlain(column as unknown[], field, kept, count);
-      slot++;
+    const fields = this.#fields;
+    const growing = count > this.#capacity;
+    if (growing) {
+      const capacity = nextCapacity(this.#capacity, count);
+      if (this.#columns) growTableColumns(fields, this.#columns, capacity, 0);
+      else this.#columns = createTableColumns(fields, capacity, 0);
+      this.#capacity = capacity;
     }
-    // A default can throw. The table then still has the rows and the room it had.
-    this.#capacity = capacity;
+    const columns = this.#columns!;
+    if (count > this.count) {
+      try {
+        fillTableRows(fields, columns, this.count, count);
+      } catch (error) {
+        truncateTableRows(fields, columns, this.count);
+        throw error;
+      }
+    }
+    if (count < this.count || (growing && count < this.#capacity)) {
+      truncateTableRows(fields, columns, count);
+    }
     this.count = count;
     this.revision++;
-  }
-}
-
-/** Gives a plain column exactly as many rows as there are, so it holds on to no value of others. */
-function resizePlain(column: unknown[], field: unknown, kept: number, count: number) {
-  column.length = kept * (Array.isArray(field) ? field.length : 1);
-  for (let row = kept; row < count; row++) {
-    if (Array.isArray(field)) column.push(...field);
-    else column.push(typeof field === 'function' ? field() : field);
   }
 }

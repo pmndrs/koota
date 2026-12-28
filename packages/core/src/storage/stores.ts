@@ -1,20 +1,15 @@
 import { compileFunction } from '../compile-function';
-import { PAGE_SIZE } from '../entity/handle';
-import type { TraitInstance } from '../trait/types';
-import { createColumn, growColumn } from './columns';
+import { growColumn } from './columns';
 import { NumericField } from './numeric';
+import type { TableColumns } from './table-columns';
 import type { Column, Schema, Store } from './types';
 
-type ColumnPage = Record<string, Column>;
-type PageFactory = (store: Record<string, Column[]>, id: number) => ColumnPage;
-
-/** Stores share a constructor by field name. Pages also distinguish the array kinds. */
+/** Stores share a constructor by field name. */
 const storeFactories = new Map<string, () => unknown>();
-const pageFactories = new Map<string, PageFactory>();
 
-// Each typed table store shares one page per archetype across all active walks.
+// Every walk and query of a trait in an archetype sees the same columns.
 export const $pages = Symbol('pages');
-export type PageCache = { [$pages]?: (ColumnPage | undefined)[] };
+export type TablePages = { [$pages]: (TableColumns | undefined)[] };
 
 /**
  * Returns the function that makes a schema's store. A store of fields is made by a constructor,
@@ -106,66 +101,15 @@ function compileClearWrites(schema: Record<string, unknown>): string[] {
   return writes;
 }
 
-/**
- * Extend existing columns to a larger capacity and report if any changed identity. Every
- * field must already have a column at pageId with the same entity capacity. A page of rows by
- * entity id stops at PAGE_SIZE. The column of an archetype has no such limit. The slot is that of
- * the first field.
- */
-export function growColumns(
+/** A sparse trait's first page can start short. Numeric pages start full. */
+export function growSparsePage(
   schema: Record<string, unknown>,
-  store: Record<string, Column[]> & PageCache,
-  pageId: number,
-  capacity: number,
-  slot: number
+  store: Record<string, Column[]>,
+  page: number,
+  capacity: number
 ) {
-  const columns = store[$pages]?.[pageId];
-  let replaced = false;
-  for (const key in schema) {
-    const column = store[key][pageId];
-    const grown = growColumn(column, schema[key], capacity, slot++);
-    if (grown === column) continue;
-    store[key][pageId] = grown;
-    if (columns) columns[key] = grown;
-    replaced = true;
-  }
-  return replaced;
-}
-
-/**
- * The columns of one page of a trait's store, by field for a schema trait and the record list
- * for any other. Missing columns are created so a later add can use the same page. Built with
- * a constructor per layout so its shape stays distinct from user object literals.
- */
-export function getColumnPage(instance: TraitInstance, id: number) {
-  const store = instance.store;
-  if (Array.isArray(store)) return (store[id] ??= []);
-  const pages = (store as PageCache)[$pages];
-  if (pages?.[id]) return pages[id];
-  const schema = instance.schema as Record<string, unknown>;
   let slot = 0;
-  for (const key in store) store[key][id] ??= createColumn(schema[key], PAGE_SIZE, slot++);
-  const page = createPage(store, id);
-  if (pages) pages[id] = page;
-  return page;
-}
-
-export function createPage(store: Record<string, Column[]>, id: number) {
-  const keys = Object.keys(store);
-  const layout = keys.map((key) => key + ':' + store[key][id].constructor.name).join(',');
-  let factory = pageFactories.get(layout);
-  if (factory === undefined) {
-    const fields = keys.map((key) => {
-      const name = JSON.stringify(key);
-      return `this[${name}] = store[${name}][id];`;
-    });
-    factory = compileFunction(
-      `
-      // page ${pageFactories.size}
-      function Page(store, id) { ${fields.join(' ')} }
-      return function createPage(store, id) { return new Page(store, id); };`
-    )() as PageFactory;
-    pageFactories.set(layout, factory);
+  for (const key in schema) {
+    store[key][page] = growColumn(store[key][page], schema[key], capacity, slot++);
   }
-  return factory(store, id);
 }

@@ -4,10 +4,11 @@ import { compileRowLookup } from '../archetype/row-pages';
 import { compileFunction } from '../compile-function';
 import { $internal } from '../internal';
 import { createInitializer, createRowWriter, createLocatedAccessors, noop } from './accessors';
-import { createColumn, fillColumn, getFieldStride } from './columns';
+import { getFieldStride } from './columns';
+import { createTableColumns, growTableColumns, fillTableRows } from './table-columns';
 import { createCursorCompiler } from './cursors';
 import { fieldDefault, NumericField } from './numeric';
-import { $pages, createRowClearFunction, growColumns, type PageCache } from './stores';
+import { $pages, createRowClearFunction, type TablePages } from './stores';
 import { readRecordIn, writeRecordIn } from './entity-access';
 import type { Column, ColumnSet, Schema, StoreType, TableAccessors } from './types';
 
@@ -196,10 +197,12 @@ export function fillDefaultRows(
   end: number
 ) {
   for (const { schema, store } of traits) {
-    for (const key in store as Record<string, Column[]>) {
-      const column = (store as Record<string, Column[]>)[key][archetype];
-      fillColumn(column, fieldDefault((schema as Record<string, unknown>)[key]), first, end);
-    }
+    fillTableRows(
+      schema as Record<string, unknown>,
+      (store as TablePages)[$pages][archetype]!,
+      first,
+      end
+    );
   }
 }
 
@@ -289,7 +292,7 @@ export function copySharedRow(
   }
 }
 
-type TableStore = Record<string, (Column | undefined)[]> & PageCache;
+type TableStore = Record<string, (Column | undefined)[]> & TablePages;
 
 /**
  * A store for a table trait in a space that has a number of archetype ids. Every list in it is as
@@ -301,8 +304,9 @@ export function createTableStore(trait: Trait, ids: number): unknown {
   const store = trait[$internal].createStore() as unknown[] | TableStore;
   if (Array.isArray(store)) store.push([]);
   else {
-    for (const key in store) store[key].push(createColumn(trait.schema[key], 1, 0));
-    store[$pages] = [undefined];
+    const defaults = createTableColumns(trait.schema, 1, 0);
+    store[$pages] = [defaults];
+    for (const key in store) store[key].push(defaults[key]);
   }
   for (let id = 1; id < ids; id++) padTableStore(store);
   return store;
@@ -314,7 +318,7 @@ export function padTableStore(store: unknown) {
   else {
     const fields = store as TableStore;
     for (const key in fields) fields[key].push(undefined);
-    fields[$pages]?.push(undefined);
+    fields[$pages].push(undefined);
   }
 }
 
@@ -324,8 +328,7 @@ export function dropColumns(store: unknown, archetype: number) {
   else {
     const fields = store as TableStore;
     for (const key in fields) fields[key][archetype] = undefined;
-    const pages = fields[$pages];
-    if (pages) pages[archetype] = undefined;
+    fields[$pages][archetype] = undefined;
   }
 }
 
@@ -339,33 +342,26 @@ function locateByEntity(schema: Schema, rows: string): string {
 }
 
 /**
- * Gives a table trait its columns for an archetype, with room for a number of rows. The slot is
- * where the trait's first column sits among the columns of the archetype.
+ * A trait contributes one group of columns to the table. Index the same arrays by archetype
+ * in the trait's store so compiled entity access can read a field directly.
  */
-export function allocateColumns(
+export function reserveArchetypeColumns(
   instance: TraitInstance,
   archetype: number,
   capacity: number,
   slot: number
 ) {
   const store = instance.store;
-  if (Array.isArray(store)) store[archetype] = [];
-  else {
-    const schema = instance.schema as Record<string, unknown>;
-    for (const key in store) store[key][archetype] = createColumn(schema[key], capacity, slot++);
+  if (Array.isArray(store)) {
+    store[archetype] ??= [];
+    return false;
   }
-}
-
-/**
- * Extends a table trait's columns and reports whether the row fills need new bindings.
- */
-export function growArchetypeColumns(
-  instance: TraitInstance,
-  archetype: number,
-  capacity: number,
-  slot: number
-) {
-  const store = instance.store;
-  if (Array.isArray(store)) return;
-  return growColumns(instance.schema as Record<string, unknown>, store, archetype, capacity, slot);
+  const schema = instance.schema as Record<string, unknown>;
+  const pages = (store as TablePages)[$pages];
+  let columns = pages[archetype];
+  if (!columns) {
+    columns = pages[archetype] = createTableColumns(schema, capacity, slot);
+  } else if (!growTableColumns(schema, columns, capacity, slot)) return false;
+  for (const key in schema) store[key][archetype] = columns[key];
+  return true;
 }

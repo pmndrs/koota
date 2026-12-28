@@ -145,7 +145,7 @@ describe('Entity', () => {
     const first = spawn(1);
     const second = spawn(2);
     first.destroy();
-    const capacity = world.query(Position).tables()[0][0].xy.length / 2;
+    const capacity = world.query(Position).tables()[0].columns.xy.length / 2;
     for (let i = 1; i < capacity; i++) spawn(i);
     const last = spawn(42);
     second.destroy();

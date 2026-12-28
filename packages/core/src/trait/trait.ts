@@ -16,6 +16,7 @@ import type {
   Norm,
   OwnedTable,
   RecordDefaults,
+  RowColumns,
   RowSchema,
   StoreType,
   TraitSchema,
@@ -53,7 +54,7 @@ function createTrait<T extends Record<string, unknown> = never>(
 /** In brackets, a schema describes a row of a table that the entity owns. */
 function createTrait<S extends RowSchema>(
   schema: readonly [S & CheckTuples<S>]
-): Trait<() => OwnedTable<Norm<S>>>;
+): Trait<() => OwnedTable<RowColumns<Norm<S>>>>;
 function createTrait<S extends TraitSchema>(schema: S & CheckTuples<S>): Trait<Norm<S>>;
 function createTrait(
   schema: TraitSchema | StandardJSONSchema | readonly [RowSchema] = tagSchema

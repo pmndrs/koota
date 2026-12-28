@@ -29,7 +29,7 @@ describe('Standard JSON Schema traits', () => {
     const Marker = trait({ ...fields, position: f32(fields.position) });
     world.spawn(Marker({ label: 'Home' }));
 
-    const [{ position }] = world.query(Marker).tables()[0];
+    const { position } = world.query(Marker).tables()[0].columns;
     expectTypeOf(position).toEqualTypeOf<Float32Array<ArrayBuffer>>();
     expect(position.slice(0, 2)).toEqual(new Float32Array([0, 1]));
   });

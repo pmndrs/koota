@@ -130,17 +130,16 @@ function createSelectionLayout(query: QueryInstance, binding: ViewBinding): Sele
     if (!requiresTrait(query.masks, instances[i])) required = false;
   }
   let globals: ColumnGlobals | null = null;
-  let argument = 0;
+  let value = 0;
   for (const part of binding.projection) {
-    if (typeof part === 'function' || part.type === 'read') argument++;
-    else if (isWorldProjection(part)) {
+    if (isWorldProjection(part)) {
       globals ??= { writable: false, terms: [] };
       if (part.type === 'global') globals.writable = true;
       const { instance } = part;
       const absent = part.type === 'globalAbsent';
       globals.terms.push({
         instance,
-        at: absent || instance.trait[$internal].type === 'tag' ? -1 : argument++,
+        at: absent || instance.trait[$internal].type === 'tag' ? -1 : value++,
         absent,
       });
     }

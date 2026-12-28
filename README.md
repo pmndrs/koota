@@ -810,28 +810,28 @@ world.query(Position, R(Velocity, Global(Time))).each((position, velocity, time)
 
 `Read(Velocity)` matches the same entities as `Velocity`. See the [query modifier API](docs/advanced/query-modifiers.md#read) for the details.
 
-#### Row and Table
+#### Row and Archetype
 
-The `Row` term hands `each` and `get` an entity's row in its table, and the `Table` term the table. Use them to index data you keep by row, such as a buffer filled from [`tables()`](#walking-tables).
+Entities with the same table traits share an archetype. Select `Archetype` and `Row` to find an entity and its row in that group. Use them to index data you keep by row, such as a buffer filled from [`tables()`](#walking-tables).
 
 ```js
-import { Row, Table } from 'koota'
+import { Row, Archetype } from 'koota'
 
 const bodies = world.query(Position, Mass)
 
 // Where each table starts in a buffer that tables() filled
-for (const [, , { id }, offset] of bodies.tables()) starts[id] = offset
+for (const { archetype, offset } of bodies.tables()) starts[archetype.id] = offset
 
 // Only the active bodies are walked, and each finds its place in the buffer
-world.query(IsActive, Position, Mass, Table, Row).each((position, mass, table, row) => {
-  position.x += forces[starts[table.id] + row] / mass.value
+world.query(IsActive, Position, Mass, Archetype, Row).each((position, mass, archetype, row) => {
+  position.x += forces[starts[archetype.id] + row] / mass.value
 })
 
 // The row of one entity
 const row = bodies.select(Row).get(entity)
 ```
 
-Both filter nothing and work in any query. A row is unique only within its table, so select `Table` beside it unless one table holds every entity of the query. See the [query modifier API](docs/advanced/query-modifiers.md#row-and-table) for the details.
+Both filter nothing and work in any query. A row is unique only within its table, so select `Archetype` beside it unless one table holds every entity of the query. See the [query modifier API](docs/advanced/query-modifiers.md#row-and-archetype) for the details.
 
 ### Tracking modifiers
 
@@ -1096,11 +1096,12 @@ Koota detects writes to observed traits in `each`. A cursor moves on with the wa
 
 #### Walking tables
 
-`query.tables()` hands out the storage itself. It returns an indexable array of [whole tables](docs/query/introduction.md#whole-tables), where each entry holds the selected columns and world values, then the table and its offset.
+`query.tables()` hands out the storage itself. It returns an indexable array of [whole tables](docs/query/introduction.md#whole-tables) in storage order. Every table has `columns`, `count` and `revision`, including [tables owned by an entity](#owned-tables). A query also supplies the `archetype` that holds its rows, their `offset` in the result and the `globals` read from the world.
 
 ```js
-// Columns come in query order, then the table. Rows run from zero to its count
-for (const [position, velocity, { count }] of world.query(Position, R(Velocity)).tables()) {
+// Several traits give a tuple of column groups in selection order
+for (const { columns, count } of world.query(Position, R(Velocity)).tables()) {
+  const [position, velocity] = columns
   for (let row = 0; row < count; row++) position.x[row] += velocity.x[row]
 }
 
@@ -1108,8 +1109,8 @@ for (const [position, velocity, { count }] of world.query(Position, R(Velocity))
 const Position2D = trait({ xy: f32([0, 0]) })
 
 // The offset counts the rows of earlier tables, so the tables pack back to back
-for (const [{ xy }, { count }, offset] of world.query(R(Position2D)).tables()) {
-  device.queue.writeBuffer(positionBuffer, offset * 8, xy, 0, count * 2)
+for (const { columns, count, offset } of world.query(R(Position2D)).tables()) {
+  device.queue.writeBuffer(positionBuffer, offset * 8, columns.xy, 0, count * 2)
 }
 ```
 
@@ -1138,7 +1139,10 @@ world
   })
 
 // Velocity still filters the query
-for (const [position, { count }] of world.query(Position, Velocity).select(Position).tables()) {
+for (const { columns: position, count } of world
+  .query(Position, Velocity)
+  .select(Position)
+  .tables()) {
   position.x.fill(0, 0, count)
 }
 ```
@@ -1821,7 +1825,8 @@ import { f32, trait, u8 } from 'koota'
 const Body = trait({ position: f32([0, 0]), opacity: u8(255) })
 const body = world.spawn(Body)
 
-for (const [{ position, opacity }, { count }] of world.query(Body).tables()) {
+for (const { columns, count } of world.query(Body).tables()) {
+  const { position, opacity } = columns
   for (let row = 0; row < count; row++) {
     position[row * 2] += 1 // Float32Array, two values per row
     opacity[row] = 128 // Uint8Array, one value per row
@@ -1859,7 +1864,7 @@ const Mesh = trait(() => new THREE.Mesh())
 
 #### Owned tables
 
-A schema describes a row. On its own, the entity is the row. In brackets, the entity owns a whole table of them. Use it for bulk data whose parts nothing else needs to find, such as the cells of a grid, the triangles of a mesh or the polygons of a tile.
+A schema describes a row. With `trait(schema)`, each entity contributes one row. With `trait([schema])`, each entity owns a table of rows. Use it for bulk data whose parts nothing else needs to find, such as the cells of a grid, the triangles of a mesh or the polygons of a tile.
 
 ```js
 const Polygons = trait([{ area: u8(0), first: i32(0), center: f32([0, 0, 0]) }])

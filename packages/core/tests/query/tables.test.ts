@@ -35,13 +35,42 @@ describe('Query tables', () => {
     world.destroy();
   });
 
+  it('shares an archetype across projections and keeps globals outside the columns', () => {
+    const Position = trait({ x: f32(0) });
+    const Velocity = trait({ x: f32(2) });
+    const Moving = trait();
+    const Time = trait({ delta: 1 });
+    const Wind = trait(() => ({ x: 3 }));
+    world.add(Time, Wind);
+    world.spawn(Position);
+    world.spawn(Position, Velocity, Moving);
+    const all = world.query(Position).tables();
+    const moving = world.query(Read(Global(Time)), Velocity, Read(Global(Wind)), Position, Moving);
+    const table = moving.tables()[0];
+    const same = all.find((t) => t.archetype === table.archetype)!;
+    expect(same.offset).toBe(1);
+    expect(table.offset).toBe(0);
+    expect(table.columns[1]).toBe(same.columns);
+    expect(table.columns[0].x[0]).toBe(2);
+    expect(table.globals[0].delta).toBe(1);
+    expect(table.globals[1].x).toBe(3);
+    expect(moving.select(Moving).tables()[0].columns).toEqual([]);
+    const point = moving.select(Moving, Position, Read(Global(Time))).tables()[0];
+    expect(point.columns.x).toBe(same.columns.x);
+    expect(point.globals).toHaveLength(1);
+    expect(point.archetype).toBe(table.archetype);
+  });
+
   it('updates only matching records without reporting changes', () => {
     const Position = trait({ x: 0 });
     const Velocity = trait({ x: 2 });
     const entities = Array.from({ length: 1500 }, (_, x) => world.spawn(Position({ x }), Velocity));
     const moving = world.query(Position, Velocity);
     const step = () => {
-      for (const [position, velocity, { count }] of moving.tables()) {
+      for (const {
+        columns: [position, velocity],
+        count,
+      } of moving.tables()) {
         for (let row = 0; row < count; row++) position.x[row] += velocity.x[row];
       }
     };
@@ -67,14 +96,20 @@ describe('Query tables', () => {
     expect(points.tables()).toHaveLength(0);
     const point = world.spawn(Point({ x: 1 }));
 
-    for (const [{ x }, { count }] of points.tables()) {
+    for (const {
+      columns: { x },
+      count,
+    } of points.tables()) {
       for (let row = 0; row < count; row++) x[row] += 1;
     }
     expect(point.get(Point)!.x).toBe(2);
 
     // Inside a scope a change waits, so the rows stay put for the loop.
     world.defer(() => {
-      for (const [{ x }, { count }] of points.tables()) {
+      for (const {
+        columns: { x },
+        count,
+      } of points.tables()) {
         world.spawn(Point);
         for (let row = 0; row < count; row++) x[row] += 1;
       }
@@ -96,7 +131,12 @@ describe('Query tables', () => {
     let written = 0;
 
     world.defer(() => {
-      for (const [position, size, { count, entities }, offset] of bodies.tables()) {
+      for (const {
+        columns: [position, size],
+        count,
+        archetype: { entities },
+        offset,
+      } of bodies.tables()) {
         expectTypeOf(position.xy).toExtend<ArrayBufferView<ArrayBuffer>>();
         expect(position.xy).toBeInstanceOf(Float32Array);
         expect(offset).toBe(written);
@@ -124,7 +164,10 @@ describe('Query tables', () => {
     const revisions = () => {
       const rows = new Map<Entity, { id: number; revision: number }>();
       world.defer(() => {
-        for (const [, { id, revision, entities }] of points.tables()) {
+        for (const {
+          archetype: { id, entities },
+          revision,
+        } of points.tables()) {
           rows.set(entities[0], { id, revision });
         }
       });
@@ -152,11 +195,11 @@ describe('Query tables', () => {
     let replacement!: Entity;
 
     world.defer(() => {
-      for (const [point] of points.tables()) {
+      for (const { columns: point } of points.tables()) {
         first.remove(Point);
         replacement = world.spawn(Point);
         world.defer(() => {
-          const [inner, { count }] = points.tables()[0];
+          const { columns: inner, count } = points.tables()[0];
           expect(count).toBe(1);
           inner.x[0] = 7;
         });
@@ -176,7 +219,7 @@ describe('Query tables', () => {
     const rows = () => {
       let rows = 0;
       world.defer(() => {
-        for (const [, { count }] of active.tables()) rows += count;
+        for (const { count } of active.tables()) rows += count;
       });
       return rows;
     };
@@ -230,9 +273,9 @@ describe('Query tables', () => {
     world.defer(() => {
       other.add(Heat({ value: 9 }));
       point.set(Heat, { value: 2 });
-      const [heat] = query.select(Heat).tables()[0];
+      const { columns: heat } = query.select(Heat).tables()[0];
       heat.value[0]++;
-      const [scale, input] = query.select(Scale, Read(Heat)).tables()[0];
+      const [scale, input] = query.select(Scale, Read(Heat)).tables()[0].columns;
       scale.factor[0] *= input.value[0];
       expect(point.get(Heat)!.value).toBe(3);
     });
@@ -254,7 +297,7 @@ describe('Query tables', () => {
     points.each(() => expect(() => hot.tables()).toThrow('rows cannot move'));
 
     // The query asked, so the trait returned once the walk ended.
-    points.each(() => expect(hot.tables()[0][0].value[0]).toBe(2));
+    points.each(() => expect(hot.tables()[0].columns.value[0]).toBe(2));
   });
 
   it('keeps restored columns valid across subsequent reads', () => {
@@ -271,8 +314,8 @@ describe('Query tables', () => {
     const selected = world.query(Point, Selected);
     const tables = selected.tables();
     world.query(Point).each((point) => point.x++);
-    for (const [point, table] of tables) {
-      for (let row = 0; row < table.count; row++) point.x[row]++;
+    for (const { columns: point, count } of tables) {
+      for (let row = 0; row < count; row++) point.x[row]++;
     }
     selected.each((point) => expect(point.x).toBe(2));
     expect(selected).toHaveLength(32);
@@ -298,9 +341,11 @@ describe('Query tables', () => {
 
     const visible: Entity[] = [];
     world.defer(() => {
-      for (const [point, heat, { count, entities }] of world
-        .query(Point, Heat, Not(Hidden))
-        .tables()) {
+      for (const {
+        columns: [point, heat],
+        count,
+        archetype: { entities },
+      } of world.query(Point, Heat, Not(Hidden)).tables()) {
         for (let row = 0; row < count; row++) {
           expect(heat.value[row]).toBe(point.x[row]);
           visible.push(entities[row]);
@@ -331,7 +376,10 @@ describe('Query tables', () => {
       await expect(
         waitForFinalization((registry) => {
           world.defer(() => {
-            for (const [{ x }] of all.tables()) registry.register(x.buffer, 'positions');
+            for (const {
+              columns: { x },
+            } of all.tables())
+              registry.register(x.buffer, 'positions');
           });
           for (let frame = 0; frame < 4; frame++) {
             for (const point of points) {
@@ -343,7 +391,10 @@ describe('Query tables', () => {
       ).resolves.toBe(true);
 
       world.defer(() => {
-        for (const [{ x }, { count }] of all.tables()) {
+        for (const {
+          columns: { x },
+          count,
+        } of all.tables()) {
           expect(count).toBe(points.length);
           expect(x[0]).toBe(1);
         }
@@ -372,7 +423,7 @@ describe('Query tables', () => {
     expect(world.query(Other).tables()).toHaveLength(1);
   });
 
-  it('keeps Read columns and records read-only in table tuples', () => {
+  it('keeps Read columns and records read-only in query tables', () => {
     const Position = trait({ x: 0, y: f32(0), project: () => (x: number) => x });
     const Ref = trait(() => ({ value: 1 }));
     const query = world.query(Read(Position, Ref));
@@ -383,8 +434,10 @@ describe('Query tables', () => {
         // @ts-expect-error The result belongs to the query.
         tables.pop();
         // @ts-expect-error Entries retain selection order.
-        tables[0][0] = tables[0][0];
-        for (const [position, refs] of tables) {
+        tables[0].columns[0] = tables[0].columns[0];
+        for (const {
+          columns: [position, refs],
+        } of tables) {
           expectTypeOf(position.x).toEqualTypeOf<readonly number[]>();
           expectTypeOf(position.project[0](position.x[0])).toBeNumber();
           expectTypeOf(refs).toEqualTypeOf<readonly { readonly value: number }[]>();
@@ -413,14 +466,14 @@ describe('Query tables', () => {
     world.add(Time);
     world.spawn(Position);
     const moving = world.query(Position, Read(Global(Time)));
-    const [, time] = moving.tables()[0];
+    const [time] = moving.tables()[0].globals;
     expect(() => {
       // @ts-expect-error A read-only world value also rejects assignment at runtime.
       time.delta = 5;
     }).toThrow(TypeError);
     expect(world.get(Time)!.delta).toBe(1);
     world.set(Time, { delta: 2 });
-    expect(moving.tables()[0][1].delta).toBe(2);
+    expect(moving.tables()[0].globals[0].delta).toBe(2);
   });
 
   it('reads the current world value on every call', () => {
@@ -430,11 +483,13 @@ describe('Query tables', () => {
     world.spawn(Position);
     const moving = world.query(Position).select(Read(Global(Time)), Position);
 
-    for (const [time] of moving.tables()) {
+    for (const {
+      globals: [time],
+    } of moving.tables()) {
       expectTypeOf(time).toEqualTypeOf<Readonly<{ delta: number }>>();
       expect(time.delta).toBe(1);
       world.set(Time, { delta: 3 });
-      expect(moving.tables()[0][0].delta).toBe(3);
+      expect(moving.tables()[0].globals[0].delta).toBe(3);
     }
   });
 
@@ -444,9 +499,9 @@ describe('Query tables', () => {
     world.add(Config);
     world.spawn(Point);
     const points = world.query(Point, Read(Global(Config)));
-    expect(points.tables()[0][1].scale).toBe(1);
+    expect(points.tables()[0].globals[0].scale).toBe(1);
     world.set(Config, { scale: 2 });
-    expect(points.tables()[0][1].scale).toBe(2);
+    expect(points.tables()[0].globals[0].scale).toBe(2);
   });
 
   it('hands out no tables while a world value or tag is missing without changing membership', () => {
@@ -461,7 +516,11 @@ describe('Query tables', () => {
     expect(moving).toHaveLength(1);
 
     world.add(Config);
-    for (const [position, config, { count }] of moving.tables()) {
+    for (const {
+      columns: position,
+      globals: [config],
+      count,
+    } of moving.tables()) {
       expectTypeOf(config).toEqualTypeOf<Readonly<{ scale: number }>>();
       expect(config).toBe(world.get(Config));
       for (let row = 0; row < count; row++) position.x[row] *= config.scale;
@@ -479,7 +538,7 @@ describe('Query tables', () => {
     const moving = world.query(Position, Global(Time));
 
     expect(() => moving.tables()).toThrow(/R\(Global/);
-    expect(moving.select(Position).tables()[0][1].count).toBe(1);
+    expect(moving.select(Position).tables()[0].count).toBe(1);
   });
 
   it('hands out tables in storage order and refreshes a sort after its key is written', () => {
@@ -489,8 +548,8 @@ describe('Query tables', () => {
     const sorted = world.query(Position).sortBy(Position, (position) => position.x);
     expect(sorted.entities).toEqual([second, first]);
 
-    const [position, table] = sorted.tables()[0];
-    expect(table.entities).toEqual([first, second]);
+    const { columns: position, archetype } = sorted.tables()[0];
+    expect(archetype.entities).toEqual([first, second]);
     position.x[0] = 0;
     expect(sorted.entities).toEqual([first, second]);
   });

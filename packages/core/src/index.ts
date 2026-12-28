@@ -17,6 +17,7 @@ export { getEntityId, unpackEntity } from './entity/handle';
 export {
   createAdded,
   createChanged,
+  Archetype,
   Global,
   Index,
   Not,
@@ -25,7 +26,6 @@ export {
   Read as R,
   Row,
   Self,
-  Table,
   Where,
 } from './query/modifiers';
 export { $modifier, $query, createQuery } from './query/query';
@@ -46,17 +46,18 @@ export type {
   TrackingModifierFactory,
   QueryParameter,
   QueryView,
+  QueryTable,
   QuerySubscriber,
   QueryUnsubscriber,
   QueryHash,
   ValuePredicate,
+  ArchetypeModifier,
   GlobalModifier,
   IndexModifier,
   ReadModifier,
   ReadTerm,
   RowModifier,
   SelfModifier,
-  TableModifier,
 } from './query/types';
 export { $identifier, $identifierPair, identifier } from './identifier/identifier';
 export type {
@@ -127,6 +128,7 @@ export type {
   Schema,
   Store,
   StoreType,
+  Table,
   TraitStorage,
   TupleCursor,
 } from './storage/types';

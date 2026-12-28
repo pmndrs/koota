@@ -236,7 +236,7 @@ const Mesh = trait(() => new THREE.Mesh())
 
 ### Owned tables
 
-A schema describes a row. On its own, the entity is the row. In brackets, the entity owns a whole table of them. Use it for bulk data whose parts nothing else needs to find, such as the cells of a grid, the triangles of a mesh or the polygons of a tile.
+A schema describes a row. With `trait(schema)`, each entity contributes one row. With `trait([schema])`, each entity owns a table of rows. Use it for bulk data whose parts nothing else needs to find, such as the cells of a grid, the triangles of a mesh or the polygons of a tile.
 
 ```js
 const Polygons = trait([{ area: u8(0), first: i32(0), center: f32([0, 0, 0]) }])
@@ -258,6 +258,27 @@ tile.changed(Polygons) // Tell listeners after writing to the columns
 The trait is added, queried and observed like any other, and its rows go when the entity does. The rows themselves are not entities, so they have no traits, relations or events of their own. Refer to one with its entity and its row index. Make the rows entities instead when they come and go one by one, hold different traits or have to be found after others are removed.
 
 `resize` can replace the arrays, so read them from `columns` again after it. `revision` advances when the number of rows changes. Only the rows below `count` are occupied. A large typed column starts partway into its `buffer`, as in `tables()`, so pass the array itself on. Type a table with `TraitRecord<typeof Polygons>`, or `OwnedTable` for any.
+
+A function that takes a `Table` can work on either source. The entity that owns a table can move between archetypes without moving the rows inside it. A query for `Cells` visits the owners. Each owner's table is a single value in the outer query.
+
+```ts
+import { type Columns, type Table, f32, trait } from 'koota'
+
+const schema = { value: f32(0) }
+const Cell = trait(schema)
+const Cells = trait([schema])
+
+function clear({ count, columns }: Table<Columns<typeof Cell>>) {
+  columns.value.fill(0, 0, count)
+}
+
+for (const table of world.query(Cell).tables()) clear(table)
+const grid = world.spawn(Cells)
+const cells = grid.get(Cells)!
+cells.resize(1024)
+clear(cells)
+grid.changed(Cells)
+```
 
 ## Storage
 

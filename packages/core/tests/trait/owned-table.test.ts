@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
+  type Columns,
   createWorld,
   f64,
   i32,
@@ -9,6 +10,7 @@ import {
   u16,
   u8,
   type OwnedTable,
+  type Table,
   type TraitRecord,
 } from '../../src';
 
@@ -17,12 +19,73 @@ describe('Owned tables', () => {
   const Polygons = trait([{ area: u8(1), first: u16(0), next: i32([-1, 0]), cost: f64(0) }]);
   beforeEach(() => world.reset());
 
+  it('runs the same loop over an owned table and the columns of a query', () => {
+    const schema = { area: u8(1), center: f64([1, 2, 3]) };
+    const Polygon = trait(schema);
+    const Mesh = trait([schema]);
+    const mesh = world.spawn(Mesh);
+    const owned = mesh.get(Mesh)!;
+    owned.resize(8);
+    const polygons = world.query(Polygon);
+    const first = world.spawn(Polygon);
+    const columns = polygons.tables()[0].columns;
+    for (let i = 1; i < owned.count; i++) world.spawn(Polygon);
+
+    function raise({ count, columns: { area, center } }: Table<Columns<typeof Polygon>>) {
+      for (let row = 0; row < count; row++) center[row * 3 + 1] += area[row];
+    }
+
+    const selected = polygons.tables()[0];
+    expect(selected.columns).toBe(columns);
+    expectTypeOf(selected).not.toHaveProperty('resize');
+    raise(selected);
+    raise(owned);
+    expect(first.get(Polygon)!.center).toEqual([1, 3, 3]);
+    expect(columns.center.subarray(0, 24)).toEqual(owned.columns.center.subarray(0, 24));
+  });
+
+  it('exposes only readable rows to a Read selection', () => {
+    world.spawn(Polygons).get(Polygons)!.resize(2);
+    const tiles = world.query(Read(Polygons));
+    tiles.each((table) => {
+      expectTypeOf(table).not.toHaveProperty('resize');
+      expectTypeOf(table.columns.area).not.toHaveProperty('fill');
+      expect(table.columns.area[0]).toBe(1);
+    });
+    const table = tiles.tables()[0].columns[0];
+    expectTypeOf(table).not.toHaveProperty('resize');
+    expectTypeOf(table.columns.area).not.toHaveProperty('set');
+    expect(table.count).toBe(2);
+  });
+
+  it('keeps a table with its owner when the owner moves to another archetype', () => {
+    const Visible = trait();
+    const tile = world.spawn(Polygons);
+    const polygons = tile.get(Polygons)!;
+    const tiles = world.query(Polygons);
+    const outer = tiles.tables()[0];
+    const { archetype, revision } = outer;
+    expect(outer.columns[0]).toBe(polygons);
+    polygons.resize(32);
+    expect(tiles.tables()[0].revision).toBe(revision);
+    expect(outer.count).toBe(1);
+
+    const innerRevision = polygons.revision;
+    tile.add(Visible);
+    const moved = tiles.tables()[0];
+    expect(moved.archetype).not.toBe(archetype);
+    expect(moved.columns[0]).toBe(polygons);
+    expect(polygons.revision).toBe(innerRevision);
+  });
+
   it('gives new rows the defaults and keeps the others', () => {
     const polygons = world.spawn(Polygons).get(Polygons)!;
     const { columns } = polygons;
     expect(polygons.count).toBe(0);
+    expect(columns.area).toHaveLength(0);
 
     polygons.resize(2);
+    expect(polygons.columns).toBe(columns);
     expect(Array.from(columns.area.subarray(0, 2))).toEqual([1, 1]);
     expect(Array.from(columns.next.subarray(0, 4))).toEqual([-1, 0, -1, 0]);
 
@@ -68,6 +131,37 @@ describe('Owned tables', () => {
     expect(tags).toEqual([['a'], []]);
     items.resize(1);
     expect(items.columns.tags).toEqual([['a']]);
+    items.resize(2);
+    expect(items.columns.tags).toEqual([['a'], []]);
+    expect(items.columns.at).toEqual([0, 5, 0, 5]);
+    expect(items.columns.name).toEqual(['none', 'none']);
+  });
+
+  it('keeps the old rows if a factory throws while growing', () => {
+    let fail = false;
+    const Items = trait([
+      {
+        label: 'none',
+        value: i32(2),
+        data: () => {
+          if (fail) throw new Error('failed default');
+          return {};
+        },
+      },
+    ]);
+    const items = world.spawn(Items).get(Items)!;
+    items.resize(1);
+    items.columns.value[0] = 7;
+    const { revision } = items;
+    fail = true;
+    expect(() => items.resize(8)).toThrow('failed default');
+    expect(items.count).toBe(1);
+    expect(items.revision).toBe(revision);
+    expect(items.columns.label).toEqual(['none']);
+    fail = false;
+    items.resize(2);
+    expect(items.columns.label).toEqual(['none', 'none']);
+    expect([...items.columns.value.subarray(0, 2)]).toEqual([7, 2]);
   });
 
   it('can be passed to functions that take one kind of table or any', () => {

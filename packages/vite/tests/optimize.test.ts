@@ -667,12 +667,12 @@ function countKernels() {
 
 it('gives each selection used where it is written a list of its own', async () => {
   const source = `
-    import {system,trait,relation,Row,Table,R,Global} from 'koota'
+    import {system,trait,relation,Row,Archetype,R,Global} from 'koota'
     export const P=trait({x:1}), V=trait({x:2}), Far=trait().setStorage('sparse')
     export const Time=trait({delta:2}), Near=relation({exclusive:true})
     export const read=system((world,list,T)=>{
       const moving=world.query(P)
-      const rows=moving.select(Table,Row)
+      const rows=moving.select(Archetype,Row)
       const found=[]
       for(const entity of list){
         const [table,row]=rows.get(entity)

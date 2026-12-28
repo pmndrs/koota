@@ -132,7 +132,10 @@ group(`vec3 tuple fields ${COUNT} @trait @tuple`, () => {
       // Read through tables so the measured walk stays the only each callback on this query.
       snapshot: () => {
         let y = 0;
-        for (const [position, , { count }] of query.tables()) {
+        for (const {
+          columns: [position],
+          count,
+        } of query.tables()) {
           for (let row = 0; row < count; row++) y += position.value[row * 3 + 1];
         }
         assert.equal(y, COUNT * frames);

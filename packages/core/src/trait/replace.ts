@@ -17,7 +17,7 @@ import { grantTableAccess } from '../storage/entity-access';
 import { fieldDefault, NumericField } from '../storage/numeric';
 import { createOwnedTable, resolveRow } from '../storage/owned-table';
 import { isRequired } from '../storage/schema';
-import { allocateColumns, createColumnSet, createTableStore } from '../storage/table';
+import { reserveArchetypeColumns, createColumnSet, createTableStore } from '../storage/table';
 import type { EntityAccess, RowSchema, Store, TraitSchema, TraitStorage } from '../storage/types';
 import type { WorldContext } from '../world/types';
 import { holdsTrait } from './membership';
@@ -177,7 +177,7 @@ function prepareTraitReplacement(
       if (instance.splits) {
         if (!instance.inArchetype[node.id] || !node.capacity) continue;
         const slot = node.columns.starts[node.instances.indexOf(instance)];
-        allocateColumns({ ...instance, schema: fields, store }, node.id, node.capacity, slot);
+        reserveArchetypeColumns({ ...instance, schema: fields, store }, node.id, node.capacity, slot);
       }
       for (const [row, entity] of node.entities.entries()) {
         const id = getEntityId(entity);

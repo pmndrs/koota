@@ -10,15 +10,19 @@ export const updateGravity = system((world) => {
     .tables();
 
   // A pair can update a later table before its turn.
-  for (const [, , acceleration, , , { count }] of tables) {
+  for (const { columns, count } of tables) {
+    const [, , acceleration] = columns;
     acceleration.x.fill(0, 0, count);
     acceleration.y.fill(0, 0, count);
   }
 
   for (let t = 0; t < tables.length; t++) {
-    const [{ xy: a }, { value: massA }, accelerationA, { xy: velocity }, { delta }, tableA] =
-      tables[t];
-    for (let i = 0; i < tableA.count; i++) {
+    const {
+      columns: [{ xy: a }, { value: massA }, accelerationA, { xy: velocity }],
+      globals: [{ delta }],
+      count,
+    } = tables[t];
+    for (let i = 0; i < count; i++) {
       const x = a[i * 2];
       const y = a[i * 2 + 1];
       const mass = massA[i];
@@ -28,10 +32,10 @@ export const updateGravity = system((world) => {
       // Earlier pairs have already added their pull to this body.
       for (let u = t; u < tables.length; u++) {
         const other = tables[u];
-        const b = other[0].xy;
-        const massB = other[1].value;
-        const accelerationB = other[2];
-        const countB = other[5].count;
+        const b = other.columns[0].xy;
+        const massB = other.columns[1].value;
+        const accelerationB = other.columns[2];
+        const countB = other.count;
         for (let j = t === u ? i + 1 : 0; j < countB; j++) {
           const dx = b[j * 2] - x;
           const dy = b[j * 2 + 1] - y;
@@ -57,7 +61,9 @@ export const updateGravity = system((world) => {
 
 export const moveBodies = system((world) => {
   const tables = world.query(Position, R(Velocity, Global(Time))).tables();
-  for (const [{ xy: position }, { xy: velocity }, { delta }, { count }] of tables) {
+  for (const { columns, count, globals } of tables) {
+    const [{ xy: position }, { xy: velocity }] = columns;
+    const [{ delta }] = globals;
     const step = SPEED * delta;
     for (let i = 0; i < count * 2; i++) position[i] += velocity[i] * step;
   }

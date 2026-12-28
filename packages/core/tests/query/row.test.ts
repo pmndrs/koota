@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
-import { createWorld, type Entity, Index, R, Row, Self, Table, trait } from '../../src';
+import { createWorld, type Entity, Index, R, Row, Self, Archetype, trait } from '../../src';
 
 const Position = trait({ x: 0 });
 const Mass = trait({ value: 1 });
 const IsActive = trait().setStorage('sparse');
 
-describe('Row and Table', () => {
+describe('Row and Archetype', () => {
   let world: ReturnType<typeof createWorld>;
 
   beforeEach(() => {
@@ -19,16 +19,16 @@ describe('Row and Table', () => {
     world.destroy();
   });
 
-  it('hands each the table and the row of every entity', () => {
-    const positions = world.query(Position, Table, Row, Self);
-    const tables = positions.tables().map(([, table]) => table);
+  it('hands each the archetype and the row of every entity', () => {
+    const positions = world.query(Position, Archetype, Row, Self);
+    const archetypes = positions.tables().map((table) => table.archetype);
     let seen = 0;
 
     positions.each((position, table, row, entity) => {
       expectTypeOf(row).toEqualTypeOf<number>();
-      expectTypeOf(table).toEqualTypeOf<Table>();
-      // The table is the one tables() hands out, and the row indexes it.
-      expect(tables).toContain(table);
+      expectTypeOf(table).toEqualTypeOf<Archetype>();
+      // Each projection of these rows shares the same archetype.
+      expect(archetypes).toContain(table);
       expect(table.entities[row]).toBe(entity);
       expect(position.x).toBe(entity.get(Position)!.x);
       seen++;
@@ -62,7 +62,7 @@ describe('Row and Table', () => {
     const changed: Entity[] = [];
     world.onChange(Position, (entity) => changed.push(entity));
     const expected: Entity[] = [];
-    world.query(Position, Table, Row).each((...args) => {
+    world.query(Position, Archetype, Row).each((...args) => {
       expect(args).toHaveLength(3);
       const [position, table, row] = args;
       if (position.x % 2 === 0) {
@@ -78,7 +78,12 @@ describe('Row and Table', () => {
     // A buffer packed table after table, and where each table starts in it.
     const values = new Float64Array(10);
     const starts: number[] = [];
-    for (const [position, { id, count }, offset] of world.query(R(Position)).tables()) {
+    for (const {
+      columns: position,
+      archetype: { id },
+      count,
+      offset,
+    } of world.query(R(Position)).tables()) {
       starts[id] = offset;
       for (let row = 0; row < count; row++) values[offset + row] = position.x[row];
     }
@@ -90,7 +95,7 @@ describe('Row and Table', () => {
 
     // A sparse trait filters the walk and leaves the rows where they are.
     const visited: Entity[] = [];
-    world.query(IsActive, R(Position), Table, Row, Self).each((position, table, row, entity) => {
+    world.query(IsActive, R(Position), Archetype, Row, Self).each((position, table, row, entity) => {
       visited.push(entity);
       expect(values[starts[table.id] + row]).toBe(position.x);
     });
@@ -98,24 +103,24 @@ describe('Row and Table', () => {
     expect(visited).toHaveLength(active.length);
   });
 
-  it('hands get the row and the table of one entity, alone or beside its traits', () => {
+  it('hands get the row and the archetype of one entity, alone or beside its traits', () => {
     const positions = world.query(Position);
     const last = world.query(Position, Mass).toArray().pop()!;
 
     const row = positions.select(Row).get(last);
     expectTypeOf(row).toEqualTypeOf<Row>();
-    const table = positions.select(Table).get(last);
-    expectTypeOf(table).toEqualTypeOf<Table>();
+    const table = positions.select(Archetype).get(last);
+    expectTypeOf(table).toEqualTypeOf<Archetype>();
     expect(table.entities[row]).toBe(last);
 
-    const [position, at, beside] = positions.select(Self, R(Position), Table, Row).get(last);
+    const [position, at, beside] = positions.select(Self, R(Position), Archetype, Row).get(last);
     expect(position.x).toBe(last.get(Position)!.x);
     expect(at.entities[beside]).toBe(last);
   });
 
   it('indexes a column with the row where one table holds the trait', () => {
     const heavy = world.query(Mass);
-    const [mass] = heavy.tables()[0];
+    const { columns: mass } = heavy.tables()[0];
     const rows = heavy.select(Row);
 
     for (const entity of heavy) mass.value[rows.get(entity)] = 2;
