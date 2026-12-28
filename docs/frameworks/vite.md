@@ -274,6 +274,29 @@ A walk whose callback only uses the fields of its records runs as a loop over th
 > [!NOTE]
 > The loop runs when every selected trait is in its tables and nobody observes the ones it writes. Any other walk runs the callback, so writes are still reported.
 
+### Loops that look elements up
+
+A long loop that uses values of one typed array as positions in another can run as code made for those arrays. Grids, meshes, graphs and lists of neighbors are walked this way. This is off until you turn it on.
+
+```ts
+koota({ optimize: { loops: true } })
+```
+
+```ts
+for (const [cell, { count }] of world.query(Cell).tables()) {
+  const { value, next, left } = cell
+  // left holds the row of a neighbor
+  for (let row = 0; row < count; row++) next[row] = value[row] + value[left[row]]
+}
+```
+
+Turn it on for an app that keeps going over the same large arrays, such as a simulation that steps a grid on every frame. Such a loop can take half to three quarters of the time. The code is made after about 17 million iterations over the same arrays, so an app that does its work once only pays for the larger functions, which was 2 to 5% in a build of a navigation mesh.
+
+The rule holds in any function of a module that imports `koota`, for the columns of `tables()` and for typed arrays of your own. A loop that appends to a list, as in `list[length++] = row`, counts as well. A loop that only takes each element at its own counter runs as written, since the engine already compiles it well.
+
+> [!NOTE]
+> The loop has to count by a fixed step to an end that stays the same, write elements and otherwise only compute. It can read elements, use numbers from outside and call `Math`. A loop that calls anything else, leaves early with `break` or `return` or replaces one of its arrays runs as written. The development server leaves loops as they are, so a debugger can stop in them.
+
 ### Reads by entity
 
 Reading a trait from another entity copies only what the code uses. This applies in every function, not only in systems.
@@ -348,7 +371,7 @@ export const weigh = system((world) => {
 
 ### Turning optimizations off
 
-Pass `koota({ optimize: false })` to keep the code as written. Pass an object to turn off single optimizations.
+Pass `koota({ optimize: false })` to keep the code as written. Pass an object to turn single optimizations on or off. All but `loops` are on.
 
 ```ts
 koota({ optimize: { columns: false } })
@@ -367,6 +390,7 @@ koota({ optimize: { queries: { reads: false } } })
 | `lookups`       | Looks up the owners of a key without a new array each time                         |
 | `tuples`        | Compiles `at` and `set` with an index inside the tuple to the element itself       |
 | `columns`       | Runs a walk of whole columns as a loop over them                                   |
+| `loops`         | Runs a loop that looks elements up as code made for its arrays. Off by default     |
 
 > [!NOTE]
 > The plugin defines `__KOOTA_OPTIMIZED__` as `true` or `false` for client code. It is undefined in a build the plugin takes no part in, so test it with `typeof` first. An optimized build keeps top-level `const` declarations, which Vite 8 writes as `var` by default.
