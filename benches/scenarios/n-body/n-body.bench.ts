@@ -4,7 +4,7 @@
  *
  * Dimensions: light and hot data, uniform and steady traits, no links, headless.
  * Axes tested: none on its own. It shows the cost of a row at scale, and its rows compare `each`
- * with `tables()`.
+ * with `tables()` and one table owned by the world.
  *
  * Every body reads every other body's position and writes its own acceleration. Nothing is
  * spawned, destroyed, added or removed while it is measured.
@@ -19,12 +19,12 @@
  * frame. That is the run where layout matters.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, R, system, type Entity } from 'koota';
+import { createWorld, R, system, type Entity, type TraitRecord } from 'koota';
 import { mulberry32 } from 'math/random';
 import { churn } from '../../churn';
 import { COUNT } from '../../size';
 import { warmWalks } from '../../warm-walks';
-import { Acceleration, Position } from './traits';
+import { Acceleration, Bodies, Position } from './traits';
 
 const BODIES = Math.min(COUNT, 2048);
 
@@ -74,8 +74,31 @@ const tables = system((world) => {
   }
 });
 
+/** The world owns one row per body, addressed by index for both sides of a pair. */
+const owned = system((world) => {
+  const {
+    columns: { x, y, ax, ay },
+    count,
+  } = world.get(Bodies)!;
+  for (let row = 0; row < count; row++) {
+    const px = x[row];
+    const py = y[row];
+    let sumX = 0;
+    let sumY = 0;
+    for (let j = 0; j < count; j++) {
+      const dx = x[j] - px;
+      const dy = y[j] - py;
+      const force = 1 / (dx * dx + dy * dy + 1);
+      sumX += dx * force;
+      sumY += dy * force;
+    }
+    ax[row] = sumX;
+    ay[row] = sumY;
+  }
+});
+
 group(`N-body ${BODIES} after churn @n-body @rows @hot @steady`, () => {
-  for (const [name, run] of Object.entries({ each, tables })) {
+  for (const [name, run] of Object.entries({ each, tables, owned })) {
     bench(name, { baseline: run === each }, function* () {
       warmWalks();
       const world = createWorld();
@@ -93,31 +116,54 @@ group(`N-body ${BODIES} after churn @n-body @rows @hot @steady`, () => {
 
       // Each body is weighted by the order it was spawned in, so the sum does not depend on
       // which ids a world hands out after the churn.
-      const checksum = () => {
+      const checksum = (table?: TraitRecord<typeof Bodies>) => {
         let x = 0;
         let y = 0;
         for (let i = 0; i < bodies.length; i++) {
-          const acceleration = bodies[i].get(Acceleration)!;
-          x += acceleration.x * (i + 1);
-          y += acceleration.y * (i + 1);
+          if (table) {
+            x += table.columns.ax[i] * (i + 1);
+            y += table.columns.ay[i] * (i + 1);
+          } else {
+            const acceleration = bodies[i].get(Acceleration)!;
+            x += acceleration.x * (i + 1);
+            y += acceleration.y * (i + 1);
+          }
         }
         return [x, y];
       };
 
       each(world);
       const expected = checksum();
+      // Use the same initial positions and the entity walk's answer for every variant.
+      if (run === owned) {
+        world.add(Bodies);
+        const table = world.get(Bodies)!;
+        table.resize(BODIES);
+        for (const [i, body] of bodies.entries()) {
+          const { x, y } = body.get(Position)!;
+          table.columns.x[i] = x;
+          table.columns.y[i] = y;
+          body.destroy();
+        }
+      }
+      const table = world.get(Bodies);
       // Warm up the repeated frame work before measurement.
       for (let i = 0; i < 20; i++) run(world);
-      world.query(Acceleration).each((acceleration) => {
-        acceleration.x = 0;
-        acceleration.y = 0;
-      });
+      if (table) {
+        table.columns.ax.fill(0);
+        table.columns.ay.fill(0);
+      } else {
+        world.query(Acceleration).each((acceleration) => {
+          acceleration.x = 0;
+          acceleration.y = 0;
+        });
+      }
 
       // Positions stay fixed and each pass overwrites acceleration.
       yield {
         step: () => run(world),
         snapshot: () => {
-          const actual = checksum();
+          const actual = checksum(table);
           assert.equal(actual, expected);
           return actual;
         },

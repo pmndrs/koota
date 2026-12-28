@@ -72,7 +72,7 @@ holder.has(Holds(target)) // true
 holder.add(Holds(target))
 ```
 
-A store in brackets gives each pair a [table of its own](../trait/introduction.md#owned-tables), which starts empty.
+Wrap the store schema in brackets to give each pair a [table as its record](../trait/introduction.md#tables-as-records). The table starts empty.
 
 ```js
 const Path = relation({ store: [{ point: f32([0, 0]), cost: f32(0) }] })

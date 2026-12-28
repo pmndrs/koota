@@ -23,29 +23,15 @@
  * get, so declaring them here would measure a best case.
  */
 import { assert, bench, group } from '@pmndrs/labs';
-import { createWorld, Index, Read, record, Self, system, type Entity } from 'koota';
+import { createWorld, Index, Read, record, Self, system, type Entity, type World } from 'koota';
 import { mulberry32 } from 'math/random';
 import { churn } from '../../churn';
 import { COUNT } from '../../size';
 import { warmWalks } from '../../warm-walks';
-import { Acceleration, Gas, Position, Velocity } from './traits';
+import { Acceleration, Buckets, Gas, ParticleOrder, Position, Velocity } from './traits';
 
 // The hash table has four buckets per particle, a power of two since the count is one.
 const BUCKETS = COUNT * 4;
-
-/**
- * Particles in cell order. A bucket's run spans start[b] to start[b + 1] in order. Far apart
- * cells can share a bucket, so every candidate is checked by distance.
- */
-const grid = {
-  start: new Int32Array(BUCKETS + 1),
-  next: new Int32Array(BUCKETS + 1),
-  order: new Array<Entity>(COUNT).fill(0 as Entity),
-  walked: new Array<Entity>(COUNT).fill(0 as Entity),
-  buckets: new Int32Array(COUNT),
-  // The buckets one particle has read, so two cells that share a bucket are read once
-  visited: new Int32Array(27),
-};
 
 function bucketOf(cellX: number, cellY: number, cellZ: number) {
   return (
@@ -54,26 +40,44 @@ function bucketOf(cellX: number, cellY: number, cellZ: number) {
   );
 }
 
-function placeParticle(position: { x: number; y: number; z: number }, entity: Entity, index: number) {
-  const bucket = bucketOf(Math.floor(position.x), Math.floor(position.y), Math.floor(position.z));
-  grid.buckets[index] = bucket;
-  grid.walked[index] = entity;
-  grid.start[bucket]++;
+// Positions change each frame, but the particle count stays fixed so the columns stay put.
+function createGrid(world: World) {
+  world.add(Buckets, ParticleOrder);
+  const cells = world.get(Buckets)!;
+  const particles = world.get(ParticleOrder)!;
+  cells.resize(BUCKETS + 1);
+  particles.resize(COUNT);
+  const { start, next } = cells.columns;
+  const { order, walked, bucket } = particles.columns;
+  // Two nearby cells that hash to the same bucket must be read only once.
+  const visited = new Int32Array(27);
+
+  function place(position: { x: number; y: number; z: number }, entity: Entity, row: number) {
+    const cell = bucketOf(Math.floor(position.x), Math.floor(position.y), Math.floor(position.z));
+    bucket[row] = cell;
+    walked[row] = entity;
+    start[cell]++;
+  }
+
+  return { start, next, order, walked, bucket, visited, place };
 }
 
-/** Groups the particles by cell with a counting sort, since positions move between frames. */
-const groupByCell = system((world) => {
-  const { start, next, order, walked, buckets } = grid;
+type Grid = ReturnType<typeof createGrid>;
+
+/** A counting sort groups particles by cell. Bucket b spans start[b] to start[b + 1]. */
+const groupByCell = system((world, grid: Grid) => {
+  const { start, next, order, walked, bucket } = grid;
   start.fill(0);
-  world.query(Position, Self, Index).each(placeParticle);
-  // Each bucket's count becomes where its run starts
+  world.query(Position, Self, Index).each(grid.place);
+
+  // Each bucket's count becomes where its run starts.
   for (let b = 0, at = 0; b <= BUCKETS; b++) {
     const size = start[b];
     start[b] = at;
     at += size;
   }
   next.set(start);
-  for (let i = 0; i < COUNT; i++) order[next[buckets[i]]++] = walked[i];
+  for (let i = 0; i < COUNT; i++) order[next[bucket[i]]++] = walked[i];
 });
 
 // What a particle writes, reused so a write allocates nothing
@@ -115,8 +119,8 @@ const other = record(Position);
 const otherVelocity = record(Velocity);
 const gas = record(Gas);
 
-const frameEntityGet = system((world, particles: Entity[]) => {
-  groupByCell(world);
+const frameEntityGet = system((world, particles: Entity[], grid: Grid) => {
+  groupByCell(world, grid);
   const { start, order, visited } = grid;
 
   for (let p = 0; p < COUNT; p++) {
@@ -191,8 +195,8 @@ const frameEntityGet = system((world, particles: Entity[]) => {
   return stars;
 });
 
-const frameWorldGet = system((world, particles: Entity[]) => {
-  groupByCell(world);
+const frameWorldGet = system((world, particles: Entity[], grid: Grid) => {
+  groupByCell(world, grid);
   const { start, order, visited } = grid;
 
   for (let p = 0; p < COUNT; p++) {
@@ -269,8 +273,8 @@ const frameWorldGet = system((world, particles: Entity[]) => {
  * A cursor stays on its entity until the next get on the same selection, so the particle's own
  * position is copied out before its neighbors are found.
  */
-const frameViewGet = system((world, particles: Entity[]) => {
-  groupByCell(world);
+const frameViewGet = system((world, particles: Entity[], grid: Grid) => {
+  groupByCell(world, grid);
   const { start, order, visited } = grid;
   const bodies = world.query(Position, Velocity, Acceleration, Gas);
   const positions = bodies.select(Read(Position));
@@ -379,6 +383,8 @@ group(`Neighbor reads ${COUNT} after churn @random-access @get @hot @steady`, ()
         );
       }
 
+      const grid = createGrid(world);
+
       // Each particle is weighted by the order it was spawned in, so the sum does not depend on
       // which ids a world hands out after the churn.
       let stars = 0;
@@ -396,10 +402,10 @@ group(`Neighbor reads ${COUNT} after churn @random-access @get @hot @steady`, ()
         return sums;
       };
 
-      stars = frame(world, particles);
+      stars = frame(world, particles, grid);
       const expected = checksum();
       // Warm up the repeated frame work before measurement.
-      for (let i = 0; i < 20; i++) frame(world, particles);
+      for (let i = 0; i < 20; i++) frame(world, particles, grid);
       for (const particle of particles) {
         particle.set(Gas, { density: 0, heat: 0 });
         particle.set(Acceleration, { x: 0, y: 0, z: 0 });
@@ -408,7 +414,7 @@ group(`Neighbor reads ${COUNT} after churn @random-access @get @hot @steady`, ()
 
       yield {
         step: () => {
-          stars = frame(world, particles);
+          stars = frame(world, particles, grid);
         },
         snapshot: () => {
           const actual = checksum();

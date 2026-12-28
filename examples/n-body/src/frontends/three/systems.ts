@@ -1,7 +1,6 @@
-import { Global, Not, R, system } from 'koota';
+import { Global, R, system } from 'koota';
 import { SPEED } from '../../bodies/config';
-import { Circle, Position, Velocity } from '../../bodies/traits';
-import { Repulse } from '../../repulsors/traits';
+import { visitBodies } from '../bodies';
 import { InstancedMesh, ThreeScene } from './traits';
 
 /**
@@ -14,57 +13,36 @@ export const syncInstances = system((world) => {
   const matrices = mesh.instanceMatrix.array;
   const colors = mesh.instanceColor!.array;
   const capacity = mesh.instanceMatrix.count;
-  const bodies = world.query(R(Position, Circle, Velocity), Not(Repulse));
-  const repulsors = world.query(R(Position, Circle), Velocity, Repulse).select(R(Position, Circle));
-
-  const start = Math.min(bodies.length, capacity);
-
-  // The offset counts the rows of the tables before this one, so it is the first instance to fill.
-  for (const { table, offset } of bodies.tables()) {
-    const [position, circle, velocity] = table.columns;
-    const rows = Math.min(table.count, capacity - offset);
+  mesh.count = 0;
+  visitBodies(world, ({ columns: { position, velocity, radius }, count }, repulsor) => {
+    const rows = Math.min(count, capacity - mesh.count);
     for (let row = 0; row < rows; row++) {
-      const m = (offset + row) * 16;
-      const scale = circle.radius[row] / 60;
+      const instance = mesh.count++;
+      const m = instance * 16;
+      const scale = radius[row] / 60;
       matrices[m] = scale;
       matrices[m + 5] = scale;
       matrices[m + 10] = scale;
-      matrices[m + 12] = position.xy[row * 2];
-      matrices[m + 13] = position.xy[row * 2 + 1];
+      matrices[m + 12] = position[row * 2];
+      matrices[m + 13] = position[row * 2 + 1];
       matrices[m + 15] = 1;
 
+      const c = instance * 3;
+      if (repulsor) {
+        colors[c] = 1;
+        colors[c + 1] = 0;
+        colors[c + 2] = 0;
+        continue;
+      }
+
       // Faster bodies are brighter.
-      const c = (offset + row) * 3;
-      const speed = Math.hypot(velocity.xy[row * 2], velocity.xy[row * 2 + 1]);
+      const speed = Math.hypot(velocity[row * 2], velocity[row * 2 + 1]);
       const intensity = Math.min((speed / 8) * Math.sqrt(SPEED), 1);
       colors[c] = Math.floor((Math.max(0, intensity - 0.2) / 0.8) * 255) / 255;
       colors[c + 1] = Math.floor((Math.max(0, intensity - 0.7) / 0.3) * 255) / 255;
       colors[c + 2] = Math.floor(intensity * 155 + 100) / 255;
     }
-  }
-
-  for (const { table, offset } of repulsors.tables()) {
-    const [position, circle] = table.columns;
-    const first = start + offset;
-    const rows = Math.min(table.count, capacity - first);
-    for (let row = 0; row < rows; row++) {
-      const m = (first + row) * 16;
-      const scale = circle.radius[row] / 60;
-      matrices[m] = scale;
-      matrices[m + 5] = scale;
-      matrices[m + 10] = scale;
-      matrices[m + 12] = position.xy[row * 2];
-      matrices[m + 13] = position.xy[row * 2 + 1];
-      matrices[m + 15] = 1;
-
-      const c = (first + row) * 3;
-      colors[c] = 1;
-      colors[c + 1] = 0;
-      colors[c + 2] = 0;
-    }
-  }
-
-  mesh.count = Math.min(start + repulsors.length, capacity);
+  });
   mesh.instanceMatrix.needsUpdate = true;
   mesh.instanceColor!.needsUpdate = true;
 });

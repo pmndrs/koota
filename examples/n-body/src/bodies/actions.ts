@@ -1,6 +1,6 @@
-import { createActions, Or } from 'koota';
+import { createActions } from 'koota';
 import { BODY_COUNT, MAX_RADIUS, SPEED } from './config';
-import { Acceleration, Circle, IsCentralMass, IsOrbiter, Mass, Position, Velocity } from './traits';
+import { Body, Orbiters } from './traits';
 
 function randInRange(min: number, max: number) {
   return min + Math.random() * (max - min);
@@ -14,52 +14,40 @@ export const bodyActions = createActions((world) => {
     }
 
     const center =
-      world.queryFirst(IsCentralMass) ??
-      world.spawn(
-        Position,
-        Velocity,
-        Mass({ value: 12000 }),
-        Circle({ radius: MAX_RADIUS / 1.5 }),
-        Acceleration,
-        IsCentralMass
-      );
-    const orbiters = world.query(IsOrbiter);
+      world.queryFirst(Orbiters) ??
+      world.spawn(Body({ mass: 12000, radius: MAX_RADIUS / 1.5 }), Orbiters);
+    const orbiters = center.get(Orbiters)!;
+    const first = orbiters.count;
     const target = count - 1;
-    if (target < orbiters.length) {
-      orbiters.destroy(orbiters.length - target);
-      return;
-    }
+    if (target === first) return center;
+    orbiters.resize(target);
 
-    const [cx, cy] = center.get(Position)!.xy;
-    const [vx, vy] = center.get(Velocity)!.xy;
-    const centralMass = center.get(Mass)!.value;
+    const { position, velocity, mass, radius } = orbiters.columns;
+    const {
+      position: [cx, cy],
+      velocity: [vx, vy],
+      mass: centralMass,
+    } = center.get(Body)!;
     const baseMass = 0.1;
     const massVariation = 0.8;
-    for (let i = orbiters.length; i < target; i++) {
+    for (let i = first; i < target; i++) {
       const x = randInRange(-4000, 4000);
       const y = randInRange(-100, 100);
-      const mass = baseMass + randInRange(0, massVariation);
+      mass[i] = baseMass + randInRange(0, massVariation);
 
       // Start each orbit perpendicular to its radius in the moving center's frame.
       const distance = Math.hypot(x, y);
       const angularSpeed =
-        distance === 0 ? 0 : Math.sqrt(centralMass / distance / mass / SPEED) / distance;
-      world.spawn(
-        Position({ xy: [cx + x, cy + y] }),
-        Velocity({ xy: [vx - y * angularSpeed, vy + x * angularSpeed] }),
-        Mass({ value: mass }),
-        Circle({ radius: MAX_RADIUS * (mass / (baseMass + massVariation)) + 1 }),
-        Acceleration,
-        IsOrbiter
-      );
+        distance === 0 ? 0 : Math.sqrt(centralMass / distance / mass[i] / SPEED) / distance;
+      position[i * 2] = cx + x;
+      position[i * 2 + 1] = cy + y;
+      velocity[i * 2] = vx - y * angularSpeed;
+      velocity[i * 2 + 1] = vy + x * angularSpeed;
+      radius[i] = MAX_RADIUS * (mass[i] / (baseMass + massVariation)) + 1;
     }
+    center.changed(Orbiters);
+    return center;
   }
 
-  return {
-    initialize: () => {
-      setCount(BODY_COUNT);
-      return world.query(Or(IsCentralMass, IsOrbiter)).toArray();
-    },
-    setCount,
-  };
+  return { initialize: () => setCount(BODY_COUNT), setCount };
 });

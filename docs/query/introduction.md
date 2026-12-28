@@ -85,7 +85,7 @@ Use an [ordered view](#ordered-views) or an [ordered relation](../advanced/relat
 
 #### Whole tables
 
-For a dense walk of data, a loop over the columns is faster. `query.tables()` returns an array in storage order. Each nonempty matching table has one entry, `{ table, archetype, offset, globals }`. The `table` itself has `columns`, `count` and `revision`, just like a [table owned by an entity](../trait/introduction.md#owned-tables).
+For a dense walk of data, a loop over the columns is faster. `query.tables()` returns an array in storage order. Each nonempty matching table has one entry, `{ table, archetype, offset, globals }`. The `table` itself has `columns`, `count` and `revision`, just like a [table used as a record](../trait/introduction.md#tables-as-records).
 
 With one selected data trait, `table.columns` holds its columns directly. Several give a tuple of column groups in selection order. A tag contributes no columns, so a selection of only tags has `columns: []`. World values appear separately in the `globals` tuple. Adding a global or a tag keeps the shape of the row data.
 

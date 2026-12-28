@@ -234,50 +234,48 @@ const store = [
 const Mesh = trait(() => new THREE.Mesh())
 ```
 
-### Owned tables
+### Tables as records
 
-A schema describes a row. With `trait(schema)`, each entity contributes one row. With `trait([schema])`, each entity owns a table of rows. Use it for bulk data whose parts nothing else needs to find, such as the cells of a grid, the triangles of a mesh or the polygons of a tile.
+An entity keeps its identity even when its row moves. Tracking that identity costs time and memory. In a fixed grid, coordinates already identify each cell, so one entity can represent the whole grid.
+
+With `trait(schema)`, each record holds one row. With `trait([schema])`, each record holds a whole table.
 
 ```js
-const Polygons = trait([{ area: u8(0), first: i32(0), center: f32([0, 0, 0]) }])
+const Cells = trait([{ heat: f32(0) }])
+const grid = world.spawn(Cells)
+const cells = grid.get(Cells)
 
-const tile = world.spawn(Polygons)
-const polygons = tile.get(Polygons) // The table itself, not a copy
-polygons.resize(5000) // New rows hold the defaults
-
-// The columns are arrays, as in tables()
-const { area, center } = polygons.columns
-for (let row = 0; row < polygons.count; row++) {
-  area[row] = 1
-  center[row * 3 + 1] = 2
-}
-
-tile.changed(Polygons) // Tell listeners after writing to the columns
+const width = 64
+cells.resize(width * width)
+cells.columns.heat[5 * width + 3] = 1 // Cell (3, 5)
+grid.changed(Cells) // Notify subscribers after writing
 ```
 
-The trait is added, queried and observed like any other, and its rows go when the entity does. The rows themselves are not entities, so they have no traits, relations or events of their own. Refer to one with its entity and its row index. Make the rows entities instead when they come and go one by one, hold different traits or have to be found after others are removed.
+A query for `Cells` visits grids. Use an entity per cell when cells need their own traits, relations or events.
 
-Add a row with `resize(count + 1)`. Room grows ahead, so adding one at a time is cheap. A table is plain data apart from `resize`, so `structuredClone` copies its rows for a save.
+`get` returns the live table. Its rows stay in place when the grid changes archetypes. A [relation pair](../advanced/relations.md#relations-with-data) can also have a table as its record.
 
-`resize` can replace the arrays, so read them from `columns` again after it. `revision` advances when the number of rows changes. Only the rows below `count` are occupied. A large typed column starts partway into its `buffer`, as in `tables()`, so pass the array itself on. Use `TraitRecord<typeof Polygons>` for this specific table. A helper that resizes any table it owns can take `ResizableTable`, which extends `Table` with `resize(count)`.
+- `resize(count)` keeps existing rows and fills new ones with their defaults. Append a row with `cells.resize(cells.count + 1)`. Growth can replace the arrays, so read them from `columns` again after resizing.
+- Only rows below `count` are occupied. `revision` advances when the row count changes. As with [`tables()`](../query/introduction.md#whole-tables), a typed array can start partway into its buffer.
+- `structuredClone(cells)` copies the data for a save. The copy has no `resize` method.
 
-A function that takes a `Table` can work on either source. The entity that owns a table can move between archetypes without moving the rows inside it. A query for `Cells` visits the owners. Each owner's table is a single value in the outer query.
+Use `TraitRecord<typeof Cells>` for this grid’s table and `ResizableTable` for a helper that resizes any table. A helper that takes a `Table` can work on the same columns from either a query or a trait record.
 
 ```ts
 import { type Columns, type Table, f32, trait } from 'koota'
 
-const schema = { value: f32(0) }
+const schema = { heat: f32(0) }
 const Cell = trait(schema)
 const Cells = trait([schema])
 
 function clear({ count, columns }: Table<Columns<typeof Cell>>) {
-  columns.value.fill(0, 0, count)
+  columns.heat.fill(0, 0, count)
 }
 
 for (const { table } of world.query(Cell).tables()) clear(table)
 const grid = world.spawn(Cells)
 const cells = grid.get(Cells)!
-cells.resize(1024)
+cells.resize(64 * 64)
 clear(cells)
 grid.changed(Cells)
 ```
