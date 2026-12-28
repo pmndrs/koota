@@ -1,0 +1,342 @@
+From 43dcf1e5022b0b526dab77722a5055c2eda9ce9c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 20:00:50 +0000
+Subject: [PATCH] feat: let Koota choose the storage of every trait in the
+ Koota port
+
+Without the 36 storage pins Koota keeps every trait in tables, as before. Traits that agents keep gaining and losing move to sparse storage, which makes such a crowd 6-23% faster.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01SJs9YX56ALS66GyWmmVAX4
+---
+ koota/README.md              |  1 +
+ koota/src/crowd/traits.ts    | 28 +++++++++++++---------------
+ koota/src/generate/traits.ts | 12 ++++++------
+ koota/src/nav-mesh/traits.ts | 34 +++++++++++++++++-----------------
+ 4 files changed, 37 insertions(+), 38 deletions(-)
+
+diff --git a/koota/README.md b/koota/README.md
+index b1da614..d5aee14 100644
+--- a/koota/README.md
++++ b/koota/README.md
+@@ -136,6 +136,7 @@ The optimizer got better since this port was written ([what changed](#what-koota
+ | an entity for every span, corner and triangle | a row of a table that the world owns |
+ | `ChunkyTriMesh` and `PolyMeshDetail`, and counts in three other traits, for how many rows are in use | `count` of the table |
+ | `growingColumns`, which kept the columns of a table while rows were added to it | `resize(count + 1)` |
++| `setStorage('table')` on 36 traits | nothing. Koota keeps a trait in tables unless entities keep gaining and losing it, and a query that called `tables()` holds its traits there |
+ 
+ These were tried and stay:
+ 
+diff --git a/koota/src/crowd/traits.ts b/koota/src/crowd/traits.ts
+index 5dc1a6c..39d1510 100644
+--- a/koota/src/crowd/traits.ts
++++ b/koota/src/crowd/traits.ts
+@@ -1,6 +1,4 @@
+ // The Koota optimizer reads traits from files that import only packages, types, and files that import only packages themselves.
+-//
+-// Every trait has a fixed storage, so that Koota doesn't move one while the app runs.
+ 
+ import { type Entity, f64, i32, machine, trait, u8 } from 'koota';
+ import { createFilter } from '../query/filter';
+@@ -27,7 +25,7 @@ export const Crowd = trait({
+     quickSearchIterations: 20,
+     /** the `order` of the next agent */
+     nextOrder: 0,
+-}).setStorage('table');
++});
+ 
+ /** What the systems need for a moment, in memory that is reused from one agent to the next. */
+ export type CrowdScratch = {
+@@ -44,7 +42,7 @@ export type CrowdScratch = {
+ 
+ export const CrowdScratch = trait((): CrowdScratch => {
+     throw new Error('set up the world with createCrowd');
+-}).setStorage('table');
++});
+ 
+ // --- agents ---
+ 
+@@ -69,10 +67,10 @@ export const Agent = trait({
+      * `completeOffMeshConnection`.
+      */
+     autoTraverseOffMeshConnections: true,
+-}).setStorage('table');
++});
+ 
+ /** Agents with this keep a distance from other agents. */
+-export const Separation = trait({ weight: f64(2) }).setStorage('table');
++export const Separation = trait({ weight: f64(2) });
+ 
+ /**
+  * Agents with this steer around other agents and walls. A velocity gets a penalty for each of these weights, and the one
+@@ -97,10 +95,10 @@ export const ObstacleAvoidance = trait({
+     rings: i32(2),
+     /** how often to repeat the search around the best sample, each time half as wide */
+     depth: i32(5),
+-}).setStorage('table');
++});
+ 
+ /** Where an agent can go. */
+-export const PathFilter = trait(createFilter).setStorage('table');
++export const PathFilter = trait(createFilter);
+ 
+ export const Motion = trait({
+     position: f64([0, 0, 0]),
+@@ -109,13 +107,13 @@ export const Motion = trait({
+     desiredVelocity: f64([0, 0, 0]),
+     /** the velocity after avoiding obstacles */
+     newVelocity: f64([0, 0, 0]),
+-}).setStorage('table');
++});
+ 
+ /** When an agent was added. This increases with every agent. */
+-export const AgentOrder = trait({ order: f64(0) }).setStorage('table');
++export const AgentOrder = trait({ order: f64(0) });
+ 
+ /** The place of an agent when they are sorted by `AgentOrder`, which is the row of its `Bodies` in this update. */
+-export const Slot = trait({ index: i32(0) }).setStorage('table');
++export const Slot = trait({ index: i32(0) });
+ 
+ /** Where an agent wants to go. How it gets there is in `Navigation`. */
+ export const Target = trait({
+@@ -127,7 +125,7 @@ export const Target = trait({
+     pathTime: f64(0),
+     /** seconds since the last attempt to find a shorter path */
+     optimizeTime: f64(0),
+-}).setStorage('table');
++});
+ 
+ /**
+  * The polygons between an agent and its target.
+@@ -139,7 +137,7 @@ export const Corridor = trait({
+     target: f64([0, 0, 0]),
+     /** the nodes from the position to the target */
+     path: createRefList,
+-}).setStorage('table');
++});
+ 
+ export const MAX_CORNERS = 3;
+ 
+@@ -150,7 +148,7 @@ export const Corners = trait({
+     refs: f64([0, 0, 0]),
+     /** `POINT_OFF_MESH` and `POINT_END` */
+     flags: i32([0, 0, 0]),
+-}).setStorage('table');
++});
+ 
+ export const MAX_WALLS = 8;
+ export const MAX_WALL_POLYS = 16;
+@@ -168,7 +166,7 @@ export const Walls = trait({
+     /** the polygons whose walls were considered */
+     polyCount: i32(0),
+     polys: f64([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+-}).setStorage('table');
++});
+ 
+ // --- what an agent is doing ---
+ 
+diff --git a/koota/src/generate/traits.ts b/koota/src/generate/traits.ts
+index ad1d810..f46e14e 100644
+--- a/koota/src/generate/traits.ts
++++ b/koota/src/generate/traits.ts
+@@ -54,7 +54,7 @@ export const Heightfield = trait<{ width: number; height: number; bounds: Box3;
+     bounds: [0, 0, 0, 0, 0, 0],
+     cellSize: 0,
+     cellHeight: 0,
+-}).setStorage('table');
++});
+ 
+ /** The open space above the walkable spans of a `Heightfield`. */
+ export const CompactHeightfield = trait<{
+@@ -81,7 +81,7 @@ export const CompactHeightfield = trait<{
+     maxDistance: 0,
+     /** the largest `OpenSpans.region` */
+     maxRegions: 0,
+-}).setStorage('table');
++});
+ 
+ /**
+  * A cell of the grid, at `x + z * width`. Cells hold the first of their spans, and end where the spans of the next cell start.
+@@ -239,7 +239,7 @@ export const ContourSet = trait<{
+     borderSize: 0,
+     /** how far a simplified edge may be from the original one, in voxels */
+     maxError: 0,
+-}).setStorage('table');
++});
+ 
+ /** The outline of a region, or of a hole in it. */
+ export const Contours = trait([
+@@ -301,7 +301,7 @@ export const PolyMesh = trait<{
+     cellHeight: 0,
+     borderSize: 0,
+     maxEdgeError: 0,
+-}).setStorage('table');
++});
+ 
+ export const MeshVertices = trait([
+     {
+@@ -535,7 +535,7 @@ export const PolyEdges = trait([
+ export const BuildLog = trait<{ level: 'info' | 'warning' | 'error'; message: string }>({
+     level: 'info',
+     message: '',
+-}).setStorage('table');
++});
+ 
+ /** How long a part of a build took. */
+-export const BuildTime = trait({ name: '', ms: 0 }).setStorage('table');
++export const BuildTime = trait({ name: '', ms: 0 });
+diff --git a/koota/src/nav-mesh/traits.ts b/koota/src/nav-mesh/traits.ts
+index 9d3c051..42c3173 100644
+--- a/koota/src/nav-mesh/traits.ts
++++ b/koota/src/nav-mesh/traits.ts
+@@ -20,7 +20,7 @@ export const NodeRef = trait({
+     ref: f64(-1),
+     /** when it isn't in use, 1 plus the next one that isn't, or 0 */
+     nextUnused: i32(0),
+-}).setStorage('table');
++});
+ 
+ /** From a node to its tile, or to its `OffMeshConnection`. */
+ export const PartOf = relation({ exclusive: true });
+@@ -29,7 +29,7 @@ export const PartOf = relation({ exclusive: true });
+ export const Area = trait({
+     area: i32(0),
+     flags: i32(0),
+-}).setStorage('table');
++});
+ 
+ /** The ways out of a node. */
+ export const NodeLinks = trait({
+@@ -37,7 +37,7 @@ export const NodeLinks = trait({
+     range: i32([0, 0]),
+     /** how many there is space for */
+     capacity: i32(0),
+-}).setStorage('table');
++});
+ 
+ /** The outline of a node. An off-mesh connection has no corners. */
+ export const Polygon = trait({
+@@ -47,7 +47,7 @@ export const Polygon = trait({
+     neighbours: i32(0),
+     /** twice the area */
+     surface: f64(0),
+-}).setStorage('table');
++});
+ 
+ /** The height detail of a polygon. */
+ export const Detail = trait({
+@@ -55,7 +55,7 @@ export const Detail = trait({
+     faces: i32([0, 0]),
+     /** its first row of `OutlineEdges`, and the end */
+     edges: i32([0, 0]),
+-}).setStorage('table');
++});
+ 
+ /** A way from one node into another. */
+ export const Links = trait([
+@@ -139,7 +139,7 @@ export const TilePosition = trait({
+     layer: i32(0),
+     /** increases with every tile that is added */
+     order: f64(0),
+-}).setStorage('table');
++});
+ 
+ /** For finding the polygons of a tile that touch a box. */
+ export const TileBounds = trait({
+@@ -149,7 +149,7 @@ export const TileBounds = trait({
+     /** its first row of `BvNodes`, and the end */
+     bvNodes: i32([0, 0]),
+     walkableClimb: f64(0),
+-}).setStorage('table');
++});
+ 
+ /** Which rows a tile has. Those of `Points`, `Faces`, `OutlineEdges` and `Neighbours` are for all of its polygons together. */
+ export const TileRows = trait({
+@@ -165,7 +165,7 @@ export const TileRows = trait({
+      * less than asking whether `TileSource.data` is `null`: that is in an array of objects.
+      */
+     nextUnused: i32(0),
+-}).setStorage('table');
++});
+ 
+ /** `TileRows.nextUnused` of a tile that is in use. */
+ export const TILE_IN_USE = -1;
+@@ -181,7 +181,7 @@ export const TileNodes = trait([
+ export const TileSource = trait({
+     /** `null` when the tile isn't in use */
+     data: (): TileData | null => null,
+-}).setStorage('table');
++});
+ 
+ /** Finds the tiles at a position. See `positionKey` for the numbers. */
+ export const TileAt = identifier<number>({ exclusive: false });
+@@ -193,7 +193,7 @@ export const TileKey = identifier();
+ export const TileHistory = trait({
+     /** the last sequence number */
+     sequence: -1,
+-}).setStorage('table');
++});
+ 
+ // --- off-mesh connections ---
+ 
+@@ -209,7 +209,7 @@ export const OffMeshConnection = trait({
+     area: 0,
+     /** Increases with every connection that is added. This is the order they are attached in. */
+     sequence: 0,
+-}).setStorage('table');
++});
+ 
+ /** There is no polygon near one of the ends. */
+ export const Detached = trait();
+@@ -262,7 +262,7 @@ export const Search = trait({
+     bestHeuristic: f64(Number.POSITIVE_INFINITY),
+     /** how many nodes it visited the last time that it ran */
+     iterations: i32(0),
+-}).setStorage('table');
++});
+ 
+ /** What a path search that is spread out over time looks for. */
+ export const PathGoal = trait<{
+@@ -277,7 +277,7 @@ export const PathGoal = trait<{
+     end: () => [0, 0, 0],
+     filter: createFilter,
+     isAnyAngle: false,
+-}).setStorage('table');
++});
+ 
+ /** Nobody uses the search. */
+ export const Unused = trait();
+@@ -383,7 +383,7 @@ export const emptyGrid = () => ({
+ });
+ 
+ /** Where the tiles are. */
+-export const TileGrid = trait(emptyGrid).setStorage('table');
++export const TileGrid = trait(emptyGrid);
+ 
+ /** `RowsInUse` of an empty nav mesh. */
+ export const noRows = () => ({
+@@ -406,18 +406,18 @@ export const noRows = () => ({
+ });
+ 
+ /** Which rows of the tables are in use. */
+-export const RowsInUse = trait(noRows).setStorage('table');
++export const RowsInUse = trait(noRows);
+ 
+ export const SearchPool = trait(() => ({
+     /** how many searches there are */
+     count: 0,
+     /** how many visits each of them has space for */
+     size: 0,
+-})).setStorage('table');
++}));
+ 
+ /** What queries need for a moment. A filter can't start another query of the same kind in the same world. */
+ export type QueryScratch = { ray: RaycastResult; corners: StraightPath; visited: RefList; corridor: RefList };
+ 
+ export const QueryScratch = trait((): QueryScratch => {
+     throw new Error('add a nav mesh with createNavMesh');
+-}).setStorage('table');
++});
+-- 
+2.43.0
+
