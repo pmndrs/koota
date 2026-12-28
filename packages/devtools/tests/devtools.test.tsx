@@ -1054,7 +1054,7 @@ describe('Devtools', () => {
     refresh();
     open(first);
 
-    resizeTo(500);
+    resizeTo(410);
     expect(isListShown()).toBe(true);
     expect(within(getFact('id')).getByText(getEntityId(first))).toBeTruthy();
     refresh();

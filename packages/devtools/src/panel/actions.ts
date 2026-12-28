@@ -11,7 +11,7 @@ export const panelActions = createActions((world) => ({
     world.set(panel, Size, { width, height: Math.round(Math.max(314, size.height)) });
     if (width < 380) world.remove(panel, IsRoomy);
     else world.add(panel, IsRoomy);
-    if (width < 450) world.remove(panel, IsWide);
+    if (width < 410) world.remove(panel, IsWide);
     else world.add(panel, IsWide);
   },
   open: () => world.add(getPanel(world), IsOpen),

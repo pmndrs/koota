@@ -32,12 +32,11 @@
   border-left: 1px solid var(--border);
 }
 
-/* The page is what there is to read, so it never has less than in the smallest panel. Its list only
-   needs room for names. */
+/* A full split fits 188px for the list and 220px for the page, plus the panel borders. */
 .half {
-  flex: 0 0 max(260px, min(60%, 100% - 188px));
+  flex: 0 0 clamp(220px, 60%, 100% - 188px);
 }
 
 .part {
-  flex: 0 0 max(240px, 40%);
+  flex: 0 0 min(100% - 188px, max(240px, 40%));
 }
