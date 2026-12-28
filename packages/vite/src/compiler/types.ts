@@ -24,6 +24,8 @@ export type Optimizations = {
   tuples: boolean;
   /** Run a walk of whole columns as a loop over them. */
   columns: boolean;
+  /** Run a long loop that looks elements of typed arrays up as code made for the arrays. */
+  loops: boolean;
 };
 
 /** A function that can be given a world. */

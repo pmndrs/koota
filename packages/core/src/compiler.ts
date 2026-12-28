@@ -5,6 +5,7 @@ import { eachColumns, eachMarked, selectOwn } from './query/view';
 import { createPairAdder, createPairRemover } from './relation/pair-ops';
 import { createPairReader } from './relation/pair-reader';
 import { createTargetQuery } from './relation/target-query';
+import { createArrayLoop } from './storage/array-loop';
 import { createTupleCopy } from './storage/cursors';
 import { createEntityReader } from './storage/entity-reader';
 import { columnLength, readsCopies } from './storage/schema';
@@ -16,6 +17,7 @@ import { createSpawner } from './trait/spawner';
  */
 export const $compiler = {
   columnLength,
+  createArrayLoop,
   createEntityReader,
   createOwnParameters,
   createOwnQuery,

@@ -272,6 +272,23 @@ A walk whose callback only uses the fields of its records runs as a loop over th
 > [!NOTE]
 > The loop runs when every selected trait is in its tables and nobody observes the ones it writes. Any other walk runs the callback, so writes are still reported.
 
+### Loops that look elements up
+
+A loop that uses values of one typed array as positions in another runs as code made for those arrays. Grids, meshes, graphs and lists of neighbours are walked this way. The rule is about the loop, so it holds in any function and for any typed arrays. They can be the columns of an [owned table](../trait/introduction.md#owned-tables), of `tables()` or your own.
+
+```ts
+function spread(cells: OwnedTable<typeof schema>) {
+  const { value, next, left } = cells.columns
+  // left holds the row of a neighbour
+  for (let i = 0; i < cells.count; i++) next[i] = value[i] + value[left[i]]
+}
+```
+
+A loop that appends to a list, as in `list[length++] = i`, counts as well. A loop that only takes each element at its own counter runs as written, since the engine already compiles it well.
+
+> [!NOTE]
+> The loop has to count by a fixed step to an end that stays the same, and only compute. It can read and write elements, use numbers from outside and call `Math`. A loop that calls anything else, leaves early with `break` or `return`, or replaces one of its arrays runs as written. So does a short one, one over plain arrays and one whose arrays are new on every run. The results are the same either way.
+
 ### Reads by entity
 
 Reading a trait from another entity copies only what the code uses. This applies in every function, not only in systems.
@@ -365,6 +382,7 @@ koota({ optimize: { queries: { reads: false } } })
 | `lookups`       | Looks up the owners of a key without a new array each time                         |
 | `tuples`        | Compiles `at` and `set` with an index inside the tuple to the element itself       |
 | `columns`       | Runs a walk of whole columns as a loop over them                                   |
+| `loops`         | Runs a loop that looks elements of typed arrays up as code made for the arrays     |
 
 > [!NOTE]
 > The plugin defines `__KOOTA_OPTIMIZED__` as `true` or `false` for client code. It is undefined in a build the plugin takes no part in, so test it with `typeof` first. An optimized build keeps top-level `const` declarations, which Vite 8 writes as `var` by default.
