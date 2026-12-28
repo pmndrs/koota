@@ -9,6 +9,7 @@ import { createTargetQuery } from './relation/target-query';
 import { createTupleCopy } from './storage/cursors';
 import { createEntityReader } from './storage/entity-reader';
 import { columnLength, readsCopies } from './storage/schema';
+import { createTraitAdder } from './trait/adder';
 import { createTraitCheck } from './trait/has';
 import { createSpawner } from './trait/spawner';
 import { hasEntity } from './world/world';
@@ -31,6 +32,7 @@ export const $compiler = {
   createSpawner,
   createTargetQuery,
   createTargetReader,
+  createTraitAdder,
   createTraitCheck,
   createTupleCopy,
   eachColumns,

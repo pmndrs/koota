@@ -299,6 +299,17 @@ world.get(Time)!.delta // reads one number of the world's own trait
 > [!NOTE]
 > A record that is returned, stored, passed on or written to is copied whole, as it is without the plugin. Development assertions still apply.
 
+### Adds by entity
+
+Adding a trait with its values written out passes the values straight to storage, with no object for the config. This applies in every function too.
+
+```ts
+entity.add(Heat({ value: 4 }))
+```
+
+> [!NOTE]
+> The call has to add one plain trait with an object of its fields. A value made elsewhere, a spread, a pair or several traits at once are left as written. So is a trait with a tuple field, and every add in development.
+
 ### Queries by target and lookups by key
 
 A query for the entities that point at a target is found by that target. Lookups that only read their array share one.
@@ -371,7 +382,7 @@ koota({ optimize: { queries: { reads: false } } })
 | `queries`       | Makes a query with fixed terms once and gives each walk a compiled walk of its own |
 | `queries.reads` | Infers `R` for a trait a walk only reads                                           |
 | `callbacks`     | Makes a walk's callback once and keeps a running total in a field                  |
-| `entities`      | Calls a function made for what an entity or a world is asked for                   |
+| `entities`      | Calls a function made for what an entity or a world is asked for or given          |
 | `spawns`        | Spawns a fixed list of traits without creating configs, and a loop of them at once |
 | `targets`       | Looks up a relation query by its target                                            |
 | `lookups`       | Looks up the owners of a key without a new array each time                         |

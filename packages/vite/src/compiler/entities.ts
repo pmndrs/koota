@@ -2,6 +2,7 @@ import type { Reference, Variable } from 'eslint-scope';
 import type { Node } from 'estree';
 import type { $compiler } from '@koota/core';
 import type { ESTree } from 'vite';
+import { literalFields, passValues } from './spawns.ts';
 import type { Compilation, Definition, Run, Slots } from './types.ts';
 import { chained, destructuresScalars, readPosition } from './uses.ts';
 import { walkSlots } from './views.ts';
@@ -397,6 +398,24 @@ function opensStatement(node: Node, parents: Parents) {
   return parent?.type === 'ExpressionStatement' && parent.range![0] === node.range![0];
 }
 
+/** The receiver and the method of a call by name, where a function can take the receiver instead. */
+function calledOn({ callee, optional, start }: ESTree.CallExpression) {
+  if (
+    optional ||
+    callee.type !== 'MemberExpression' ||
+    callee.computed ||
+    callee.property.type !== 'Identifier' ||
+    callee.object.type === 'Super' ||
+    // A parenthesized receiver starts later than the call.
+    callee.object.start !== start ||
+    // A chain that starts in the receiver decides whether the call is made at all.
+    (callee.object as { type: string }).type === 'ChainExpression' ||
+    chained(callee.object)
+  )
+    return;
+  return { receiver: callee.object, method: callee.property.name, optional: callee.optional };
+}
+
 /**
  * Asks an entity directly. A method finds out on each call what it was given, and here the code
  * shows it, so core has a function for each form that takes nothing but an entity. All that is
@@ -412,23 +431,9 @@ export function callDirectly(c: Compilation, call: ESTree.CallExpression) {
   const { module, emit, projected } = c;
   const { parents, variables } = module;
   const { output } = emit;
-  const { callee } = call;
-  if (
-    call.optional ||
-    callee.type !== 'MemberExpression' ||
-    callee.computed ||
-    callee.property.type !== 'Identifier' ||
-    callee.object.type === 'Super' ||
-    // A parenthesized receiver starts later than the call.
-    callee.object.start !== call.start ||
-    // A chain that starts in the receiver decides whether the call is made at all.
-    (callee.object as { type: string }).type === 'ChainExpression' ||
-    chained(callee.object) ||
-    projected.has(call as unknown as Node)
-  )
-    return;
-  const { object: receiver, optional } = callee;
-  const { name: method } = callee.property;
+  const callee = calledOn(call);
+  if (!callee || projected.has(call as unknown as Node)) return;
+  const { receiver, method, optional } = callee;
   const found = formOf(c, method, call.arguments);
   // A view takes the same call for all its entities at once, which is not for these functions.
   if (!found || ((method === 'add' || method === 'remove') && isQuery(receiver))) return;
@@ -501,4 +506,43 @@ export function callDirectly(c: Compilation, call: ESTree.CallExpression) {
     const next = parts[k + 1];
     output.overwrite(from, next?.start ?? end, next ? ', ' : ')');
   });
+}
+
+/**
+ * Adds a trait with the fields of a literal to any entity through a function made for the trait
+ * and those fields, which takes the entity and the values. The values stay where they are, as
+ * those of a spawn do.
+ */
+export function addTrait(c: Compilation, call: ESTree.CallExpression) {
+  const { module, emit } = c;
+  const callee = calledOn(call);
+  if (callee?.method !== 'add' || callee.optional || call.arguments.length !== 1) return;
+  const { receiver } = callee;
+  // A world adds the trait to itself, so a function for entities would only be in between.
+  const variable = module.variables.get(receiver);
+  if (isQuery(receiver) || variable?.name === 'world' || module.worlds.has(variable!)) return;
+  const [config] = call.arguments;
+  if (config.type !== 'CallExpression' || config.optional || config.arguments.length !== 1) return;
+  const info = module.known(config.callee);
+  if (config.callee.type !== 'Identifier' || info?.kind !== 'trait') return;
+  const value = config.arguments[0];
+  const fields = value.type === 'SpreadElement' ? undefined : literalFields(value);
+  if (!fields || ![...fields.keys()].every((name) => info.keys?.has(name))) return;
+  const { name } = config.callee;
+  const ready = module.readyAt.get(name);
+  const early = module.runsEarly(call as unknown as Node);
+  if (module.late.has(name) || (early && ready !== undefined)) return;
+  const names = [...fields.keys()];
+  const params = names.map((_, i) => `${emit.prefix}Value${i}`);
+  const entity = `${emit.prefix}Entity`;
+  const literal = names.map((field, i) => `${field}: ${params[i]}`).join(', ');
+  const lift = (value: string) => emit.lift(ready ?? module.start, value, undefined, early);
+  const made = [name, ...names.map((field) => JSON.stringify(field))].join(', ');
+  const ask = lift(`${emit.helper('$compiler')}.createTraitAdder(${made})`);
+  const given = [entity, ...params].join(', ');
+  const add = lift(
+    `(${given}) => typeof ${entity} === 'number' ? ${ask}(${given}) : ${entity}.add(${name}({ ${literal} }))`
+  );
+  emit.output.appendLeft(call.start, add + '(');
+  passValues(c, receiver.end, '', fields.values(), call.end);
 }
