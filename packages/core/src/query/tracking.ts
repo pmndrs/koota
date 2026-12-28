@@ -1,3 +1,4 @@
+import { readArchetypeId, readRow } from '../archetype/row-table';
 import type { SparseSet } from '@koota/collections';
 import { getMatchWords } from '../archetype/rows';
 import { getEntityId } from '../entity/handle';
@@ -309,7 +310,6 @@ function testMarked(
     if (marked === undefined) continue;
     const page = first[pageId];
     const seenPage = seen[pageId];
-    const rowPage = rows.at.subarray(pageId << 11, (pageId + 1) << 11);
     for (let words = marked[32] | 0; words !== 0; words &= words - 1) {
       const word = 31 - Math.clz32(words & -words);
       for (let bits = marked[word] | 0; bits !== 0; bits &= bits - 1) {
@@ -319,10 +319,10 @@ function testMarked(
         const since = reported !== 0 ? reported : born;
         if (page[slot] <= since) continue;
         // A destroyed entity has no row and reads as the archetype of none.
-        const archetype = rowPage[slot << 1];
+        const archetype = readArchetypeId(rows, eid);
         if (archetype === 0 || eid === leavingId) continue;
         if (additional !== null && !remainingAdded(additional, eid, since)) continue;
-        const row = rowPage[(slot << 1) + 1];
+        const row = readRow(rows, eid);
         if (archetype !== tested || byRow) {
           tested = archetype;
           entities = byId[archetype].entities;
