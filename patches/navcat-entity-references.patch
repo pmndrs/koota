@@ -1,0 +1,3500 @@
+From 45440e39b857d848a0875c7a4b1a2427a2e92dee Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 20:41:35 +0000
+Subject: [PATCH] feat: make entities the references of the Koota port
+
+What queries return for a polygon is its entity, which is spawned and destroyed with its tile. Rows are only where the data is, in tables that the world owns, and are used again. The same goes for tiles and path searches. This replaces references made of a row and a sequence number, the history of tiles, and entities that were never destroyed.
+
+Results are the same. Builds and path searches take as long as before, crowds 2-11% longer, and short queries 20 ns more for looking up the row of an entity.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01SJs9YX56ALS66GyWmmVAX4
+---
+ koota/README.md                   |  35 +++-
+ koota/bench/compare.ts            |   6 +-
+ koota/src/crowd/corridor.ts       |   8 +-
+ koota/src/crowd/planning.ts       |  30 ++--
+ koota/src/crowd/steering.ts       |   4 +-
+ koota/src/crowd/traits.ts         |  10 +-
+ koota/src/index.ts                |  22 ++-
+ koota/src/nav-mesh/connections.ts |  28 +--
+ koota/src/nav-mesh/nav-mesh.ts    |  73 ++++----
+ koota/src/nav-mesh/nodes.ts       | 165 ++++++++---------
+ koota/src/nav-mesh/tables.ts      |  98 ++++------
+ koota/src/nav-mesh/tiles.ts       |  85 ++++-----
+ koota/src/nav-mesh/traits.ts      | 285 ++++++++++++++++--------------
+ koota/src/query/closest.ts        |  49 ++---
+ koota/src/query/filter-loops.ts   |  14 +-
+ koota/src/query/filter.ts         |   8 +-
+ koota/src/query/flood-fill.ts     |  29 +--
+ koota/src/query/neighbourhood.ts  |  32 ++--
+ koota/src/query/node-path.ts      |  16 +-
+ koota/src/query/path.ts           |  14 +-
+ koota/src/query/random.ts         |  27 +--
+ koota/src/query/raycast.ts        |  17 +-
+ koota/src/query/search.ts         |  33 ++--
+ koota/src/query/sliced-search.ts  |  82 ++++-----
+ koota/src/query/straight-path.ts  |  76 ++++----
+ koota/src/query/surface.ts        |  16 +-
+ koota/src/shared/lists.ts         |  13 +-
+ koota/src/shared/rows.ts          |  33 ++++
+ koota/src/shared/tables.ts        |  60 +------
+ koota/tests/crowd.ts              |   6 +-
+ koota/tests/names.ts              |  49 +++++
+ koota/tests/parity.test.ts        |  17 +-
+ koota/tests/queries.ts            |  72 +++++---
+ koota/tests/worlds.test.ts        |  43 ++++-
+ 34 files changed, 825 insertions(+), 730 deletions(-)
+ create mode 100644 koota/src/shared/rows.ts
+ create mode 100644 koota/tests/names.ts
+
+diff --git a/koota/README.md b/koota/README.md
+index d5aee14..53ef11a 100644
+--- a/koota/README.md
++++ b/koota/README.md
+@@ -38,25 +38,42 @@ There are no classes. Everything that outlives a call is in a trait, and a world
+ 
+ | what | how it is stored |
+ | --- | --- |
+-| a polygon or off-mesh connection that paths go through | an entity with `NodeRef`, `Area`, `Links`, `Polygon` and `Detail` |
++| a polygon or off-mesh connection that paths go through | an entity with `Node`, which has its row in the tables `Areas`, `NodeLinks`, `Polygons` and `Details` |
+ | the tile or off-mesh connection a node belongs to | the relation `PartOf`, from the node to the entity of its tile or connection |
+ | links, points, triangles, edges, bounding volumes | a table each, which a trait of the world owns, see [`nav-mesh/traits.ts`](src/nav-mesh/traits.ts) |
+-| a tile | an entity with `TilePosition`, `TileBounds`, `TileRows` and `TileSource` |
++| a tile | an entity with `Tile`, which has its row in the tables `TilePositions`, `TileBounds`, `TileRows` and `TileSources` |
+ | the tiles at a position | the identifier `TileAt` |
+-| how often a tile was replaced | `TileHistory`, found with the identifier `TileKey` |
+ | an off-mesh connection | an entity with the machine `Attachment`: `Detached` or `Attached` |
+-| a search that is spread out over time | an entity with the machine `SearchState`: `Unused`, `Ready`, `InProgress`, `Complete`, `Unreachable`, `Failed` |
++| a search that is spread out over time | an entity with `PathSearch` and the machine `SearchState`: `Ready`, `InProgress`, `Complete`, `Unreachable`, `Failed` |
+ | an agent | an entity with the machines `Locomotion` (`Walking`, `Crossing`, `OffNavMesh`) and `Navigation` (`Idle`, `Steered`, `Requested`, `Waiting`, `Following`, `Lost`) |
+ | the steps of a build: spans, regions, contours, meshes | a table per kind of element too, see [`generate/traits.ts`](src/generate/traits.ts) |
+ | the grid, counts, scratch lists | small traits of the world |
+ 
+ - **What has an identity is an entity, and everything else is a row.** Others refer to a polygon, a tile, a search or an agent, and it can have states and relations. A span or a corner is only ever reached by its index, so it is a row of a table that the world has as a trait: `trait([{ x: u16(0), y: u16(0) }])`. A step of a build adds the tables it fills and sets their size with `resize`, and `count` is how many there are.
+-- **The index of a polygon is a row too.** All polygons are in one table and are never destroyed one by one, so the index is the row of the entity ([`shared/tables.ts`](src/shared/tables.ts)). Removed ones are used again.
++- **An entity is the identity, and a row is only where its data is.** What a query returns for a polygon is its entity, and that is what an agent keeps in its path. The entity is spawned and destroyed with its tile, so it isn't valid for what replaces it. Its data is in tables of the world, because a query jumps from one polygon to the next and reads only some of it. Rows stay where they are and are used again ([`shared/rows.ts`](src/shared/rows.ts)), so a link can have the row of the polygon it leads to. Only the tables of the nav mesh and a query that is running have rows.
++- **A query looks up a row once, where it starts.** `world.has(ref) ? ref.get(Node)?.row : -1` takes about 20 ns. After that it follows links from row to row. The string pull has a list of entities, and finds the link that leads to the next one instead of looking up each of them.
+ - **The state holds its data.** Only `Crossing` has a start, an end and a time. Only `Waiting` has a search, and leaving that state gives the search back, also when the agent is destroyed.
+ - **`navMeshOf(world)` is not data.** It keeps the column objects of the tables, because looking them up takes 9–12 ns each, and the loops of the queries that were made for those tables (`loopsOf`). Koota keeps the column objects when a table grows. The loops are made again then.
+ - **Not in traits**: what a query returns, which is a plain object of the caller; `TileData`, which is what a file with a tile would have; and a few vectors that a function needs for a moment.
+ - **A query never spawns.** Inside a walk, Koota waits with new entities until the walk ends. So space for searches is made when the nav mesh changes. For the same reason, the path searches of a crowd, which change the state of their agent, run in loops over `query(...).toArray()`.
+ 
++### Entities as references, measured
++
++Against the version before, where a reference was the row and a sequence number:
++
++| | time |
++| --- | ---: |
++| building a nav mesh | the same. The last step takes 1.23x as long in `world`, which is less than 1% of the build |
++| searching a path, finding the nearest polygon, picking random points | within 5%, except 1.07x for a random point around a circle in `world` |
++| `findStraightPath` | 0.88x in `world`, 1.09x in `nav-test` |
++| queries that take less than 0.2 µs, like `raycast` and `getClosestPointOnPoly` | 1.1–1.4x: one lookup is 20 ns |
++| crowds | 1.02x to 1.11x: every agent checks up to 26 polygons in every update |
++| replacing a tile | 1.16x: 28 µs instead of 24 |
++
++All of it in the queries and crowds is the lookup. With an array from entity to row instead, crowds and `raycast` take 0.99–1.01x.
++
++A reference isn't valid forever: an entity has 8 bits to tell how often its number was used. **After the same tile was replaced 256 times, a reference from before is valid again.** Before, there were 20 bits. Agents check their path in every update, so this is only a risk for references that an app keeps for a long time.
++
+ ### Relations, identifiers and machines, measured
+ 
+ | instead of | cost | used? |
+@@ -67,7 +84,7 @@ There are no classes. Everything that outlives a call is in a trait, and a world
+ | **`TileAt` identifier**, not a hash table | 32 ns to find the tiles under a box instead of 14. A JavaScript `Map` takes 22 | yes |
+ | **Machines**, not numbers in a column | 51 ns to enter a state instead of 3.5. Walking over agents in a state takes 1.9 ns per agent instead of 6.0 | yes |
+ 
+-`PartOf` is a relation again. It was one until the [comparison with WebAssembly](#can-koota-win-everywhere), where it was the largest part of the one step that Rust did three times as fast, and a column of `NodeRef` after that. Two changes in Koota that came out of this brought it back. [#532](https://github.com/pmndrs/koota/pull/532) compiles `entity.add(PartOf(tile))` to a function of its own, and [#535](https://github.com/pmndrs/koota/pull/535) keeps Koota's tables by entity packed, which V8 had turned into hash tables at high entity ids.
++`PartOf` is a relation again. It was one until the [comparison with WebAssembly](#can-koota-win-everywhere), where it was the largest part of the one step that Rust did three times as fast, and a column after that. Two changes in Koota that came out of this brought it back. [#532](https://github.com/pmndrs/koota/pull/532) compiles `entity.add(PartOf(tile))` to a function of its own, and [#535](https://github.com/pmndrs/koota/pull/535) keeps Koota's tables by entity packed, which V8 had turned into hash tables at high entity ids.
+ 
+ What is left are 27 µs for the 2,413 polygons of `world`, measured by writing each part into the loop by hand:
+ 
+@@ -115,7 +132,6 @@ In the source, these made a difference:
+ - **One buffer for the arrays of a tile.** Making a typed array costs more than filling a small one. A tile had about fifteen.
+ - **Read a value once when the loop writes to another array.** V8 can't tell that two typed arrays don't share memory, so it reads `starts[poly + 1]` again after every write.
+ - **Write small helpers into large functions at build time.** V8 stops inlining when the caller is large, and a call makes an object of every 64-bit float that it passes. For the helper that compares two points in the string pull, that was 15% of a crowd update.
+-- **Ask for a state together with a table trait.** `queryFirst(Unused)` looks at all entities, `queryFirst(Unused, Search)` only at the searches.
+ - **Do in one pass what two passes did.** Finding the spans at a border is part of the first pass that spreads distances, and removing what is too close to a wall is part of the last.
+ - **Distances are 64-bit floats while they spread.** V8 has one instruction for the smaller of two of those, and a branch or three instructions for integers. This made that step 7–14% faster. Rust stays with 16-bit integers, which are its fastest.
+ 
+@@ -132,11 +148,14 @@ The optimizer got better since this port was written ([what changed](#what-koota
+ | rows of a table for the agents that look for a path, and an array of row numbers to sort them | `query(Target, Waiting).toArray().sort(byTurn)` |
+ | `agent.has(State)` as the last condition, because it was the slow one | wherever it reads best |
+ | copies of the default filter and of an empty path in the traits | `trait(createFilter)` and `path: createRefList` |
+-| `NodeRef.owner`, a column with the entity of a node's tile | the relation `PartOf`, see [above](#relations-identifiers-and-machines-measured) |
++| a column with the entity of a node's tile | the relation `PartOf`, see [above](#relations-identifiers-and-machines-measured) |
+ | an entity for every span, corner and triangle | a row of a table that the world owns |
+ | `ChunkyTriMesh` and `PolyMeshDetail`, and counts in three other traits, for how many rows are in use | `count` of the table |
+ | `growingColumns`, which kept the columns of a table while rows were added to it | `resize(count + 1)` |
+ | `setStorage('table')` on 36 traits | nothing. Koota keeps a trait in tables unless entities keep gaining and losing it, and a query that called `tables()` holds its traits there |
++| references made of a row and a sequence number, and a `TileHistory` for each place that had a tile | the entity of the polygon |
++| entities that were never destroyed, so that their row stayed the same, with a first one to get the columns | entities that come and go, and a table that the world owns |
++| the state `Unused` for searches that wait for the next path | a search is destroyed, and its rows are used again |
+ 
+ These were tried and stay:
+ 
+diff --git a/koota/bench/compare.ts b/koota/bench/compare.ts
+index dd79b31..8385e04 100644
+--- a/koota/bench/compare.ts
++++ b/koota/bench/compare.ts
+@@ -148,7 +148,7 @@ const benchSteps = (scene: string, { positions, indices }: Scene) => {
+                     walkableClimb: o.walkableClimb,
+                 }),
+             );
+-            check = world.get(RowsInUse)!.nodes * 1e6 + world.get(DetailVertices)!.count;
++            check = world.get(RowsInUse)!.nodes.count * 1e6 + world.get(DetailVertices)!.count;
+         });
+     }
+     for (const [step, times] of steps) print(name + step, median(times), check);
+@@ -156,7 +156,7 @@ const benchSteps = (scene: string, { positions, indices }: Scene) => {
+ 
+ const countLinks = (world: World) => {
+     const { range } = navMeshOf(world).nodeLinks;
+-    const { nodes } = world.get(RowsInUse)!;
++    const nodes = world.get(RowsInUse)!.nodes.count;
+     let count = 0;
+     for (let i = 0; i < nodes; i++) count += range[i * 2 + 1];
+     return count;
+@@ -267,7 +267,7 @@ const benchQueries = (scene: string, getWorld: () => World) => {
+             finishSlicedSearch(nodePath, world, search);
+             total += nodePath.nodes.length;
+         }
+-        releaseSlicedSearch(search);
++        releaseSlicedSearch(world, search);
+         return total;
+     });
+     const paths = far.map(({ a, b }) => {
+diff --git a/koota/src/crowd/corridor.ts b/koota/src/crowd/corridor.ts
+index bf10de3..0cbd412 100644
+--- a/koota/src/crowd/corridor.ts
++++ b/koota/src/crowd/corridor.ts
+@@ -74,11 +74,12 @@ export function isPathValid(navMesh: NavMesh, path: RefList, maxLookAhead: numbe
+ }
+ 
+ /** Whether nodes still exist and pass the filter. */
+-export function areValid(navMesh: NavMesh, refs: Float64Array, first: number, count: number, filter: QueryFilter): boolean {
++export function areValid(navMesh: NavMesh, refs: Int32Array, first: number, count: number, filter: QueryFilter): boolean {
+     const { nodes, filter: filters } = loopsOf(navMesh);
+     const { includeFlags, excludeFlags, passes } = filter;
+     for (let i = first; i < first + count; i++) {
+-        if (!nodes.hasNode(refs[i]) || !filters.canEnter(refs[i] >>> 1, includeFlags, excludeFlags, passes)) return false;
++        const node = nodes.nodeRow(refs[i]);
++        if (node === -1 || !filters.canEnter(node, includeFlags, excludeFlags, passes)) return false;
+     }
+     return true;
+ }
+@@ -106,8 +107,7 @@ export function moveOverOffMeshConnection(end: Vec3, navMesh: NavMesh, path: Ref
+     const before = path.refs[index - 1];
+     removeFirst(path, index + 1);
+     const { nodes, straight } = loopsOf(navMesh);
+-    if (!nodes.hasNode(connection)) return false;
+-    return straight.readCrossing(from, end, before >>> 1, connection >>> 1) !== NO_REF;
++    return straight.readCrossing(from, end, nodes.nodeRow(before), nodes.nodeRow(connection)) !== NO_REF;
+ }
+ 
+ /** Looks for a shorter path nearby. Agents that are pushed off their path can end up with a detour. */
+diff --git a/koota/src/crowd/planning.ts b/koota/src/crowd/planning.ts
+index e572bfa..d26e5f7 100644
+--- a/koota/src/crowd/planning.ts
++++ b/koota/src/crowd/planning.ts
+@@ -1,5 +1,6 @@
+ import { type Entity, Not, R, Self, system, type World } from 'koota';
+ import { type Vec3, vec3 } from 'math';
++import { isPoly, isValid } from '../nav-mesh/nav-mesh';
+ import { NO_REF } from '../nav-mesh/nodes';
+ import { loopsOf, navMeshOf } from '../nav-mesh/tables';
+ import { Failed, InProgress, Unreachable } from '../nav-mesh/traits';
+@@ -59,7 +60,7 @@ export const checkPaths = system((world, dt: number) => {
+             const { path } = corridor;
+             goal.pathTime += dt;
+             let isReplan = false;
+-            if (!loopsOf(navMesh).nodes.hasNode(firstOf(path))) {
++            if (loopsOf(navMesh).nodes.nodeRow(firstOf(path)) === -1) {
+                 walls.count = 0;
+                 walls.polyCount = 0;
+                 motion.position.read(position);
+@@ -78,13 +79,10 @@ export const checkPaths = system((world, dt: number) => {
+             if (agent.has(Idle) || agent.has(Steered)) return;
+ 
+             const { nodes, filter: filters } = loopsOf(navMesh);
+-            if (
+-                !agent.has(Lost) &&
+-                !(
+-                    nodes.hasNode(goal.ref) &&
+-                    filters.canEnter(goal.ref >>> 1, filter.includeFlags, filter.excludeFlags, filter.passes)
+-                )
+-            ) {
++            const goalRow = nodes.nodeRow(goal.ref);
++            const canEnterGoal =
++                goalRow !== -1 && filters.canEnter(goalRow, filter.includeFlags, filter.excludeFlags, filter.passes);
++            if (!agent.has(Lost) && !canEnterGoal) {
+                 goal.position.read(target);
+                 if (!findNearestPoly(nearest, world, target, halfExtents, filter)) {
+                     Navigation.enter(agent, Idle);
+@@ -171,13 +169,13 @@ function startPath(world: World, agent: Entity) {
+     const { nodes } = found;
+     // After the search, which can make new loops.
+     const loops = loopsOf(navMesh);
+-    trimConnections(nodes);
++    trimConnections(world, nodes);
+     const last = lastOf(nodes);
+     const isComplete = last === endRef && nodes.length > 0;
+     if (isComplete) {
+         vec3.copy(corridorEnd, end as Vec3);
+     } else {
+-        const poly = nodes.length === 0 ? -1 : loops.nodes.polyIndex(last);
++        const poly = nodes.length === 0 ? -1 : loops.nodes.polyRow(last);
+         if (poly === -1) {
+             vec3.copy(corridorEnd, start as Vec3);
+             resetPath(nodes, first);
+@@ -195,7 +193,7 @@ function startPath(world: World, agent: Entity) {
+         Navigation.enter(agent, Following);
+         return;
+     }
+-    if (loops.nodes.hasNode(lastOf(path)) && loops.nodes.hasNode(endRef) && isFiniteVec3(end as Vec3)) {
++    if (isValid(world, lastOf(path)) && isValid(world, endRef) && isFiniteVec3(end as Vec3)) {
+         Navigation.enter(agent, Waiting({ startRef: lastOf(path), start: vec3.clone(corridorEnd), isReplan }));
+         return;
+     }
+@@ -239,7 +237,7 @@ function continuePath(world: World, agent: Entity, iterations: number): number {
+ export function releasePathSearches(world: World) {
+     world.onRemove(Waiting, (agent) => {
+         const { search } = agent.get(Waiting)!;
+-        if (search !== null) releaseSlicedSearch(search);
++        if (search !== null) releaseSlicedSearch(world, search);
+     });
+ }
+ 
+@@ -249,7 +247,7 @@ function extendPath(world: World, agent: Entity, end: Vec3, endRef: number): boo
+     const { path: found, merged } = world.get(CrowdScratch)!;
+     const { nodes } = found;
+     const { path } = agent.get(Corridor)!;
+-    trimConnections(nodes);
++    trimConnections(world, nodes);
+     if (lastOf(path) !== nodes.refs[0]) return false;
+     copyRefs(merged, path);
+     merged.length--;
+@@ -261,7 +259,7 @@ function extendPath(world: World, agent: Entity, end: Vec3, endRef: number): boo
+         vec3.copy(corridorEnd, end);
+     } else {
+         const loops = loopsOf(navMesh);
+-        const poly = loops.nodes.polyIndex(last);
++        const poly = loops.nodes.polyRow(last);
+         if (poly === -1) return false;
+         loops.closest.closestOnPoly(corridorEnd, poly, end);
+     }
+@@ -271,8 +269,8 @@ function extendPath(world: World, agent: Entity, end: Vec3, endRef: number): boo
+ }
+ 
+ /** A path that doesn't reach its target can end on an off-mesh connection, but there is nowhere to stand on those. */
+-function trimConnections(path: RefList) {
+-    while (path.length > 1 && (path.refs[path.length - 1] & 1) === 1) path.length--;
++function trimConnections(world: World, path: RefList) {
++    while (path.length > 1 && isValid(world, lastOf(path)) && !isPoly(world, lastOf(path))) path.length--;
+ }
+ 
+ /** Removes steps back to the node before. */
+diff --git a/koota/src/crowd/steering.ts b/koota/src/crowd/steering.ts
+index 9d5db0f..4cf9cc9 100644
+--- a/koota/src/crowd/steering.ts
++++ b/koota/src/crowd/steering.ts
+@@ -79,8 +79,8 @@ function findNearestWalls(
+     filter: QueryFilter,
+ ): number {
+     found.length = 0;
+-    const { addWallSegments } = loopsOf(navMesh).neighbourhood;
+-    for (let i = 0; i < polyCount; i++) addWallSegments(found, nearby.refs[i] >>> 1, filter, false);
++    const { nodes, neighbourhood } = loopsOf(navMesh);
++    for (let i = 0; i < polyCount; i++) neighbourhood.addWallSegments(found, nodes.nodeRow(nearby.refs[i]), filter, false);
+     const { positions } = found;
+     let count = 0;
+     for (let i = 0; i < found.length; i++) {
+diff --git a/koota/src/crowd/traits.ts b/koota/src/crowd/traits.ts
+index 39d1510..fb3deaa 100644
+--- a/koota/src/crowd/traits.ts
++++ b/koota/src/crowd/traits.ts
+@@ -117,7 +117,7 @@ export const Slot = trait({ index: i32(0) });
+ 
+ /** Where an agent wants to go. How it gets there is in `Navigation`. */
+ export const Target = trait({
+-    ref: f64(-1),
++    ref: i32(-1),
+     position: f64([0, 0, 0]),
+     /** The target can't be reached. The agent goes as near as possible. */
+     isPartial: false,
+@@ -145,7 +145,7 @@ export const MAX_CORNERS = 3;
+ export const Corners = trait({
+     count: i32(0),
+     positions: f64([0, 0, 0, 0, 0, 0, 0, 0, 0]),
+-    refs: f64([0, 0, 0]),
++    refs: i32([0, 0, 0]),
+     /** `POINT_OFF_MESH` and `POINT_END` */
+     flags: i32([0, 0, 0]),
+ });
+@@ -165,7 +165,7 @@ export const Walls = trait({
+     ]),
+     /** the polygons whose walls were considered */
+     polyCount: i32(0),
+-    polys: f64([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
++    polys: i32([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+ });
+ 
+ // --- what an agent is doing ---
+@@ -179,7 +179,7 @@ export const Crossing = trait({
+     time: 0,
+     start: [0, 0, 0],
+     end: [0, 0, 0],
+-    connection: -1,
++    connection: i32(-1),
+ });
+ 
+ /** There is no nav mesh where the agent is, and it can't move any more. */
+@@ -211,7 +211,7 @@ export const Requested = trait({
+ /** Follows the start of the path while the rest is being computed. */
+ export const Waiting = trait({
+     /** where the path so far ends */
+-    startRef: -1,
++    startRef: i32(-1),
+     start: [0, 0, 0],
+     isReplan: false,
+     /** The path search. Many agents can be waiting for a path, but only a few of them are searching. */
+diff --git a/koota/src/index.ts b/koota/src/index.ts
+index 497ef43..a87e867 100644
+--- a/koota/src/index.ts
++++ b/koota/src/index.ts
+@@ -50,8 +50,8 @@ export {
+     removeOffMeshConnection,
+     updateOffMeshConnection,
+ } from './nav-mesh/connections';
+-export { addTile, createNavMesh, getArea, getFlags, isValid, removeTile, setArea, setFlags } from './nav-mesh/nav-mesh';
+-export { isPolyRef, NO_REF } from './nav-mesh/nodes';
++export { addTile, createNavMesh, getArea, getFlags, isPoly, isValid, removeTile, setArea, setFlags } from './nav-mesh/nav-mesh';
++export { NO_REF } from './nav-mesh/nodes';
+ export {
+     createTile,
+     DETAIL_EDGE_BOUNDARY,
+@@ -63,28 +63,32 @@ export {
+ } from './nav-mesh/tile';
+ // The traits of the nav mesh and the states of the entities in it
+ export {
+-    Area,
++    Areas,
+     Attached,
+     Attachment,
+     Complete,
+     Detached,
+-    Detail,
++    Details,
+     Failed,
+     InProgress,
+     Links,
++    Node,
+     NodeLinks,
+-    NodeRef,
++    Nodes,
+     OffMeshConnection,
+-    Polygon,
++    PartOf,
++    PathSearch,
++    Polygons,
+     Ready,
+     SearchState,
++    Tile,
+     TileBounds,
+     TileGrid,
+     TileNodes,
+-    TilePosition,
+-    TileSource,
++    TilePositions,
++    TileSources,
++    Tiles,
+     Unreachable,
+-    Unused,
+ } from './nav-mesh/traits';
+ // Queries
+ export {
+diff --git a/koota/src/nav-mesh/connections.ts b/koota/src/nav-mesh/connections.ts
+index 43ed60d..774ea73 100644
+--- a/koota/src/nav-mesh/connections.ts
++++ b/koota/src/nav-mesh/connections.ts
+@@ -3,9 +3,8 @@
+ import type { Entity, World } from 'koota';
+ import { type Vec3, vec3 } from 'math';
+ import { DEFAULT_FILTER } from '../query/filter';
+-import { addLink, allocateNode, hasNode, nodeIndex, releaseNode, removeLinks, reserveNodes } from './nodes';
++import { addLink, allocateConnectionNode, nodeRow, releaseNode, removeLinks, reserveNodes } from './nodes';
+ import { loopsOf, type NavMesh, navMeshOf } from './tables';
+-import { MAX_SEQUENCE } from './tiles';
+ import { Attached, Attachment, Detached, OffMeshConnection, RowsInUse } from './traits';
+ 
+ export type OffMeshConnectionParams = {
+@@ -26,8 +25,7 @@ export type OffMeshConnectionParams = {
+ export function addOffMeshConnection(world: World, params: OffMeshConnectionParams): Entity {
+     const rows = world.get(RowsInUse)!;
+     const { start, end, radius, bidirectional, flags, area } = params;
+-    const sequence = rows.connectionSequence;
+-    rows.connectionSequence = (sequence + 1) % MAX_SEQUENCE;
++    const sequence = rows.connectionSequence++;
+     const connection = world.spawn(OffMeshConnection({ start, end, radius, bidirectional, flags, area, sequence }), Attachment);
+     attach(navMeshOf(world), connection);
+     return connection;
+@@ -55,7 +53,7 @@ export function attachConnections(navMesh: NavMesh) {
+     const { world } = navMesh;
+     for (const connection of world.query(OffMeshConnection, Attachment).sortBy(OffMeshConnection, bySequence).toArray()) {
+         const attached = connection.get(Attached);
+-        if (attached && hasNode(navMesh, attached.startRef) && hasNode(navMesh, attached.endRef)) continue;
++        if (attached && nodeRow(navMesh, attached.startRef) !== -1 && nodeRow(navMesh, attached.endRef) !== -1) continue;
+         detach(navMesh, connection);
+         attach(navMesh, connection);
+     }
+@@ -64,7 +62,7 @@ export function attachConnections(navMesh: NavMesh) {
+ const bySequence = ({ sequence }: Readonly<{ sequence: number }>) => sequence;
+ 
+ function attach(navMesh: NavMesh, connection: Entity): boolean {
+-    const { start, end, radius, bidirectional, flags, area, sequence } = connection.get(OffMeshConnection)!;
++    const { start, end, radius, bidirectional, flags, area } = connection.get(OffMeshConnection)!;
+     const halfExtents = vec3.fromValues(radius, radius, radius);
+     const position = vec3.create();
+     const { nearestPoly } = loopsOf(navMesh).closest;
+@@ -72,8 +70,8 @@ function attach(navMesh: NavMesh, connection: Entity): boolean {
+     const to = nearestPoly(position, end as Vec3, halfExtents, DEFAULT_FILTER);
+     if (from === -1 || to === -1) return false;
+ 
+-    reserveNodes(navMesh, navMesh.world.get(RowsInUse)!.nodes + 1);
+-    const node = allocateNode(navMesh, connection, 1, sequence, area, flags);
++    reserveNodes(navMesh, navMesh.world.get(RowsInUse)!.nodes.count + 1);
++    const node = allocateConnectionNode(navMesh, connection, area, flags);
+     // The edge is 0 at the start of the connection, and 1 at the end.
+     addLink(navMesh, from, node, 0, start as Vec3, start as Vec3, start as Vec3);
+     addLink(navMesh, node, to, 1, end as Vec3, end as Vec3, end as Vec3);
+@@ -81,17 +79,19 @@ function attach(navMesh: NavMesh, connection: Entity): boolean {
+         addLink(navMesh, to, node, 1, end as Vec3, end as Vec3, end as Vec3);
+         addLink(navMesh, node, from, 0, start as Vec3, start as Vec3, start as Vec3);
+     }
+-    const { ref: refs } = navMesh.refs;
+-    Attachment.enter(connection, Attached({ node, startRef: refs[from], endRef: refs[to] }));
++    const { entity: refs } = navMesh.nodes;
++    Attachment.enter(connection, Attached({ node: refs[node], startRef: refs[from], endRef: refs[to] }));
+     return true;
+ }
+ 
+ function detach(navMesh: NavMesh, connection: Entity) {
+     const attached = connection.get(Attached);
+     if (!attached) return;
+-    // One of the polygons can be gone already, and its index can be in use for another one.
+-    removeLinks(navMesh, nodeIndex(attached.startRef), connection);
+-    removeLinks(navMesh, nodeIndex(attached.endRef), connection);
+-    releaseNode(navMesh, attached.node);
++    for (const ref of [attached.startRef, attached.endRef]) {
++        // One of the polygons can be gone already.
++        const poly = nodeRow(navMesh, ref);
++        if (poly !== -1) removeLinks(navMesh, poly, connection);
++    }
++    releaseNode(navMesh, nodeRow(navMesh, attached.node));
+     Attachment.enter(connection, Detached);
+ }
+diff --git a/koota/src/nav-mesh/nav-mesh.ts b/koota/src/nav-mesh/nav-mesh.ts
+index eb05487..7f459bb 100644
+--- a/koota/src/nav-mesh/nav-mesh.ts
++++ b/koota/src/nav-mesh/nav-mesh.ts
+@@ -5,16 +5,16 @@ import { createRaycastResult } from '../query/raycast';
+ import { reserveSearches } from '../query/search';
+ import { createStraightPath } from '../query/straight-path';
+ import { createRefList } from '../shared/lists';
+-import { reserveEntities } from '../shared/tables';
+-import { hasNode, NO_REF } from './nodes';
++import { takeRow } from '../shared/rows';
++import { NO_REF, nodeRow } from './nodes';
+ import { navMeshOf, openTables } from './tables';
+ import type { TileData } from './tile';
+ import { deleteTile, insertTile } from './tiles';
+ import {
+-    Area,
++    Areas,
+     Attachment,
+     BvNodes,
+-    Detail,
++    Details,
+     emptyGrid,
+     Faces,
+     Failed,
+@@ -22,29 +22,28 @@ import {
+     InProgress,
+     Links,
+     Neighbours,
++    Node,
+     NodeLinks,
+-    NodeRef,
++    Nodes,
+     noRows,
+     Openings,
+     OpenVisits,
+     OutlineEdges,
+-    PartOf,
+-    PathGoal,
+     Points,
+-    Polygon,
++    Polygons,
+     QueryScratch,
+     RowsInUse,
+-    Search,
++    Searches,
+     SearchPool,
+     SearchState,
+-    TileAt,
++    Tile,
+     TileBounds,
+     TileGrid,
+-    TileHistory,
+     TileNodes,
+-    TilePosition,
++    TilePositions,
+     TileRows,
+-    TileSource,
++    TileSources,
++    Tiles,
+     VisitSlots,
+     Visits,
+ } from './traits';
+@@ -79,23 +78,24 @@ function addTables(world: World) {
+     );
+ 
+     world.add(Links, Points, Faces, OutlineEdges, Neighbours, BvNodes, TileNodes);
+-    world.add(FoundTiles, Openings, Visits, OpenVisits, VisitSlots);
+-    // Traits only have columns when an entity has them.
+-    reserveEntities(world, 1, TilePosition, TileBounds, TileRows, TileSource);
+-    reserveEntities(world, 1, Search, PathGoal);
+-    reserveEntities(world, 1, NodeRef, Area, NodeLinks, Polygon, Detail);
+-    reserveSearches(openTables(world, makeLoops), 1, 4);
++    world.add(Nodes, Areas, NodeLinks, Polygons, Details);
++    world.add(Tiles, TilePositions, TileBounds, TileRows, TileSources);
++    world.add(FoundTiles, Openings, Searches, Visits, OpenVisits, VisitSlots);
++    const navMesh = openTables(world, makeLoops);
++    reserveSearches(navMesh, 1, 4);
++    // The first search is `MAIN_SEARCH`.
++    takeRow(world.get(SearchPool)!.searches, navMesh.searches.nextUnused);
+ }
+ 
+ /** Leaves the tables, but nothing in them that is still in use. */
+ function clearNavMesh(world: World) {
+     const navMesh = navMeshOf(world);
+-    navMesh.refs.ref.fill(NO_REF);
+-    world.query(NodeRef).remove(PartOf('*'));
++    world.query(Node).destroyAll();
++    world.query(Tile).destroyAll();
++    navMesh.nodes.entity.fill(NO_REF);
++    navMesh.tiles.entity.fill(NO_REF);
+     navMesh.tileSources.data.fill(null);
+     navMesh.tileRows.polys.fill(0);
+-    world.query(TileAt).remove(TileAt);
+-    world.query(TileHistory).destroyAll();
+     world.query(Attachment).destroyAll();
+     for (const search of world.query(InProgress).toArray()) SearchState.enter(search, Failed);
+     Object.assign(navMesh.grid, emptyGrid());
+@@ -114,29 +114,42 @@ export function removeTile(world: World, x: number, y: number, layer: number): T
+ 
+ /** Whether the reference is to a node that is still part of the nav mesh. */
+ export function isValid(world: World, ref: number): boolean {
+-    return hasNode(navMeshOf(world), ref);
++    return nodeRow(navMeshOf(world), ref) !== -1;
++}
++
++/** Whether a node is a polygon, and not an off-mesh connection. */
++export function isPoly(world: World, ref: number): boolean {
++    const navMesh = navMeshOf(world);
++    const row = nodeRow(navMesh, ref);
++    return row !== -1 && navMesh.polygons.corners[row * 2 + 1] !== 0;
+ }
+ 
+ /** The flags of a node, for query filters. */
+ export function getFlags(world: World, ref: number): number {
+-    return navMeshOf(world).areas.flags[ref >>> 1] >>> 0;
++    const navMesh = navMeshOf(world);
++    return navMesh.areas.flags[nodeRow(navMesh, ref)] >>> 0;
+ }
+ 
+ /** The area of a node, for query filters. */
+ export function getArea(world: World, ref: number): number {
+-    return navMeshOf(world).areas.area[ref >>> 1];
++    const navMesh = navMeshOf(world);
++    return navMesh.areas.area[nodeRow(navMesh, ref)];
+ }
+ 
+ /** Changes the flags of a node. Returns whether the node exists. */
+ export function setFlags(world: World, ref: number, flags: number): boolean {
+-    if (!isValid(world, ref)) return false;
+-    navMeshOf(world).areas.flags[ref >>> 1] = flags;
++    const navMesh = navMeshOf(world);
++    const row = nodeRow(navMesh, ref);
++    if (row === -1) return false;
++    navMesh.areas.flags[row] = flags;
+     return true;
+ }
+ 
+ /** Changes the area of a node. Returns whether the node exists. */
+ export function setArea(world: World, ref: number, area: number): boolean {
+-    if (!isValid(world, ref)) return false;
+-    navMeshOf(world).areas.area[ref >>> 1] = area;
++    const navMesh = navMeshOf(world);
++    const row = nodeRow(navMesh, ref);
++    if (row === -1) return false;
++    navMesh.areas.area[row] = area;
+     return true;
+ }
+diff --git a/koota/src/nav-mesh/nodes.ts b/koota/src/nav-mesh/nodes.ts
+index ae3ca30..9274ae6 100644
+--- a/koota/src/nav-mesh/nodes.ts
++++ b/koota/src/nav-mesh/nodes.ts
+@@ -4,12 +4,13 @@ import type { Entity } from 'koota';
+ import { type Vec3, vec3 } from 'math';
+ import { reserveSearches } from '../query/search';
+ import type { int } from '../shared/integers';
++import { releaseRow, takeRow } from '../shared/rows';
+ import { overTables } from '../shared/tables';
+-import { type NavMesh, reserveNavMeshEntities, reserveTable } from './tables';
+-import { Area, Detail, Links, NodeLinks, NodeRef, Openings, PartOf, Polygon, RowsInUse } from './traits';
++import { type NavMesh, reserveTable } from './tables';
++import { Areas, Details, Links, Node, NodeLinks, Nodes, Openings, PartOf, Polygons, RowsInUse } from './traits';
+ 
+-/** Stands for no node. */
+-export const NO_REF = -1;
++/** Stands for no node. An entity is never -1. */
++export const NO_REF = -1 as Entity;
+ 
+ /** `Links.edge` has this as the side of a link inside a tile. */
+ export const INTERNAL_LINK = 0xff;
+@@ -19,74 +20,61 @@ export const NEI_WALL = -1;
+ /** `Neighbours.node` for an edge that can have neighbours in other tiles. */
+ export const NEI_EXTERNAL = -2;
+ 
+-/** The index of a node, from its reference. */
+-export function nodeIndex(ref: number): number {
+-    return ref >>> 1;
+-}
+-
+-/** Whether a reference is to a polygon, and not to an off-mesh connection. */
+-export function isPolyRef(ref: number): boolean {
+-    return (ref & 1) === 0;
+-}
+-
+-/** Whether the reference is to a node that is still part of the nav mesh. */
+-export function hasNode(navMesh: NavMesh, ref: number): boolean {
+-    const { ref: refs } = navMesh.refs;
+-    const index = ref >>> 1;
+-    return index < refs.length && refs[index] === ref;
++/** The row of a node, or -1 when it isn't part of the nav mesh any more. */
++export function nodeRow({ world }: NavMesh, ref: number): number {
++    return world.has(ref as Entity) ? ((ref as Entity).get(Node)?.row ?? -1) : -1;
+ }
+ 
+ /** Looking up nodes and links for queries, as loops over the columns. The functions above and below are for changing the nav mesh. */
+-export const nodeLoops = overTables([NodeRef, NodeLinks, Links], ({ ref: refs }, { range: ranges }, { to: ends }) => {
+-    /** Whether the reference is to a node that is still part of the nav mesh. */
+-    function hasNode(ref: number): boolean {
+-        const index = ref >>> 1;
+-        return index < refs.length && refs[index] === ref;
+-    }
++export const nodeLoops = overTables(
++    [Polygons, NodeLinks, Links, Nodes],
++    ({ corners }, { range: ranges }, { to: ends }, { entity: refs }, world) => {
++        /** The row of a node, or -1 when it isn't part of the nav mesh any more. */
++        function nodeRow(ref: number): number {
++            return world.has(ref as Entity) ? ((ref as Entity).get(Node)?.row ?? -1) : -1;
++        }
+ 
+-    /** The index of a polygon that is still part of the nav mesh, or -1. */
+-    function polyIndex(ref: number): number {
+-        return (ref & 1) === 0 && hasNode(ref) ? ref >>> 1 : -1;
+-    }
++        /** The row of a polygon that is still part of the nav mesh, or -1. */
++        function polyRow(ref: number): number {
++            const row = nodeRow(ref);
++            // An off-mesh connection has no corners.
++            return row !== -1 && corners[row * 2 + 1] !== 0 ? row : -1;
++        }
+ 
+-    /** The first link from one node to another, or -1. */
+-    function findLink(from: int, to: int): number {
+-        const first = ranges[from * 2];
+-        const end = first + ranges[from * 2 + 1];
+-        for (let link = first; link < end; link++) if (ends[link] === to) return link;
+-        return -1;
+-    }
++        /** The first link from one node to another, or -1. */
++        function findLink(from: int, to: int): number {
++            const first = ranges[from * 2];
++            const end = first + ranges[from * 2 + 1];
++            for (let link = first; link < end; link++) if (ends[link] === to) return link;
++            return -1;
++        }
+ 
+-    return { hasNode, polyIndex, findLink };
+-});
++        /**
++         * The first link from a node to another one, which is given as an entity, or -1. Links only lead to nodes that are part of the nav mesh, so
++         * this also says whether the other node still is, without looking up its row.
++         */
++        function findLinkTo(from: int, ref: number): number {
++            const first = ranges[from * 2];
++            const end = first + ranges[from * 2 + 1];
++            for (let link = first; link < end; link++) if (refs[ends[link]] === ref) return link;
++            return -1;
++        }
++
++        return { nodeRow, polyRow, findLink, findLinkTo };
++    },
++);
+ 
+ /** Makes space for `count` nodes, and for searches that visit all of them. */
+ export function reserveNodes(navMesh: NavMesh, count: number) {
+-    reserveNavMeshEntities(navMesh, count, NodeRef, Area, NodeLinks, Polygon, Detail);
++    for (const trait of [Nodes, Areas, NodeLinks, Polygons, Details]) reserveTable(navMesh, trait, count);
+     // A node can be visited from inside its tile, and once for each side of the tile.
+     reserveSearches(navMesh, 1, count * 4);
+ }
+ 
+-/**
+- * Adds a node to a tile, or for an off-mesh connection. Returns its index. There has to be space for it, see `reserveNodes`.
+- */
+-export function allocateNode(
+-    navMesh: NavMesh,
+-    owner: Entity,
+-    kind: 0 | 1,
+-    sequence: number,
+-    area: number,
+-    flags: number,
+-): number {
+-    const { refs, areas, nodeLinks, polygons, details } = navMesh;
+-    const rows = navMesh.world.get(RowsInUse)!;
+-    let index = rows.unusedNode - 1;
+-    if (index !== -1) {
+-        rows.unusedNode = refs.nextUnused[index];
+-    } else {
+-        index = rows.nodes++;
+-    }
+-    refs.ref[index] = sequence * 2 ** 32 + index * 2 + kind;
++/** Adds the node of an off-mesh connection. Returns its row. There has to be space for it, see `reserveNodes`. */
++export function allocateConnectionNode(navMesh: NavMesh, connection: Entity, area: number, flags: number): number {
++    const { world, nodes, areas, nodeLinks, polygons, details } = navMesh;
++    const index = takeRow(world.get(RowsInUse)!.nodes, nodes.nextUnused);
+     areas.area[index] = area;
+     areas.flags[index] = flags;
+     nodeLinks.capacity[index] = 0;
+@@ -97,51 +85,37 @@ export function allocateNode(
+         details.faces[i] = 0;
+         details.edges[i] = 0;
+     }
+-    navMesh.nodeEntities[index].add(PartOf(owner));
++    nodes.entity[index] = world.spawn(Node({ row: index }), PartOf(connection));
+     return index;
+ }
+ 
+ /**
+- * Adds a node for every polygon of a tile, and writes where they are to `nodes`. There has to be space for them, see
+- * `reserveNodes`.
++ * Adds a node for every polygon of a tile, and writes their rows to `rows`. There has to be space for them, see `reserveNodes`.
+  */
+-export function allocateNodes(
+-    navMesh: NavMesh,
+-    owner: Entity,
+-    sequence: number,
+-    areas: Uint8Array,
+-    flags: Int32Array,
+-    nodes: Int32Array,
+-) {
+-    const { refs, areas: nodeAreas, nodeLinks, nodeEntities } = navMesh;
+-    const rows = navMesh.world.get(RowsInUse)!;
+-    const high = sequence * 2 ** 32;
+-    for (let poly = 0; poly < nodes.length; poly++) {
+-        let index = rows.unusedNode - 1;
+-        if (index !== -1) {
+-            rows.unusedNode = refs.nextUnused[index];
+-        } else {
+-            index = rows.nodes++;
+-        }
+-        refs.ref[index] = high + index * 2;
++export function allocateNodes(navMesh: NavMesh, tile: Entity, areas: Uint8Array, flags: Int32Array, rows: Int32Array) {
++    const { world, areas: nodeAreas, nodeLinks } = navMesh;
++    const { entity: entities, nextUnused } = navMesh.nodes;
++    const { nodes: use } = world.get(RowsInUse)!;
++    for (let poly = 0; poly < rows.length; poly++) {
++        const index = takeRow(use, nextUnused);
+         nodeAreas.area[index] = areas[poly];
+         nodeAreas.flags[index] = flags[poly];
+         nodeLinks.capacity[index] = 0;
+         nodeLinks.range[index * 2] = 0;
+         nodeLinks.range[index * 2 + 1] = 0;
+-        nodeEntities[index].add(PartOf(owner));
+-        nodes[poly] = index;
++        entities[index] = world.spawn(Node({ row: index }), PartOf(tile));
++        rows[poly] = index;
+     }
+ }
+ 
+-export function releaseNode(navMesh: NavMesh, index: number) {
+-    const rows = navMesh.world.get(RowsInUse)!;
+-    navMesh.refs.ref[index] = NO_REF;
+-    navMesh.nodeEntities[index].remove(PartOf('*'));
+-    navMesh.refs.nextUnused[index] = rows.unusedNode;
+-    navMesh.nodeLinks.range[index * 2 + 1] = 0;
+-    navMesh.nodeLinks.capacity[index] = 0;
+-    rows.unusedNode = index + 1;
++/** Destroys the node of a row. */
++export function releaseNode(navMesh: NavMesh, row: number) {
++    const { world, nodes, nodeLinks } = navMesh;
++    (nodes.entity[row] as Entity).destroy();
++    nodes.entity[row] = NO_REF;
++    nodeLinks.range[row * 2 + 1] = 0;
++    nodeLinks.capacity[row] = 0;
++    releaseRow(world.get(RowsInUse)!.nodes, nodes.nextUnused, row);
+ }
+ 
+ /** Makes space for new links, by leaving out the ones that aren't used any more, and with more rows when that isn't enough. */
+@@ -152,11 +126,11 @@ export function reserveLinks(navMesh: NavMesh, count: number) {
+     if (end + count <= world.get(Links)!.count) return;
+     const { range, capacity } = navMesh.nodeLinks;
+     let taken = 0;
+-    for (let node = 0; node < rows.nodes; node++) taken += capacity[node];
++    for (let node = 0; node < rows.nodes.count; node++) taken += capacity[node];
+     // The links are copied to the rows after them first, because they aren't in the order of the nodes.
+     reserveTable(navMesh, Links, Math.max((taken + count) * (end === 0 ? 1 : 2), end + taken));
+     let to = end;
+-    for (let node = 0; node < rows.nodes; node++) {
++    for (let node = 0; node < rows.nodes.count; node++) {
+         copyLinks(navMesh, to, range[node * 2], range[node * 2 + 1]);
+         range[node * 2] = to - end;
+         to += capacity[node];
+@@ -209,13 +183,14 @@ export function addLink(navMesh: NavMesh, from: number, to: number, edge: number
+ 
+ /** Removes the links of a node that lead to a part of `owner`, which is a tile or an off-mesh connection. */
+ export function removeLinks(navMesh: NavMesh, from: number, owner: Entity) {
+-    const { links, nodeEntities } = navMesh;
++    const { links } = navMesh;
++    const { entity: entities } = navMesh.nodes;
+     const { range } = navMesh.nodeLinks;
+     const first = range[from * 2];
+     const end = first + range[from * 2 + 1];
+     let kept = first;
+     for (let link = first; link < end; link++) {
+-        if (nodeEntities[links.to[link]].targetFor(PartOf) === owner) continue;
++        if ((entities[links.to[link]] as Entity).targetFor(PartOf) === owner) continue;
+         if (kept !== link) copyLinks(navMesh, kept, link, 1);
+         kept++;
+     }
+diff --git a/koota/src/nav-mesh/tables.ts b/koota/src/nav-mesh/tables.ts
+index 335cfb8..0a911c4 100644
+--- a/koota/src/nav-mesh/tables.ts
++++ b/koota/src/nav-mesh/tables.ts
+@@ -1,38 +1,30 @@
+-import type { Columns, Entity, ResizableTable, Trait, TraitRecord, World } from 'koota';
++import type { ResizableTable, Trait, TraitRecord, World } from 'koota';
+ import type { QueryLoops } from '../query/loops';
++import { type ColumnsOf, reserve } from '../shared/tables';
+ import {
+-    type ColumnsOf,
+-    columnsOf,
+-    entitiesOf,
+-    type RowsByEntity,
+-    reserve,
+-    reserveEntities,
+-    rowsByEntity,
+-} from '../shared/tables';
+-import {
+-    Area,
++    Areas,
+     BvNodes,
+-    Detail,
++    Details,
+     Faces,
+     FoundTiles,
+     Links,
+     Neighbours,
+     NodeLinks,
+-    NodeRef,
++    Nodes,
+     Openings,
+     OpenVisits,
+     OutlineEdges,
+-    PathGoal,
+     Points,
+-    Polygon,
++    Polygons,
+     QueryScratch,
+-    Search,
++    Searches,
+     TileBounds,
+     TileGrid,
+     TileNodes,
+-    TilePosition,
++    TilePositions,
+     TileRows,
+-    TileSource,
++    TileSources,
++    Tiles,
+     VisitSlots,
+     Visits,
+ } from './traits';
+@@ -46,13 +38,12 @@ import {
+ export type NavMesh = {
+     readonly world: World;
+ 
+-    // the traits of a node
+-    readonly refs: Columns<typeof NodeRef>;
+-    readonly areas: Columns<typeof Area>;
+-    readonly nodeLinks: Columns<typeof NodeLinks>;
+-    readonly polygons: Columns<typeof Polygon>;
+-    readonly details: Columns<typeof Detail>;
+-    readonly nodeEntities: readonly Entity[];
++    // the tables of the nodes
++    readonly nodes: ColumnsOf<typeof Nodes>;
++    readonly areas: ColumnsOf<typeof Areas>;
++    readonly nodeLinks: ColumnsOf<typeof NodeLinks>;
++    readonly polygons: ColumnsOf<typeof Polygons>;
++    readonly details: ColumnsOf<typeof Details>;
+ 
+     readonly links: ColumnsOf<typeof Links>;
+     readonly points: ColumnsOf<typeof Points>;
+@@ -61,22 +52,17 @@ export type NavMesh = {
+     readonly neighbours: ColumnsOf<typeof Neighbours>;
+     readonly bvNodes: ColumnsOf<typeof BvNodes>;
+ 
+-    // the traits of a tile
+-    readonly tilePositions: Columns<typeof TilePosition>;
+-    readonly tileBounds: Columns<typeof TileBounds>;
+-    readonly tileRows: Columns<typeof TileRows>;
+-    readonly tileSources: Columns<typeof TileSource>;
++    // the tables of the tiles
++    readonly tiles: ColumnsOf<typeof Tiles>;
++    readonly tilePositions: ColumnsOf<typeof TilePositions>;
++    readonly tileBounds: ColumnsOf<typeof TileBounds>;
++    readonly tileRows: ColumnsOf<typeof TileRows>;
++    readonly tileSources: ColumnsOf<typeof TileSources>;
+     readonly tileNodes: ColumnsOf<typeof TileNodes>;
+-    readonly tileEntities: readonly Entity[];
+-    readonly tileRow: RowsByEntity;
+     readonly grid: TraitRecord<typeof TileGrid>;
+ 
+-    // the traits of a search
+-    readonly searches: Columns<typeof Search>;
+-    readonly pathGoals: Columns<typeof PathGoal>;
+-    readonly searchEntities: readonly Entity[];
+-    readonly searchRow: RowsByEntity;
+-
++    // the tables of the searches
++    readonly searches: ColumnsOf<typeof Searches>;
+     readonly visits: ColumnsOf<typeof Visits>;
+     readonly open: ColumnsOf<typeof OpenVisits>;
+     readonly slots: ColumnsOf<typeof VisitSlots>;
+@@ -124,45 +110,35 @@ function makeLoops(navMesh: NavMesh): QueryLoops {
+ 
+ /**
+  * Makes sure that a table of the nav mesh has at least `count` rows. More rows can replace the arrays in the columns, so this
+- * forgets the loops that the queries made for them. Everything that adds rows has to go through this or `reserveNavMeshEntities`.
++ * forgets the loops that the queries made for them. Everything that adds rows has to go through this.
+  */
+ export function reserveTable(navMesh: NavMesh, trait: Trait, count: number) {
+     if (reserve(navMesh.world.get(trait) as ResizableTable, count)) navMesh.loops = null;
+ }
+ 
+-/** Like `reserveTable`, for the nodes, the tiles and the searches. */
+-export function reserveNavMeshEntities(navMesh: NavMesh, count: number, ...traits: Trait[]) {
+-    if (reserveEntities(navMesh.world, count, ...traits)) navMesh.loops = null;
+-}
+-
+-/** Looks up the tables. There has to be a node, a tile and a search. `makeLoops` is the one of the queries. */
++/** Looks up the tables. `makeLoops` is the one of the queries. */
+ export function openTables(world: World, makeLoops: (world: World) => QueryLoops): NavMesh {
+     const navMesh: NavMesh = {
+         world,
+-        refs: columnsOf(world, NodeRef),
+-        areas: columnsOf(world, Area),
+-        nodeLinks: columnsOf(world, NodeLinks),
+-        polygons: columnsOf(world, Polygon),
+-        details: columnsOf(world, Detail),
+-        nodeEntities: entitiesOf(world, NodeRef),
++        nodes: world.get(Nodes)!.columns,
++        areas: world.get(Areas)!.columns,
++        nodeLinks: world.get(NodeLinks)!.columns,
++        polygons: world.get(Polygons)!.columns,
++        details: world.get(Details)!.columns,
+         links: world.get(Links)!.columns,
+         points: world.get(Points)!.columns,
+         faces: world.get(Faces)!.columns,
+         edges: world.get(OutlineEdges)!.columns,
+         neighbours: world.get(Neighbours)!.columns,
+         bvNodes: world.get(BvNodes)!.columns,
+-        tilePositions: columnsOf(world, TilePosition),
+-        tileBounds: columnsOf(world, TileBounds),
+-        tileRows: columnsOf(world, TileRows),
+-        tileSources: columnsOf(world, TileSource),
++        tiles: world.get(Tiles)!.columns,
++        tilePositions: world.get(TilePositions)!.columns,
++        tileBounds: world.get(TileBounds)!.columns,
++        tileRows: world.get(TileRows)!.columns,
++        tileSources: world.get(TileSources)!.columns,
+         tileNodes: world.get(TileNodes)!.columns,
+-        tileEntities: entitiesOf(world, TilePosition),
+-        tileRow: rowsByEntity(world, TilePosition),
+         grid: world.get(TileGrid)!,
+-        searches: columnsOf(world, Search),
+-        pathGoals: columnsOf(world, PathGoal),
+-        searchEntities: entitiesOf(world, Search),
+-        searchRow: rowsByEntity(world, Search),
++        searches: world.get(Searches)!.columns,
+         visits: world.get(Visits)!.columns,
+         open: world.get(OpenVisits)!.columns,
+         slots: world.get(VisitSlots)!.columns,
+diff --git a/koota/src/nav-mesh/tiles.ts b/koota/src/nav-mesh/tiles.ts
+index 9c38d63..988e501 100644
+--- a/koota/src/nav-mesh/tiles.ts
++++ b/koota/src/nav-mesh/tiles.ts
+@@ -1,9 +1,10 @@
+ // The tiles of a nav mesh, and how they are connected.
+ 
+-import type { World } from 'koota';
++import type { Entity, World } from 'koota';
+ import { vec3 } from 'math';
+ import type { Box3 } from 'math/shapes';
+-import { overTables, type RowsByEntity } from '../shared/tables';
++import { releaseRow, takeRow } from '../shared/rows';
++import { overTables } from '../shared/tables';
+ import { BV, BV_INDEX } from './bv-tree';
+ import { attachConnections } from './connections';
+ import {
+@@ -12,12 +13,13 @@ import {
+     INTERNAL_LINK,
+     NEI_EXTERNAL,
+     NEI_WALL,
++    NO_REF,
+     releaseNode,
+     removeLinks,
+     reserveLinks,
+     reserveNodes,
+ } from './nodes';
+-import { type NavMesh, navMeshOf, reserveNavMeshEntities, reserveTable } from './tables';
++import { type NavMesh, navMeshOf, reserveTable } from './tables';
+ import {
+     EXTERNAL_EDGE,
+     POLY,
+@@ -39,23 +41,19 @@ import {
+     OutlineEdges,
+     Points,
+     RowsInUse,
+-    TILE_IN_USE,
++    Tile,
+     TileAt,
+     TileBounds,
+-    TileHistory,
+-    TileKey,
+     TileNodes,
+-    TilePosition,
++    TilePositions,
+     TileRows,
+-    TileSource,
++    TileSources,
++    Tiles,
+ } from './traits';
+ 
+ /** the last three bytes of `Links.edge` for a link that covers all of an edge inside a tile */
+ const INTERNAL_EDGE = INTERNAL_LINK << 8;
+ 
+-/** References have space for this in their sequence number. */
+-export const MAX_SEQUENCE = 2 ** 20 - 1;
+-
+ const middle = vec3.create();
+ const left = vec3.create();
+ const right = vec3.create();
+@@ -79,7 +77,6 @@ function positionKey(x: number, y: number): number {
+  */
+ /* @inline */ function findTiles(
+     world: World,
+-    tileRow: RowsByEntity,
+     found: Int32Array,
+     order: Float64Array,
+     x: number,
+@@ -89,7 +86,7 @@ function positionKey(x: number, y: number): number {
+     const entities = world.lookupAll(TileAt(positionKey(x, y)));
+     let end = count;
+     for (let i = 0; i < entities.length; i++) {
+-        const tile = tileRow.get(entities[i])!;
++        const tile = entities[i].get(Tile)!.row;
+         let place = end++;
+         for (; place > count && order[found[place - 1]] > order[tile]; place--) found[place] = found[place - 1];
+         found[place] = tile;
+@@ -100,7 +97,7 @@ function positionKey(x: number, y: number): number {
+ /** For adding and removing tiles. Queries use `tileLoops`. */
+ function tilesAt(navMesh: NavMesh, x: number, y: number): Int32Array {
+     const { tile: found } = navMesh.found;
+-    return found.slice(0, findTiles(navMesh.world, navMesh.tileRow, found, navMesh.tilePositions.order, x, y, 0));
++    return found.slice(0, findTiles(navMesh.world, found, navMesh.tilePositions.order, x, y, 0));
+ }
+ 
+ /**
+@@ -113,14 +110,14 @@ function tilesAt(navMesh: NavMesh, x: number, y: number): Int32Array {
+  * Adding a tile doesn't use these, because every time that it gives the tables new columns, the loops would be made again, and
+  * only the first few sets of columns get loops of their own.
+  */
+-export const tileLoops = overTables([FoundTiles, TilePosition], ({ tile: found }, { order }, world) => {
++export const tileLoops = overTables([FoundTiles, TilePositions], ({ tile: found }, { order }, world) => {
+     /**
+      * Finds the tiles at every position that a box touches in the xz plane, and puts them in `FoundTiles`. Returns how many.
+      *
+      * Takes the box and not its four numbers: V8 makes an object of every number that it passes to a function.
+      */
+     function collectTiles(bounds: Box3): number {
+-        const { grid, tileRow } = navMeshOf(world);
++        const { grid } = navMeshOf(world);
+         const { originX, originZ, tileWidth, tileHeight } = grid;
+         const left = Math.max(Math.floor((bounds[0] - originX) / tileWidth), grid.minX);
+         const right = Math.min(Math.floor((bounds[3] - originX) / tileWidth), grid.maxX);
+@@ -130,7 +127,7 @@ export const tileLoops = overTables([FoundTiles, TilePosition], ({ tile: found }
+         if (!(left <= right && top <= bottom)) return 0;
+         let count = 0;
+         for (let x = left | 0; x <= right; x++) {
+-            for (let y = top | 0; y <= bottom; y++) count = findTiles(world, tileRow, found, order, x, y, count);
++            for (let y = top | 0; y <= bottom; y++) count = findTiles(world, found, order, x, y, count);
+         }
+         return count;
+     }
+@@ -138,13 +135,13 @@ export const tileLoops = overTables([FoundTiles, TilePosition], ({ tile: found }
+     return { collectTiles };
+ });
+ 
+-/** The index of a tile, or -1. */
++/** The row of a tile, or -1. */
+ function tileAt(navMesh: NavMesh, x: number, y: number, layer: number): number {
+     const { layer: layers } = navMesh.tilePositions;
+     return tilesAt(navMesh, x, y).find((tile) => layers[tile] === layer) ?? -1;
+ }
+ 
+-/** The nodes of the polygons of a tile. */
++/** The rows of the nodes of the polygons of a tile. */
+ export function nodesOf(navMesh: NavMesh, tile: number): Int32Array {
+     const { polys } = navMesh.tileRows;
+     const first = polys[tile * 2];
+@@ -154,28 +151,25 @@ export function nodesOf(navMesh: NavMesh, tile: number): Int32Array {
+ // --- adding and removing tiles ---
+ 
+ /** `addTile` for the tables of a nav mesh. */
+-export function insertTile(navMesh: NavMesh, data: TileData): number {
+-    const { world, tilePositions, tileEntities } = navMesh;
++export function insertTile(navMesh: NavMesh, data: TileData) {
++    const { world, tilePositions } = navMesh;
+     const { x, y, layer, polyCount } = data;
+     deleteTile(navMesh, x, y, layer);
+ 
+-    const key = TileKey(`${x},${y},${layer}`);
+-    const history = world.lookup(key) ?? world.spawn(TileHistory, key);
+-    const sequence = (history.get(TileHistory)!.sequence + 1) % MAX_SEQUENCE;
+-    history.set(TileHistory, { sequence });
+-
+     const rows = world.get(RowsInUse)!;
+-    const tile = allocateTile(navMesh);
+-    const entity = tileEntities[tile];
++    reserveTiles(navMesh, rows.tiles.count + 1);
++    const tile = takeRow(rows.tiles, navMesh.tiles.nextUnused);
+     tilePositions.x[tile] = x;
+     tilePositions.y[tile] = y;
+     tilePositions.layer[tile] = layer;
+     tilePositions.order[tile] = rows.tileOrder++;
++    const entity = world.spawn(Tile({ row: tile }));
++    navMesh.tiles.entity[tile] = entity;
+     storeTile(navMesh, tile, data);
+-    reserveNodes(navMesh, rows.nodes + polyCount);
++    reserveNodes(navMesh, rows.nodes.count + polyCount);
+     reserveLinks(navMesh, data.neis.length + polyCount * 2);
+     const nodes = nodesOf(navMesh, tile);
+-    allocateNodes(navMesh, entity, sequence, data.areas, data.flags, nodes);
++    allocateNodes(navMesh, entity, data.areas, data.flags, nodes);
+     fillNodes(navMesh, tile);
+     connectInside(navMesh, tile, nodes);
+ 
+@@ -200,16 +194,14 @@ export function insertTile(navMesh: NavMesh, data: TileData): number {
+     }
+ 
+     attachConnections(navMesh);
+-    return tile;
+ }
+ 
+ /** `removeTile` for the tables of a nav mesh. */
+ export function deleteTile(navMesh: NavMesh, x: number, y: number, layer: number): TileData | null {
+     const tile = tileAt(navMesh, x, y, layer);
+     if (tile === -1) return null;
+-    const { tileRows, tileSources } = navMesh;
+-    const rows = navMesh.world.get(RowsInUse)!;
+-    const entity = navMesh.tileEntities[tile];
++    const { tiles, tileRows, tileSources } = navMesh;
++    const entity = tiles.entity[tile] as Entity;
+     entity.remove(TileAt);
+     for (const other of tilesAt(navMesh, x, y)) disconnectTile(navMesh, other, tile);
+     for (let side = 0; side < 4; side++) {
+@@ -220,24 +212,18 @@ export function deleteTile(navMesh: NavMesh, x: number, y: number, layer: number
+     tileSources.data[tile] = null;
+     for (const node of nodesOf(navMesh, tile)) releaseNode(navMesh, node);
+     tileRows.polys[tile * 2 + 1] = 0;
+-    tileRows.nextUnused[tile] = rows.unusedTile;
+-    rows.unusedTile = tile + 1;
++    entity.destroy();
++    tiles.entity[tile] = NO_REF;
++    releaseRow(navMesh.world.get(RowsInUse)!.tiles, tiles.nextUnused, tile);
+ 
+     attachConnections(navMesh);
+     return data;
+ }
+ 
+-function allocateTile(navMesh: NavMesh): number {
+-    const rows = navMesh.world.get(RowsInUse)!;
+-    if (rows.unusedTile !== 0) {
+-        const tile = rows.unusedTile - 1;
+-        rows.unusedTile = navMesh.tileRows.nextUnused[tile];
+-        return tile;
+-    }
+-    reserveNavMeshEntities(navMesh, rows.tiles + 1, TilePosition, TileBounds, TileRows, TileSource);
+-    // For queries that touch all tiles.
+-    reserveTable(navMesh, FoundTiles, navMesh.tileEntities.length);
+-    return rows.tiles++;
++/** Makes space for `count` tiles, and for queries that touch all of them. */
++function reserveTiles(navMesh: NavMesh, count: number) {
++    for (const trait of [Tiles, TilePositions, TileBounds, TileRows, TileSources, FoundTiles])
++        reserveTable(navMesh, trait, count);
+ }
+ 
+ /** Copies the geometry of a tile into the tables of the nav mesh. */
+@@ -245,7 +231,6 @@ function storeTile(navMesh: NavMesh, tile: number, data: TileData) {
+     const { world } = navMesh;
+     const rows = world.get(RowsInUse)!;
+     navMesh.tileSources.data[tile] = data;
+-    navMesh.tileRows.nextUnused[tile] = TILE_IN_USE;
+     const isFull =
+         rows.polys + data.polyCount > world.get(TileNodes)!.count ||
+         rows.points + data.points.length / 3 > world.get(Points)!.count ||
+@@ -261,7 +246,7 @@ function storeTile(navMesh: NavMesh, tile: number, data: TileData) {
+ function repack(navMesh: NavMesh) {
+     const { world } = navMesh;
+     const rows = world.get(RowsInUse)!;
+-    const sources = navMesh.tileSources.data.slice(0, rows.tiles);
++    const sources = navMesh.tileSources.data.slice(0, rows.tiles.count);
+     let polys = 0;
+     let points = 0;
+     let faces = 0;
+@@ -384,7 +369,7 @@ function fillNodes(navMesh: NavMesh, tile: number) {
+ function disconnectTile(navMesh: NavMesh, from: number, to: number) {
+     const { portals } = navMesh.tileSources.data[from]!;
+     const nodes = nodesOf(navMesh, from);
+-    const entity = navMesh.tileEntities[to];
++    const entity = navMesh.tiles.entity[to] as Entity;
+     for (let i = 0; i < portals.length; i += 3) removeLinks(navMesh, nodes[portals[i]], entity);
+ }
+ 
+diff --git a/koota/src/nav-mesh/traits.ts b/koota/src/nav-mesh/traits.ts
+index 42c3173..3224d76 100644
+--- a/koota/src/nav-mesh/traits.ts
++++ b/koota/src/nav-mesh/traits.ts
+@@ -1,61 +1,81 @@
+ // The data of a nav mesh, and of the queries on it. A world has one nav mesh.
+ //
+-// What there are many of are entities of their own, see `shared/tables.ts`: their index is the row in their table. What a node or a
+-// tile is made of are several traits on the same entity, so that a query only has to know about the ones it uses. All nodes have
+-// the same traits, and so do all tiles.
++// What others refer to is an entity: a node, a tile, an off-mesh connection or a path search. It lives as long as the thing itself, so
++// a reference to one that is gone isn't valid for what replaces it. What there is a lot of about them is in tables of the world, and the
++// entity knows its row there, see `shared/rows.ts`. Rows are for the data of a nav mesh that is only used together. Nothing keeps
++// one for longer than the entity it belongs to.
+ //
+ // The Koota optimizer reads traits from files that import only packages, types, and files that import only packages themselves.
+ 
+ import { f64, i32, identifier, machine, relation, trait, u8 } from 'koota';
+-import { createFilter, type QueryFilter } from '../query/filter';
++import type { Vec3 } from 'math';
++import { DEFAULT_FILTER } from '../query/filter';
+ import type { RaycastResult } from '../query/raycast';
+ import type { StraightPath } from '../query/straight-path';
+ import type { RefList } from '../shared/lists';
++import { createRowUse } from '../shared/rows';
+ import type { TileData } from './tile';
+ 
+ // --- nodes: the polygons and off-mesh connections that paths go through ---
+ 
+-export const NodeRef = trait({
+-    /** What queries call the node. It has a sequence number to tell when the node is replaced. -1 when it isn't in use. */
+-    ref: f64(-1),
+-    /** when it isn't in use, 1 plus the next one that isn't, or 0 */
+-    nextUnused: i32(0),
++/** A node, which queries call by its entity. */
++export const Node = trait({
++    /** its row in `Nodes`, `Areas`, `NodeLinks`, `Polygons` and `Details` */
++    row: i32(-1),
+ });
+ 
+-/** From a node to its tile, or to its `OffMeshConnection`. */
++/** The entity of each row of a node. */
++export const Nodes = trait([
++    {
++        /** -1 when the row isn't in use */
++        entity: i32(-1),
++        /** see `takeRow` */
++        nextUnused: i32(0),
++    },
++]);
++
++/** From a node to its `Tile`, or to its `OffMeshConnection`. */
+ export const PartOf = relation({ exclusive: true });
+ 
+ /** What it is like to walk on a node, for query filters. */
+-export const Area = trait({
+-    area: i32(0),
+-    flags: i32(0),
+-});
++export const Areas = trait([
++    {
++        area: i32(0),
++        flags: i32(0),
++    },
++]);
+ 
+ /** The ways out of a node. */
+-export const NodeLinks = trait({
+-    /** the first `Links`, and how many there are */
+-    range: i32([0, 0]),
+-    /** how many there is space for */
+-    capacity: i32(0),
+-});
++export const NodeLinks = trait([
++    {
++        /** the first `Links`, and how many there are */
++        range: i32([0, 0]),
++        /** how many there is space for */
++        capacity: i32(0),
++    },
++]);
+ 
+ /** The outline of a node. An off-mesh connection has no corners. */
+-export const Polygon = trait({
+-    /** Its first row of `Points`, and how many corners there are. The extra points for height detail come after the corners. */
+-    corners: i32([0, 0]),
+-    /** the row of `Neighbours` for the first edge */
+-    neighbours: i32(0),
+-    /** twice the area */
+-    surface: f64(0),
+-});
++export const Polygons = trait([
++    {
++        /** Its first row of `Points`, and how many corners there are. The extra points for height detail come after the corners. */
++        corners: i32([0, 0]),
++        /** the row of `Neighbours` for the first edge */
++        neighbours: i32(0),
++        /** twice the area */
++        surface: f64(0),
++    },
++]);
+ 
+ /** The height detail of a polygon. */
+-export const Detail = trait({
+-    /** its first row of `Faces`, and the end */
+-    faces: i32([0, 0]),
+-    /** its first row of `OutlineEdges`, and the end */
+-    edges: i32([0, 0]),
+-});
++export const Details = trait([
++    {
++        /** its first row of `Faces`, and the end */
++        faces: i32([0, 0]),
++        /** its first row of `OutlineEdges`, and the end */
++        edges: i32([0, 0]),
++    },
++]);
+ 
+ /** A way from one node into another. */
+ export const Links = trait([
+@@ -132,45 +152,59 @@ export const BvNodes = trait([
+ 
+ // --- tiles: the parts of a nav mesh that can be added and removed on their own ---
+ 
+-export const TilePosition = trait({
+-    x: i32(0),
+-    y: i32(0),
+-    /** there can be several tiles at a position, on different layers */
+-    layer: i32(0),
+-    /** increases with every tile that is added */
+-    order: f64(0),
++/** A tile. */
++export const Tile = trait({
++    /** its row in `Tiles`, `TilePositions`, `TileBounds`, `TileRows` and `TileSources` */
++    row: i32(-1),
+ });
+ 
++/** The entity of each row of a tile. */
++export const Tiles = trait([
++    {
++        /** -1 when the row isn't in use */
++        entity: i32(-1),
++        /** see `takeRow` */
++        nextUnused: i32(0),
++    },
++]);
++
++export const TilePositions = trait([
++    {
++        x: i32(0),
++        y: i32(0),
++        /** there can be several tiles at a position, on different layers */
++        layer: i32(0),
++        /** increases with every tile that is added */
++        order: f64(0),
++    },
++]);
++
+ /** For finding the polygons of a tile that touch a box. */
+-export const TileBounds = trait({
+-    bounds: f64([0, 0, 0, 0, 0, 0]),
+-    /** the units of the bounding volume tree per world unit */
+-    quantFactor: f64(0),
+-    /** its first row of `BvNodes`, and the end */
+-    bvNodes: i32([0, 0]),
+-    walkableClimb: f64(0),
+-});
++export const TileBounds = trait([
++    {
++        bounds: f64([0, 0, 0, 0, 0, 0]),
++        /** the units of the bounding volume tree per world unit */
++        quantFactor: f64(0),
++        /** its first row of `BvNodes`, and the end */
++        bvNodes: i32([0, 0]),
++        walkableClimb: f64(0),
++    },
++]);
+ 
+ /** Which rows a tile has. Those of `Points`, `Faces`, `OutlineEdges` and `Neighbours` are for all of its polygons together. */
+-export const TileRows = trait({
+-    /** the first `TileNodes`, and how many there are */
+-    polys: i32([0, 0]),
+-    /** where the other rows start */
+-    points: i32(0),
+-    faces: i32(0),
+-    edges: i32(0),
+-    neighbours: i32(0),
+-    /**
+-     * `TILE_IN_USE`, or 1 plus the next tile that isn't in use, or 0. The queries that visit every tile ask this, which takes V8
+-     * less than asking whether `TileSource.data` is `null`: that is in an array of objects.
+-     */
+-    nextUnused: i32(0),
+-});
+-
+-/** `TileRows.nextUnused` of a tile that is in use. */
+-export const TILE_IN_USE = -1;
++export const TileRows = trait([
++    {
++        /** the first `TileNodes`, and how many there are */
++        polys: i32([0, 0]),
++        /** where the other rows start */
++        points: i32(0),
++        faces: i32(0),
++        edges: i32(0),
++        neighbours: i32(0),
++    },
++]);
+ 
+-/** The node of a polygon of a tile. `PartOf` leads the other way. */
++/** The row of the node of each polygon of a tile. `PartOf` leads the other way. */
+ export const TileNodes = trait([
+     {
+         node: i32(0),
+@@ -178,23 +212,16 @@ export const TileNodes = trait([
+ ]);
+ 
+ /** What a tile was made from. */
+-export const TileSource = trait({
+-    /** `null` when the tile isn't in use */
+-    data: (): TileData | null => null,
+-});
++export const TileSources = trait([
++    {
++        /** `null` when the tile isn't in use */
++        data: (): TileData | null => null,
++    },
++]);
+ 
+ /** Finds the tiles at a position. See `positionKey` for the numbers. */
+ export const TileAt = identifier<number>({ exclusive: false });
+ 
+-/** Finds the `TileHistory` of a position and layer. */
+-export const TileKey = identifier();
+-
+-/** What is left when a tile is removed, so that references to its polygons aren't valid for the tile that replaces it. */
+-export const TileHistory = trait({
+-    /** the last sequence number */
+-    sequence: -1,
+-});
+-
+ // --- off-mesh connections ---
+ 
+ /** A way between two positions on the nav mesh, like a ladder or a jump. */
+@@ -217,10 +244,10 @@ export const Detached = trait();
+ /** Paths can go over the connection. */
+ export const Attached = trait({
+     /** its node */
+-    node: -1,
++    node: i32(-1),
+     /** the polygons at both ends */
+-    startRef: -1,
+-    endRef: -1,
++    startRef: i32(-1),
++    endRef: i32(-1),
+ });
+ 
+ /** Whether an off-mesh connection is part of the nav mesh, which can change with every tile that is added or removed. */
+@@ -243,44 +270,44 @@ export const BvItems = trait([
+ // --- searches ---
+ 
+ /**
+- * A search through the nodes. The first one is for queries that are done right away, and the others are for path searches that are
+- * spread out over time.
++ * A search through the nodes. The first one is for queries that are done right away, and the others belong to a `PathSearch`.
+  *
+  * Every search has `SearchPool.size` rows of `Visits`, `OpenVisits` and `VisitSlots`. Indices of visits are relative to the first one.
+  */
+-export const Search = trait({
+-    /** the first `Visits`, `OpenVisits` and `VisitSlots` */
+-    first: i32(0),
+-    /** how many visits there are */
+-    count: i32(0),
+-    /** how many of them are open */
+-    openCount: i32(0),
+-    /** what the visits of this search are numbered from in `VisitSlots`. Smaller numbers are from earlier searches. */
+-    base: i32(1),
+-    /** the visit nearest to the end so far, and its estimated distance */
+-    best: i32(-1),
+-    bestHeuristic: f64(Number.POSITIVE_INFINITY),
+-    /** how many nodes it visited the last time that it ran */
+-    iterations: i32(0),
+-});
++export const Searches = trait([
++    {
++        /** the first `Visits`, `OpenVisits` and `VisitSlots` */
++        first: i32(0),
++        /** how many visits there are */
++        count: i32(0),
++        /** how many of them are open */
++        openCount: i32(0),
++        /** what the visits of this search are numbered from in `VisitSlots`. Smaller numbers are from earlier searches. */
++        base: i32(1),
++        /** the visit nearest to the end so far, and its estimated distance */
++        best: i32(-1),
++        bestHeuristic: f64(Number.POSITIVE_INFINITY),
++        /** how many nodes it visited the last time that it ran */
++        iterations: i32(0),
++        /** see `takeRow` */
++        nextUnused: i32(0),
++    },
++]);
+ 
+-/** What a path search that is spread out over time looks for. */
+-export const PathGoal = trait<{
+-    startRef: number;
+-    endRef: number;
+-    end: () => [number, number, number];
+-    filter: () => QueryFilter;
+-    isAnyAngle: boolean;
+-}>({
++/** `PathSearch` for a row that wasn't started yet. */
++export const createPathSearch = (row = -1) => ({
++    /** its row in `Searches` */
++    row,
+     startRef: -1,
+     endRef: -1,
+-    end: () => [0, 0, 0],
+-    filter: createFilter,
++    end: [0, 0, 0] as Vec3,
++    filter: DEFAULT_FILTER,
+     isAnyAngle: false,
+ });
+ 
+-/** Nobody uses the search. */
+-export const Unused = trait();
++/** A path search that is spread out over time, and what it looks for. */
++export const PathSearch = trait(createPathSearch);
++
+ /** It can be started, or the path was taken from it. */
+ export const Ready = trait();
+ /** It has to be updated until it is in another state. */
+@@ -294,15 +321,14 @@ export const Failed = trait();
+ 
+ /** How far along a path search is. */
+ export const SearchState = machine({
+-    states: { Unused, Ready, InProgress, Complete, Unreachable, Failed },
++    states: { Ready, InProgress, Complete, Unreachable, Failed },
+     initial: Ready,
+     transitions: {
+-        Unused: [Ready],
+-        Ready: [Unused, Ready, InProgress, Complete, Failed],
+-        InProgress: [Unused, Ready, InProgress, Complete, Unreachable, Failed],
+-        Complete: [Unused, Ready, InProgress, Complete, Failed],
+-        Unreachable: [Unused, Ready, InProgress, Complete, Failed],
+-        Failed: [Unused, Ready, InProgress, Complete, Failed],
++        Ready: [Ready, InProgress, Complete, Failed],
++        InProgress: [Ready, InProgress, Complete, Unreachable, Failed],
++        Complete: [Ready, InProgress, Complete, Failed],
++        Unreachable: [Ready, InProgress, Complete, Failed],
++        Failed: [Ready, InProgress, Complete, Failed],
+     },
+ });
+ 
+@@ -318,8 +344,9 @@ export const Visits = trait([
+         cost: f64(0),
+         /** the cost plus the estimated cost to the end */
+         total: f64(0),
+-        /** The reference of the node, only for sliced searches: the nav mesh can change in between, and use an index again. */
+-        ref: f64(0),
++        /** The entity of the node, only for sliced searches: the nav mesh can change in between, and use a row again. */
++        ref: i32(0),
++        /** the row of the node */
+         node: i32(0),
+         /** the visit it was reached from, or -1 */
+         parent: i32(0),
+@@ -338,7 +365,7 @@ export const OpenVisits = trait([
+     },
+ ]);
+ 
+-/** The visit for every node and side, plus `Search.base`. A node has four, see `Visits.state`. */
++/** The visit for every node and side, plus `Searches.base`. A node has four, see `Visits.state`. */
+ export const VisitSlots = trait([
+     {
+         visit: i32(0),
+@@ -387,9 +414,10 @@ export const TileGrid = trait(emptyGrid);
+ 
+ /** `RowsInUse` of an empty nav mesh. */
+ export const noRows = () => ({
++    /** see `takeRow` */
++    nodes: createRowUse(),
++    tiles: createRowUse(),
+     /** how many rows were ever used. There are only gaps where something was removed. */
+-    nodes: 0,
+-    tiles: 0,
+     links: 0,
+     polys: 0,
+     points: 0,
+@@ -397,10 +425,7 @@ export const noRows = () => ({
+     edges: 0,
+     neighbours: 0,
+     bvNodes: 0,
+-    /** 1 plus the first row that isn't used any more, or 0 */
+-    unusedNode: 0,
+-    unusedTile: 0,
+-    /** the next `TilePosition.order` and `OffMeshConnection.sequence` */
++    /** the next `TilePositions.order` and `OffMeshConnection.sequence` */
+     tileOrder: 0,
+     connectionSequence: 0,
+ });
+@@ -409,7 +434,9 @@ export const noRows = () => ({
+ export const RowsInUse = trait(noRows);
+ 
+ export const SearchPool = trait(() => ({
+-    /** how many searches there are */
++    /** see `takeRow` */
++    searches: createRowUse(),
++    /** how many searches there is space for */
+     count: 0,
+     /** how many visits each of them has space for */
+     size: 0,
+diff --git a/koota/src/query/closest.ts b/koota/src/query/closest.ts
+index c53f35f..c452200 100644
+--- a/koota/src/query/closest.ts
++++ b/koota/src/query/closest.ts
+@@ -1,4 +1,4 @@
+-import type { World } from 'koota';
++import type { Entity, World } from 'koota';
+ import { type Vec3, vec3 } from 'math';
+ import type { Box3 } from 'math/shapes';
+ import { BV, BV_INDEX, BV_LIMIT, BV_MAX, BV_MIN, BV_Y, GUARD, pack } from '../nav-mesh/bv-tree';
+@@ -8,15 +8,15 @@ import { DETAIL_EDGE_BOUNDARY } from '../nav-mesh/tile';
+ import { tileLoops } from '../nav-mesh/tiles';
+ import {
+     BvNodes,
+-    Detail,
++    Details,
+     Faces,
+     FoundTiles,
+     Links,
+     NodeLinks,
+-    NodeRef,
++    Nodes,
+     OutlineEdges,
+     Points,
+-    Polygon,
++    Polygons,
+     TileBounds,
+ } from '../nav-mesh/traits';
+ import { closestT, lerpPoints } from '../shared/geometry';
+@@ -30,8 +30,8 @@ import { filterLoops } from './filter-loops';
+ const BOUNDS_SLACK = 1e-3;
+ 
+ export type NearestPoly = {
+-    /** the polygon, or -1 */
+-    ref: number;
++    /** the polygon, or `NO_REF` */
++    ref: Entity;
+     /** the closest point on the polygon */
+     position: Vec3;
+ };
+@@ -63,9 +63,9 @@ const candidate = vec3.create();
+ /** the box around the position of `nearestPoly` */
+ const box: Box3 = [0, 0, 0, 0, 0, 0];
+ 
+-/** Finding polygons and the points on them, as loops over the columns of a world. Polygons are indices, unless they are called `ref`. */
++/** Finding polygons and the points on them, as loops over the columns of a world. Polygons are rows, unless they are called `ref`. */
+ export const closestLoops = overTables(
+-    [Polygon, Points, Detail, Faces, OutlineEdges, TileBounds, BvNodes, FoundTiles, NodeRef, NodeLinks, Links],
++    [Polygons, Points, Details, Faces, OutlineEdges, TileBounds, BvNodes, FoundTiles, Nodes, NodeLinks, Links],
+     (
+         { corners },
+         { position: points },
+@@ -75,13 +75,13 @@ export const closestLoops = overTables(
+         { bounds: tileBounds, quantFactor, walkableClimb, bvNodes },
+         { packed: tree },
+         { tile: found },
+-        { ref: refs },
++        { entity: refs },
+         { range: ranges },
+         { to: ends, left: lefts, right: rights },
+         world,
+     ) => {
+         const { canEnter } = filterLoops(world);
+-        const { hasNode, polyIndex, findLink } = nodeLoops(world);
++        const { nodeRow, polyRow, findLink } = nodeLoops(world);
+         const { collectTiles } = tileLoops(world);
+ 
+         /**
+@@ -259,7 +259,7 @@ export const closestLoops = overTables(
+         }
+ 
+         /**
+-         * Finds the polygon nearest to a position, among those that touch the box around it. Returns its index or -1, and writes
++         * Finds the polygon nearest to a position, among those that touch the box around it. Returns its row or -1, and writes
+          * the closest position to `out`.
+          *
+          * Polygons straight above or below that are within the walkable climb count as having no distance.
+@@ -359,7 +359,7 @@ export const closestLoops = overTables(
+ 
+         function findNearestPoly(out: NearestPoly, center: Vec3, halfExtents: Vec3, filter: QueryFilter): boolean {
+             const index = nearestPoly(out.position, center, halfExtents, filter);
+-            out.ref = index === -1 ? NO_REF : refs[index];
++            out.ref = index === -1 ? NO_REF : (refs[index] as Entity);
+             return index !== -1;
+         }
+ 
+@@ -409,40 +409,43 @@ export const closestLoops = overTables(
+         }
+ 
+         function getClosestPointOnPoly(out: ClosestPoint, ref: number, position: Vec3): boolean {
+-            const index = polyIndex(ref);
++            const index = polyRow(ref);
+             if (index === -1) return false;
+             out.isOverPoly = closestOnPoly(out.position, index, position);
+             return true;
+         }
+ 
+         function getClosestPointOnPolyBoundary(out: Vec3, ref: number, position: Vec3): boolean {
+-            const index = polyIndex(ref);
++            const index = polyRow(ref);
+             if (index === -1 || !isFiniteVec3(position)) return false;
+             closestOnBoundary(out, index, position);
+             return true;
+         }
+ 
+         function getPolyHeight(ref: number, position: Vec3): number | null {
+-            const index = polyIndex(ref);
++            const index = polyRow(ref);
+             if (index === -1 || !isOverPoly(index, position)) return null;
+             surfacePoint(candidate, index, position);
+             return candidate[1];
+         }
+ 
+         function getPortalPoints(left: Vec3, right: Vec3, from: number, to: number): boolean {
+-            if (!hasNode(from) || !hasNode(to)) return false;
+-            const link = findLink(from >>> 1, to >>> 1);
++            const a = nodeRow(from);
++            const b = nodeRow(to);
++            if (a === -1 || b === -1) return false;
++            const link = findLink(a, b);
+             if (link === -1) return false;
+             vec3.fromBuffer(left, lefts, link * 3);
+             vec3.fromBuffer(right, rights, link * 3);
+             return true;
+         }
+ 
+-        function forEachLink(ref: number, visit: (ref: number) => void) {
+-            if (!hasNode(ref)) return;
+-            const first = ranges[(ref >>> 1) * 2];
+-            const end = first + ranges[(ref >>> 1) * 2 + 1];
+-            for (let link = first; link < end; link++) visit(refs[ends[link]]);
++        function forEachLink(ref: number, visit: (ref: Entity) => void) {
++            const node = nodeRow(ref);
++            if (node === -1) return;
++            const first = ranges[node * 2];
++            const end = first + ranges[node * 2 + 1];
++            for (let link = first; link < end; link++) visit(refs[ends[link]] as Entity);
+         }
+ 
+         return {
+@@ -505,6 +508,6 @@ export function getPortalPoints(left: Vec3, right: Vec3, world: World, from: num
+ }
+ 
+ /** Calls `visit` with the reference of every node that a node has a link to. */
+-export function forEachLink(world: World, ref: number, visit: (ref: number) => void) {
++export function forEachLink(world: World, ref: number, visit: (ref: Entity) => void) {
+     loopsOf(navMeshOf(world)).closest.forEachLink(ref, visit);
+ }
+diff --git a/koota/src/query/filter-loops.ts b/koota/src/query/filter-loops.ts
+index 2743883..5b3be0e 100644
+--- a/koota/src/query/filter-loops.ts
++++ b/koota/src/query/filter-loops.ts
+@@ -1,11 +1,13 @@
++import type { Entity } from 'koota';
+ import { type Vec3, vec3 } from 'math';
+-import { Area, NodeRef } from '../nav-mesh/traits';
++import { NO_REF } from '../nav-mesh/nodes';
++import { Areas, Nodes } from '../nav-mesh/traits';
+ import type { int } from '../shared/integers';
+ import { overTables } from '../shared/tables';
+ import type { QueryFilter } from './filter';
+ 
+-/** What a filter says about the nodes of a world. Nodes are indices. */
+-export const filterLoops = overTables([Area, NodeRef], ({ flags: nodeFlags }, { ref: refs }, world) => {
++/** What a filter says about the nodes of a world. Nodes are rows. */
++export const filterLoops = overTables([Areas, Nodes], ({ flags: nodeFlags }, { entity: refs }, world) => {
+     /**
+      * Whether a filter lets a query enter a node.
+      *
+@@ -15,13 +17,15 @@ export const filterLoops = overTables([Area, NodeRef], ({ flags: nodeFlags }, {
+     function canEnter(index: int, includeFlags: number, excludeFlags: number, passes: QueryFilter['passes']): boolean {
+         const flags = nodeFlags[index];
+         if (((flags & includeFlags) === 0 && includeFlags !== 0) || (flags & excludeFlags) !== 0) return false;
+-        return passes === null || passes(world, refs[index]);
++        return passes === null || passes(world, refs[index] as Entity);
+     }
+ 
+     /** The cost of moving between two points in a node, with `cost` of the filter. The nodes before and after it can be -1. */
+     function moveCost(cost: QueryFilter['cost'], from: Vec3, to: Vec3, previous: number, current: int, next: number): number {
+         if (cost === null) return vec3.distance(from, to);
+-        return cost(world, from, to, previous === -1 ? -1 : refs[previous], refs[current], next === -1 ? -1 : refs[next]);
++        const before = previous === -1 ? NO_REF : (refs[previous] as Entity);
++        const after = next === -1 ? NO_REF : (refs[next] as Entity);
++        return cost(world, from, to, before, refs[current] as Entity, after);
+     }
+ 
+     return { canEnter, moveCost };
+diff --git a/koota/src/query/filter.ts b/koota/src/query/filter.ts
+index 7e9c66f..bff274b 100644
+--- a/koota/src/query/filter.ts
++++ b/koota/src/query/filter.ts
+@@ -1,4 +1,4 @@
+-import type { World } from 'koota';
++import type { Entity, World } from 'koota';
+ import type { Vec3 } from 'math';
+ 
+ /**
+@@ -12,14 +12,14 @@ export type QueryFilter = {
+     /** nodes can't have any of these flags */
+     excludeFlags: number;
+     /** Whether a node can be entered. Called for nodes with the right flags. */
+-    passes: ((world: World, ref: number) => boolean) | null;
++    passes: ((world: World, ref: Entity) => boolean) | null;
+     /**
+-     * The cost of moving between two points in the node `current`. The nodes before and after it are -1 when there are
++     * The cost of moving between two points in the node `current`. The nodes before and after it are `NO_REF` when there are
+      * none. The default is the distance.
+      *
+      * A path search needs this to be at least the distance to always find the cheapest path. Copy the points to keep them.
+      */
+-    cost: ((world: World, from: Vec3, to: Vec3, previous: number, current: number, next: number) => number) | null;
++    cost: ((world: World, from: Vec3, to: Vec3, previous: Entity, current: Entity, next: Entity) => number) | null;
+ };
+ 
+ export function createFilter(options: Partial<QueryFilter> = {}): QueryFilter {
+diff --git a/koota/src/query/flood-fill.ts b/koota/src/query/flood-fill.ts
+index 1c601e8..b2fb993 100644
+--- a/koota/src/query/flood-fill.ts
++++ b/koota/src/query/flood-fill.ts
+@@ -1,9 +1,9 @@
+-import type { World } from 'koota';
++import type { Entity, World } from 'koota';
+ import type { Vec3 } from 'math';
+ import { nodeLoops } from '../nav-mesh/nodes';
+ import { loopsOf, navMeshOf } from '../nav-mesh/tables';
+ import { nodesOf } from '../nav-mesh/tiles';
+-import { Links, NodeLinks, NodeRef, RowsInUse, Search, TileSource, Visits } from '../nav-mesh/traits';
++import { Links, NodeLinks, Nodes, RowsInUse, Searches, Tiles, Visits } from '../nav-mesh/traits';
+ import { overTables } from '../shared/tables';
+ import { CLOSED, MAIN_SEARCH, searchLoops } from './search';
+ 
+@@ -12,24 +12,25 @@ const NOWHERE: Vec3 = [0, 0, 0];
+ 
+ export type FloodFill = {
+     /** the nodes that can be reached, nearest first, including the start and off-mesh connections */
+-    reachable: number[];
++    reachable: Entity[];
+     /** the polygons that can't be reached */
+-    unreachable: number[];
++    unreachable: Entity[];
+ };
+ 
+ /** Following all links, as a loop over the columns of a world. */
+ export const floodLoops = overTables(
+-    [NodeRef, NodeLinks, Links, Search, Visits, TileSource],
+-    ({ ref: refs }, { range: ranges }, { to: ends }, { count: counts }, { node: visited }, { data: sources }, world) => {
+-        const { hasNode } = nodeLoops(world);
++    [Nodes, NodeLinks, Links, Searches, Visits, Tiles],
++    ({ entity: refs }, { range: ranges }, { to: ends }, { count: counts }, { node: visited }, { entity: tiles }, world) => {
++        const { nodeRow } = nodeLoops(world);
+         const { resetSearch, addVisit, wasVisited } = searchLoops(world);
+ 
+         function floodFill(starts: number[]): FloodFill {
+             // The visits double as the queue of a breadth-first search.
+             resetSearch(MAIN_SEARCH);
+             for (const ref of starts) {
+-                if (!hasNode(ref) || wasVisited(MAIN_SEARCH, ref >>> 1)) continue;
+-                addVisit(MAIN_SEARCH, ref >>> 1, NOWHERE, -1, CLOSED);
++                const start = nodeRow(ref);
++                if (start === -1 || wasVisited(MAIN_SEARCH, start)) continue;
++                addVisit(MAIN_SEARCH, start, NOWHERE, -1, CLOSED);
+             }
+             for (let current = 0; current < counts[MAIN_SEARCH]; current++) {
+                 const node = visited[current];
+@@ -38,13 +39,13 @@ export const floodLoops = overTables(
+                     if (!wasVisited(MAIN_SEARCH, ends[link])) addVisit(MAIN_SEARCH, ends[link], NOWHERE, current, CLOSED);
+                 }
+             }
+-            const reachable = Array.from(visited.subarray(0, counts[MAIN_SEARCH]), (index) => refs[index]);
++            const reachable = Array.from(visited.subarray(0, counts[MAIN_SEARCH]), (row) => refs[row] as Entity);
+ 
+-            const unreachable: number[] = [];
+-            for (let tile = 0; tile < world.get(RowsInUse)!.tiles; tile++) {
+-                if (sources[tile] === null) continue;
++            const unreachable: Entity[] = [];
++            for (let tile = 0; tile < world.get(RowsInUse)!.tiles.count; tile++) {
++                if (tiles[tile] === -1) continue;
+                 for (const node of nodesOf(navMeshOf(world), tile))
+-                    if (!wasVisited(MAIN_SEARCH, node)) unreachable.push(refs[node]);
++                    if (!wasVisited(MAIN_SEARCH, node)) unreachable.push(refs[node] as Entity);
+             }
+             return { reachable, unreachable };
+         }
+diff --git a/koota/src/query/neighbourhood.ts b/koota/src/query/neighbourhood.ts
+index dec01cf..a5f0ae2 100644
+--- a/koota/src/query/neighbourhood.ts
++++ b/koota/src/query/neighbourhood.ts
+@@ -2,7 +2,7 @@ import type { World } from 'koota';
+ import type { Vec3 } from 'math';
+ import { NEI_EXTERNAL, NO_REF, nodeLoops } from '../nav-mesh/nodes';
+ import { loopsOf, navMeshOf } from '../nav-mesh/tables';
+-import { Links, Neighbours, NodeLinks, NodeRef, Openings, Points, Polygon } from '../nav-mesh/traits';
++import { Links, Neighbours, NodeLinks, Nodes, Openings, Points, Polygons } from '../nav-mesh/traits';
+ import { distanceToSegmentSqr, polysOverlap } from '../shared/geometry';
+ import type { int } from '../shared/integers';
+ import { isFiniteVec3, pushRef, type RefList, resized } from '../shared/lists';
+@@ -15,13 +15,13 @@ import { MAIN_SEARCH, searchLoops } from './search';
+ export type WallSegments = {
+     /** the start and end of every segment */
+     positions: Float64Array;
+-    /** what each segment leads to, or -1 for a wall */
+-    refs: Float64Array;
++    /** the node each segment leads to, or -1 for a wall */
++    refs: Int32Array;
+     length: number;
+ };
+ 
+ export function createWallSegments(): WallSegments {
+-    return { positions: new Float64Array(48), refs: new Float64Array(8), length: 0 };
++    return { positions: new Float64Array(48), refs: new Int32Array(8), length: 0 };
+ }
+ 
+ function pushSegment(out: WallSegments, ref: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number) {
+@@ -55,9 +55,9 @@ function addPart(out: WallSegments, points: Float64Array, a: number, b: number,
+ 
+ /** Looking around a polygon, as loops over the columns of a world. */
+ export const neighbourhoodLoops = overTables(
+-    [NodeRef, Polygon, NodeLinks, Links, Points, Neighbours, Openings],
++    [Nodes, Polygons, NodeLinks, Links, Points, Neighbours, Openings],
+     (
+-        { ref: refs },
++        { entity: refs },
+         { corners: polys, neighbours: starts },
+         { range: ranges },
+         { to: ends, edge: edges, left: lefts, right: rights },
+@@ -66,7 +66,7 @@ export const neighbourhoodLoops = overTables(
+         { min: mins, max: maxs, to: openingEnds },
+         world,
+     ) => {
+-        const { hasNode, polyIndex } = nodeLoops(world);
++        const { nodeRow, polyRow } = nodeLoops(world);
+         const { canEnter } = filterLoops(world);
+         const { resetSearch, addVisit, wasVisited } = searchLoops(world);
+ 
+@@ -79,17 +79,18 @@ export const neighbourhoodLoops = overTables(
+         ): boolean {
+             const { includeFlags, excludeFlags, passes } = filter;
+             out.length = 0;
+-            if (!hasNode(startRef) || !isFiniteVec3(center) || !(radius >= 0 && radius < Number.POSITIVE_INFINITY)) return false;
++            const start = nodeRow(startRef);
++            if (start === -1 || !isFiniteVec3(center) || !(radius >= 0 && radius < Number.POSITIVE_INFINITY)) return false;
+ 
+             resetSearch(MAIN_SEARCH);
+-            addVisit(MAIN_SEARCH, startRef >>> 1, center, -1, 0);
++            addVisit(MAIN_SEARCH, start, center, -1, 0);
+             const x = center[0];
+             const z = center[2];
+             const radiusSqr = radius * radius;
+-            // The result doubles as the queue of a breadth-first search.
+-            pushRef(out, startRef);
++            // The result doubles as the queue of a breadth-first search. Until the end it has the rows of the polygons.
++            pushRef(out, start);
+             for (let current = 0; current < out.length; current++) {
+-                const index = out.refs[current] >>> 1;
++                const index = out.refs[current];
+                 const linksStart = ranges[index * 2];
+                 const linksEnd = linksStart + ranges[index * 2 + 1];
+                 for (let link = linksStart; link < linksEnd; link++) {
+@@ -107,7 +108,7 @@ export const neighbourhoodLoops = overTables(
+                     let overlaps = false;
+                     for (let i = 0; i < out.length && !overlaps; i++) {
+                         // Connected polygons don't overlap.
+-                        const other = out.refs[i] >>> 1;
++                        const other = out.refs[i];
+                         let isConnected = false;
+                         for (let j = linksStart; j < linksEnd && !isConnected; j++) isConnected = ends[j] === other;
+                         if (isConnected) continue;
+@@ -115,15 +116,16 @@ export const neighbourhoodLoops = overTables(
+                         if (otherCorners === 0) continue;
+                         overlaps = polysOverlap(points, first, corners, polys[other * 2] * 3, otherCorners);
+                     }
+-                    if (!overlaps) pushRef(out, refs[to]);
++                    if (!overlaps) pushRef(out, to);
+                 }
+             }
++            for (let i = 0; i < out.length; i++) out.refs[i] = refs[out.refs[i]];
+             return true;
+         }
+ 
+         function getWallSegments(out: WallSegments, ref: number, filter: QueryFilter, includePortals: boolean): boolean {
+             out.length = 0;
+-            const index = polyIndex(ref);
++            const index = polyRow(ref);
+             if (index === -1) return false;
+             addWallSegments(out, index, filter, includePortals);
+             return true;
+diff --git a/koota/src/query/node-path.ts b/koota/src/query/node-path.ts
+index 9e02ecb..c2b7edf 100644
+--- a/koota/src/query/node-path.ts
++++ b/koota/src/query/node-path.ts
+@@ -2,7 +2,7 @@ import type { World } from 'koota';
+ import type { Vec3 } from 'math';
+ import { nodeLoops } from '../nav-mesh/nodes';
+ import { loopsOf, navMeshOf } from '../nav-mesh/tables';
+-import { Search } from '../nav-mesh/traits';
++import { Searches } from '../nav-mesh/traits';
+ import { createRefList, isFiniteVec3, pushRef, type RefList } from '../shared/lists';
+ import { overTables } from '../shared/tables';
+ import type { QueryFilter } from './filter';
+@@ -22,8 +22,8 @@ export function createNodePath(): NodePath {
+ const NO_LIMIT = 0x7fffffff;
+ 
+ /** A search from start to end, as a loop over the columns of a world. */
+-export const nodePathLoops = overTables([Search], ({ best: bests }, world) => {
+-    const { hasNode } = nodeLoops(world);
++export const nodePathLoops = overTables([Searches], ({ best: bests }, world) => {
++    const { nodeRow } = nodeLoops(world);
+     const { resetSearch, startSearch, runSearch, runAnyAngle, traceSearch, traceShortcuts } = searchLoops(world);
+ 
+     function findNodePath(
+@@ -38,7 +38,9 @@ export const nodePathLoops = overTables([Search], ({ best: bests }, world) => {
+         const { nodes } = out;
+         nodes.length = 0;
+         out.complete = false;
+-        if (!hasNode(startRef) || !hasNode(endRef) || !isFiniteVec3(start) || !isFiniteVec3(end)) return false;
++        const first = nodeRow(startRef);
++        const last = nodeRow(endRef);
++        if (first === -1 || last === -1 || !isFiniteVec3(start) || !isFiniteVec3(end)) return false;
+         resetSearch(MAIN_SEARCH);
+         if (startRef === endRef) {
+             pushRef(nodes, startRef);
+@@ -46,12 +48,12 @@ export const nodePathLoops = overTables([Search], ({ best: bests }, world) => {
+             return true;
+         }
+ 
+-        startSearch(MAIN_SEARCH, startRef >>> 1, start, end);
++        startSearch(MAIN_SEARCH, first, start, end);
+         if (raycastDistance > 0) {
+-            runAnyAngle(MAIN_SEARCH, filter, endRef >>> 1, end, false, NO_LIMIT, raycastDistance);
++            runAnyAngle(MAIN_SEARCH, filter, last, end, false, NO_LIMIT, raycastDistance);
+             traceShortcuts(nodes, MAIN_SEARCH, bests[MAIN_SEARCH], filter, false);
+         } else {
+-            runSearch(MAIN_SEARCH, filter, endRef >>> 1, end, false, NO_LIMIT);
++            runSearch(MAIN_SEARCH, filter, last, end, false, NO_LIMIT);
+             traceSearch(nodes, MAIN_SEARCH, bests[MAIN_SEARCH]);
+         }
+         out.complete = nodes.length > 0 && nodes.refs[nodes.length - 1] === endRef;
+diff --git a/koota/src/query/path.ts b/koota/src/query/path.ts
+index 73c7574..64f7e7b 100644
+--- a/koota/src/query/path.ts
++++ b/koota/src/query/path.ts
+@@ -2,7 +2,7 @@ import type { World } from 'koota';
+ import { type Vec3, vec3 } from 'math';
+ import { NO_REF, nodeLoops } from '../nav-mesh/nodes';
+ import { loopsOf, navMeshOf } from '../nav-mesh/tables';
+-import { Links, NodeLinks, NodeRef } from '../nav-mesh/traits';
++import { Links, NodeLinks, Nodes } from '../nav-mesh/traits';
+ import { copyRefs, growRefs, type RefList } from '../shared/lists';
+ import { overTables } from '../shared/tables';
+ import { closestLoops, createNearestPoly, type NearestPoly } from './closest';
+@@ -101,8 +101,8 @@ const MAX_LOOK_AHEAD = 6;
+ const MAX_NEIGHBOURS = 16;
+ 
+ /** Finding paths between positions, as loops over the columns of a world. */
+-export const pathLoops = overTables([NodeRef, NodeLinks, Links], ({ ref: nodeRefs }, { range }, { to: ends }, world) => {
+-    const { polyIndex } = nodeLoops(world);
++export const pathLoops = overTables([Nodes, NodeLinks, Links], ({ entity: nodeRefs }, { range }, { to: ends }, world) => {
++    const { nodeRow, polyRow } = nodeLoops(world);
+     const { findNearestPoly } = closestLoops(world);
+     const { findNodePath } = nodePathLoops(world);
+     const { pullString, readCrossing } = straightLoops(world);
+@@ -170,7 +170,7 @@ export const pathLoops = overTables([NodeRef, NodeLinks, Links], ({ ref: nodeRef
+                 if ((flags[next] & POINT_OFF_MESH) !== 0 || !isInRange(corner, position, slop, 1000)) break;
+                 next++;
+             }
+-            const poly = polyIndex(corridor.refs[0]);
++            const poly = polyRow(corridor.refs[0]);
+             if (next === length || poly === -1) break;
+ 
+             const distance = vec3.distance(position, corner);
+@@ -193,7 +193,7 @@ export const pathLoops = overTables([NodeRef, NodeLinks, Links], ({ ref: nodeRef
+                     while (index < corridor.length && corridor.refs[index] !== connection) index++;
+                     const previous = corridor.refs[(index === corridor.length ? index : Math.max(1, index)) - 1];
+                     removeFirst(corridor, Math.min(index + 1, corridor.length));
+-                    if (readCrossing(connectionStart, step, previous >>> 1, connection >>> 1) !== NO_REF) {
++                    if (readCrossing(connectionStart, step, nodeRow(previous), nodeRow(connection)) !== NO_REF) {
+                         pushPoint(points, position, connection, POINT_OFF_MESH);
+                         vec3.copy(position, step);
+                     }
+@@ -210,8 +210,8 @@ export const pathLoops = overTables([NodeRef, NodeLinks, Links], ({ ref: nodeRef
+      */
+     function cutDetour(path: RefList) {
+         if (path.length < 3) return;
+-        const first = path.refs[0] >>> 1;
+-        if (first >= nodeRefs.length) return;
++        const first = nodeRow(path.refs[0]);
++        if (first === -1) return;
+         const linksStart = range[first * 2];
+         const linksEnd = linksStart + Math.min(range[first * 2 + 1], MAX_NEIGHBOURS);
+         for (let i = Math.min(path.length, MAX_LOOK_AHEAD) - 1; i >= 2; i--) {
+diff --git a/koota/src/query/random.ts b/koota/src/query/random.ts
+index 06e7930..6cf2f79 100644
+--- a/koota/src/query/random.ts
++++ b/koota/src/query/random.ts
+@@ -1,18 +1,18 @@
+-import type { World } from 'koota';
++import type { Entity, World } from 'koota';
+ import { type Vec3, vec3 } from 'math';
+ import { nodeLoops } from '../nav-mesh/nodes';
+ import { loopsOf, navMeshOf } from '../nav-mesh/tables';
+ import {
+     Links,
+     NodeLinks,
+-    NodeRef,
++    Nodes,
+     Points,
+-    Polygon,
++    Polygons,
+     RowsInUse,
+-    Search,
+-    TILE_IN_USE,
++    Searches,
+     TileNodes,
+     TileRows,
++    Tiles,
+     VisitSlots,
+     Visits,
+ } from '../nav-mesh/traits';
+@@ -33,7 +33,7 @@ export type Random = () => number;
+ 
+ /** Picking random points, as loops over the columns of a world. */
+ export const randomLoops = overTables(
+-    [Polygon, NodeLinks, Links, Visits, VisitSlots, Search, Points, NodeRef, TileRows, TileNodes],
++    [Polygons, NodeLinks, Links, Visits, VisitSlots, Searches, Points, Nodes, Tiles, TileRows, TileNodes],
+     (
+         { corners, surface: surfaces },
+         { range: ranges },
+@@ -42,24 +42,25 @@ export const randomLoops = overTables(
+         { visit: slots },
+         { base: bases },
+         { position: points },
+-        { ref: refs },
+-        { polys: tilePolys, nextUnused },
++        { entity: refs },
++        { entity: tileEntities },
++        { polys: tilePolys },
+         { node: polyNodes },
+         world,
+     ) => {
+-        const { polyIndex } = nodeLoops(world);
++        const { polyRow } = nodeLoops(world);
+         const { closestOnPoly } = closestLoops(world);
+         const { canEnter } = filterLoops(world);
+         const { resetSearch, addVisit, pushOpen, popOpen } = searchLoops(world);
+ 
+         function findRandomPoint(out: NearestPoly, filter: QueryFilter, random: Random): boolean {
+             const { includeFlags, excludeFlags, passes } = filter;
+-            const tileCount = world.get(RowsInUse)!.tiles;
++            const tileCount = world.get(RowsInUse)!.tiles.count;
+             // Picks one of a number of items while visiting them, with a chance in proportion to their weights.
+             let tiles = 0;
+             let tile = -1;
+             for (let i = 0; i < tileCount; i++) {
+-                if (nextUnused[i] !== TILE_IN_USE) continue;
++                if (tileEntities[i] === -1) continue;
+                 tiles++;
+                 if (random() * tiles <= 1) tile = i;
+             }
+@@ -88,7 +89,7 @@ export const randomLoops = overTables(
+             random: Random,
+         ): boolean {
+             const { includeFlags, excludeFlags, passes } = filter;
+-            const start = polyIndex(startRef);
++            const start = polyRow(startRef);
+             if (start === -1 || !isFiniteVec3(center) || !(radius >= 0 && radius < Number.POSITIVE_INFINITY)) return false;
+             if (!canEnter(start, includeFlags, excludeFlags, passes)) return false;
+             const x = center[0];
+@@ -173,7 +174,7 @@ export const randomLoops = overTables(
+             picked[0] = a * x + b * points[triangle - 3] + c * points[triangle];
+             picked[2] = a * z + b * points[triangle - 1] + c * points[triangle + 2];
+             closestOnPoly(out.position, index, picked);
+-            out.ref = refs[index];
++            out.ref = refs[index] as Entity;
+         }
+ 
+         return { findRandomPoint, findRandomPointAroundCircle };
+diff --git a/koota/src/query/raycast.ts b/koota/src/query/raycast.ts
+index c92641d..a4832b3 100644
+--- a/koota/src/query/raycast.ts
++++ b/koota/src/query/raycast.ts
+@@ -2,7 +2,7 @@ import type { World } from 'koota';
+ import { type Vec3, vec3 } from 'math';
+ import { isPartial, nodeLoops } from '../nav-mesh/nodes';
+ import { loopsOf, navMeshOf } from '../nav-mesh/tables';
+-import { Links, NodeLinks, NodeRef, Points, Polygon } from '../nav-mesh/traits';
++import { Links, NodeLinks, Nodes, Points, Polygons } from '../nav-mesh/traits';
+ import type { int } from '../shared/integers';
+ import { createRefList, isFiniteVec3, pushRef, type RefList } from '../shared/lists';
+ import { overTables } from '../shared/tables';
+@@ -41,11 +41,11 @@ function miss(out: RaycastResult): boolean {
+     return false;
+ }
+ 
+-/** Moving in a straight line, as loops over the columns of a world. Nodes are indices, unless they are called `ref`. */
++/** Moving in a straight line, as loops over the columns of a world. Nodes are rows, unless they are called `ref`. */
+ export const rayLoops = overTables(
+-    [NodeRef, Polygon, NodeLinks, Points, Links],
++    [Nodes, Polygons, NodeLinks, Points, Links],
+     (
+-        { ref: refs },
++        { entity: refs },
+         { corners },
+         { range: ranges },
+         { position: points },
+@@ -53,7 +53,7 @@ export const rayLoops = overTables(
+         world,
+     ) => {
+         const { canEnter, moveCost } = filterLoops(world);
+-        const { hasNode, polyIndex } = nodeLoops(world);
++        const { nodeRow, polyRow } = nodeLoops(world);
+ 
+         /**
+          * Moves along the surface of the nav mesh in a straight line, until the end or a wall is reached. `previous` can
+@@ -183,7 +183,7 @@ export const rayLoops = overTables(
+         }
+ 
+         function raycast(out: RaycastResult, startRef: number, start: Vec3, end: Vec3, filter: QueryFilter): boolean {
+-            const index = polyIndex(startRef);
++            const index = polyRow(startRef);
+             if (index === -1 || !isFiniteVec3(start) || !isFiniteVec3(end)) return miss(out);
+             castRay(out, index, start, end, filter, false, -1);
+             return out.t === REACHED;
+@@ -197,10 +197,9 @@ export const rayLoops = overTables(
+             filter: QueryFilter,
+             previousRef: number,
+         ): boolean {
+-            const index = polyIndex(startRef);
++            const index = polyRow(startRef);
+             if (index === -1 || !isFiniteVec3(start) || !isFiniteVec3(end)) return miss(out);
+-            const previous = hasNode(previousRef) ? previousRef >>> 1 : -1;
+-            castRay(out, index, start, end, filter, true, previous);
++            castRay(out, index, start, end, filter, true, nodeRow(previousRef));
+             return out.t === REACHED;
+         }
+ 
+diff --git a/koota/src/query/search.ts b/koota/src/query/search.ts
+index 2ecb864..9bad54b 100644
+--- a/koota/src/query/search.ts
++++ b/koota/src/query/search.ts
+@@ -1,24 +1,13 @@
+ // Searches through the nodes of a nav mesh.
+ //
+ // A world has several searches that can be busy at the same time. Each of them has the same number of rows for its visits, and
+-// `search` is the row of its `Search`. Indices of visits are relative to the first of those rows, so that they stay the same
++// `search` is the row of its `Searches`. Indices of visits are relative to the first of those rows, so that they stay the same
+ // when the searches get more space.
+ 
+ import { type Vec3, vec3 } from 'math';
+-import { INTERNAL_LINK } from '../nav-mesh/nodes';
+-import { type NavMesh, navMeshOf, reserveNavMeshEntities, reserveTable } from '../nav-mesh/tables';
+-import {
+-    Links,
+-    NodeLinks,
+-    NodeRef,
+-    OpenVisits,
+-    PathGoal,
+-    Polygon,
+-    Search,
+-    SearchPool,
+-    VisitSlots,
+-    Visits,
+-} from '../nav-mesh/traits';
++import { INTERNAL_LINK, NO_REF } from '../nav-mesh/nodes';
++import { type NavMesh, navMeshOf, reserveTable } from '../nav-mesh/tables';
++import { Links, NodeLinks, Nodes, OpenVisits, Polygons, Searches, SearchPool, VisitSlots, Visits } from '../nav-mesh/traits';
+ import type { int } from '../shared/integers';
+ import { growRefs, pushRef, type RefList } from '../shared/lists';
+ import { overTables } from '../shared/tables';
+@@ -58,7 +47,7 @@ export function reserveSearches(navMesh: NavMesh, count: number, size: number) {
+     if (count <= lastCount && size <= lastSize) return;
+     pool.count = Math.max(count, lastCount);
+     if (size > lastSize) pool.size = Math.max(size, lastSize * 2);
+-    reserveNavMeshEntities(navMesh, pool.count, Search, PathGoal);
++    reserveTable(navMesh, Searches, pool.count);
+     for (const trait of [Visits, OpenVisits, VisitSlots]) reserveTable(navMesh, trait, pool.count * pool.size);
+ 
+     // From the last one to the first, because each moves to rows after the ones it had.
+@@ -87,9 +76,9 @@ export function reserveSearches(navMesh: NavMesh, count: number, size: number) {
+     }
+ }
+ 
+-/** The steps of a search, as loops over the columns of a world. Nodes and visits are indices. */
++/** The steps of a search, as loops over the columns of a world. Nodes are rows, and visits are indices. */
+ export const searchLoops = overTables(
+-    [Search, Visits, OpenVisits, VisitSlots, NodeRef, Polygon, NodeLinks, Links],
++    [Searches, Visits, OpenVisits, VisitSlots, Nodes, Polygons, NodeLinks, Links],
+     (
+         {
+             first: firsts,
+@@ -112,7 +101,7 @@ export const searchLoops = overTables(
+         },
+         { total: openTotals, visit: openVisits },
+         { visit: slots },
+-        { ref: refs },
++        { entity: refs },
+         { corners },
+         { range: ranges },
+         { to: ends, edge: edges, position: middles },
+@@ -174,7 +163,7 @@ export const searchLoops = overTables(
+ 
+         /**
+          * Visits nodes from the best one onwards, until the end is reached, there is nothing left, or `limit` nodes were visited. Sets
+-         * `Search.iterations`.
++         * `Searches.iterations`.
+          *
+          * Nodes are entered at the middle of a portal. A sliced search has different rules: when there is more than one link to a node it
+          * uses the first one.
+@@ -396,9 +385,9 @@ export const searchLoops = overTables(
+                     if (canShortcut && vec3.distance(parentPosition, neighbourPosition) < maxDistance) {
+                         castRay(ray, parentNode, parentPosition, neighbourPosition, filter, true, beforeNode);
+                         const { path } = ray;
+-                        const last = path.length === 0 ? -1 : path.refs[path.length - 1] >>> 1;
++                        const last = path.length === 0 ? NO_REF : path.refs[path.length - 1];
+                         // The ray can also end on a surface above or below.
+-                        if (ray.t >= 1 && (last === node || last === to)) {
++                        if (ray.t >= 1 && (last === refs[node] || last === refs[to])) {
+                             isShortcut = true;
+                             toCost = costs[first + parent] + ray.pathCost;
+                         }
+diff --git a/koota/src/query/sliced-search.ts b/koota/src/query/sliced-search.ts
+index 36e292c..7249251 100644
+--- a/koota/src/query/sliced-search.ts
++++ b/koota/src/query/sliced-search.ts
+@@ -8,19 +8,20 @@ import { nodeLoops } from '../nav-mesh/nodes';
+ import { loopsOf, navMeshOf } from '../nav-mesh/tables';
+ import {
+     Complete,
++    createPathSearch,
+     Failed,
+     InProgress,
+-    PathGoal,
++    PathSearch,
+     Ready,
+-    Search,
++    Searches,
+     SearchPool,
+     SearchState,
+     Unreachable,
+-    Unused,
+     Visits,
+ } from '../nav-mesh/traits';
+ import type { int } from '../shared/integers';
+ import { isFiniteVec3, type RefList } from '../shared/lists';
++import { releaseRow, takeRow } from '../shared/rows';
+ import { overTables } from '../shared/tables';
+ import { DEFAULT_FILTER, type QueryFilter } from './filter';
+ import type { NodePath } from './node-path';
+@@ -29,39 +30,34 @@ import { EXHAUSTED, FOUND, reserveSearches, searchLoops } from './search';
+ const ANY_ANGLE_RAYCAST_DISTANCE = 5;
+ 
+ /**
+- * Takes a search that nobody uses. Give it back with `releaseSlicedSearch`.
++ * Adds a path search. Give its memory back with `releaseSlicedSearch`.
+  *
+  * Call `startSlicedSearch`, then `updateSlicedSearch` while the search is `InProgress`, and `finishSlicedSearch`.
+  */
+ export function takeSlicedSearch(world: World): Entity {
+-    // With `Search`, Koota only looks at the rows of the searches. A state alone is looked for among all entities.
+-    const unused = world.queryFirst(Unused, Search);
+-    if (unused !== undefined) {
+-        SearchState.enter(unused, Ready);
+-        return unused;
+-    }
+     const navMesh = navMeshOf(world);
+-    const { count, size } = world.get(SearchPool)!;
+-    reserveSearches(navMesh, count + 1, size);
+-    const search = navMesh.searchEntities[count];
+-    search.add(SearchState);
+-    return search;
++    const pool = world.get(SearchPool)!;
++    reserveSearches(navMesh, pool.searches.count + 1, pool.size);
++    const row = takeRow(pool.searches, navMesh.searches.nextUnused);
++    return world.spawn(PathSearch(createPathSearch(row)), SearchState);
+ }
+ 
+-export function releaseSlicedSearch(search: Entity) {
+-    SearchState.enter(search, Unused);
++/** Destroys a path search. Another one can then use its memory. */
++export function releaseSlicedSearch(world: World, search: Entity) {
++    const { row } = search.get(PathSearch)!;
++    releaseRow(world.get(SearchPool)!.searches, navMeshOf(world).searches.nextUnused, row);
++    search.destroy();
+ }
+ 
+ /** The steps of a search that is spread out over time, as loops over the columns of a world. */
+ export const slicedLoops = overTables(
+-    [PathGoal, Search, Visits],
++    [Searches, Visits],
+     (
+-        { startRef: startRefs, endRef: endRefs, end: goals, filter: filters, isAnyAngle: anyAngles },
+         { first: firsts, count: counts, openCount: openCounts, best: bests, iterations: iterationCounts },
+         { ref: visitRefs },
+         world,
+     ) => {
+-        const { hasNode } = nodeLoops(world);
++        const { nodeRow } = nodeLoops(world);
+         const { resetSearch, startSearch, runSearch, runAnyAngle, traceSearch, traceShortcuts } = searchLoops(world);
+ 
+         function startSlicedSearch(
+@@ -73,67 +69,67 @@ export const slicedLoops = overTables(
+             filter: QueryFilter,
+             isAnyAngle: boolean,
+         ) {
+-            const row = navMeshOf(world).searchRow.get(search)!;
++            const goal = search.get(PathSearch)!;
++            const { row } = goal;
+             resetSearch(row);
+-            startRefs[row] = startRef;
+-            endRefs[row] = endRef;
+-            vec3.copy(goals[row], end);
+-            filters[row] = filter;
+-            anyAngles[row] = isAnyAngle;
+-            if (!hasNode(startRef) || !hasNode(endRef) || !isFiniteVec3(start) || !isFiniteVec3(end)) {
++            goal.startRef = startRef;
++            goal.endRef = endRef;
++            vec3.copy(goal.end, end);
++            goal.filter = filter;
++            goal.isAnyAngle = isAnyAngle;
++            const first = nodeRow(startRef);
++            if (first === -1 || nodeRow(endRef) === -1 || !isFiniteVec3(start) || !isFiniteVec3(end)) {
+                 SearchState.enter(search, Failed);
+                 return;
+             }
+-            startSearch(row, startRef >>> 1, start, end);
++            startSearch(row, first, start, end);
+             SearchState.enter(search, startRef === endRef ? Complete : InProgress);
+         }
+ 
+         function updateSlicedSearch(search: Entity, maxIterations: number): number {
+             if (!search.has(InProgress)) return 0;
+-            const row = navMeshOf(world).searchRow.get(search)!;
+-            const endRef = endRefs[row];
+-            if (!hasNode(startRefs[row]) || !hasNode(endRef)) {
++            const { row, startRef, endRef, end, filter, isAnyAngle } = search.get(PathSearch)!;
++            const last = nodeRow(endRef);
++            if (nodeRow(startRef) === -1 || last === -1) {
+                 SearchState.enter(search, Failed);
+                 return 0;
+             }
+-            const end = goals[row];
+-            const filter = filters[row];
+-            const result = anyAngles[row]
+-                ? runAnyAngle(row, filter, endRef >>> 1, end, true, maxIterations, ANY_ANGLE_RAYCAST_DISTANCE)
+-                : runSearch(row, filter, endRef >>> 1, end, true, maxIterations);
++            const result = isAnyAngle
++                ? runAnyAngle(row, filter, last, end, true, maxIterations, ANY_ANGLE_RAYCAST_DISTANCE)
++                : runSearch(row, filter, last, end, true, maxIterations);
+             if (result === FOUND) SearchState.enter(search, Complete);
+             else if (result === EXHAUSTED || openCounts[row] === 0) SearchState.enter(search, Unreachable);
+             return iterationCounts[row];
+         }
+ 
+         function finishSlicedSearch(out: NodePath, search: Entity): boolean {
+-            const row = navMeshOf(world).searchRow.get(search)!;
+-            return finishAt(out, search, row, bests[row]);
++            return finishAt(out, search, bests[search.get(PathSearch)!.row]);
+         }
+ 
+         function finishPartialSearch(out: NodePath, search: Entity, existingPath: RefList): boolean {
+-            const row = navMeshOf(world).searchRow.get(search)!;
++            const { row } = search.get(PathSearch)!;
+             const first = firsts[row];
+             const count = counts[row];
+             for (let i = existingPath.length - 1; i >= 0; i--) {
+                 const ref = existingPath.refs[i];
+                 for (let visit = 0; visit < count; visit++) {
+-                    if (visitRefs[first + visit] === ref) return finishAt(out, search, row, visit);
++                    if (visitRefs[first + visit] === ref) return finishAt(out, search, visit);
+                 }
+             }
+             return finishSlicedSearch(out, search);
+         }
+ 
+-        function finishAt(out: NodePath, search: Entity, row: int, visit: int): boolean {
++        function finishAt(out: NodePath, search: Entity, visit: int): boolean {
++            const { row, endRef, filter, isAnyAngle } = search.get(PathSearch)!;
+             const { nodes } = out;
+             const hasFailed = search.has(Failed) || visit === -1;
+             SearchState.enter(search, Ready);
+             nodes.length = 0;
+             out.complete = false;
+             if (hasFailed) return false;
+-            if (anyAngles[row]) traceShortcuts(nodes, row, visit, filters[row], true);
++            if (isAnyAngle) traceShortcuts(nodes, row, visit, filter, true);
+             else traceSearch(nodes, row, visit, true);
+-            out.complete = nodes.length > 0 && nodes.refs[nodes.length - 1] === endRefs[row];
++            out.complete = nodes.length > 0 && nodes.refs[nodes.length - 1] === endRef;
+             return true;
+         }
+ 
+diff --git a/koota/src/query/straight-path.ts b/koota/src/query/straight-path.ts
+index 2afe830..e100718 100644
+--- a/koota/src/query/straight-path.ts
++++ b/koota/src/query/straight-path.ts
+@@ -1,12 +1,12 @@
+-import type { World } from 'koota';
++import type { Entity, World } from 'koota';
+ import { type Vec3, vec3 } from 'math';
+ import { NO_REF, nodeLoops } from '../nav-mesh/nodes';
+ import { loopsOf, navMeshOf } from '../nav-mesh/tables';
+-import { Area, Attached, Links, NodeRef, OffMeshConnection, PartOf } from '../nav-mesh/traits';
++import { Areas, Attached, Links, Nodes, OffMeshConnection, PartOf, Polygons } from '../nav-mesh/traits';
+ import { area2, distanceToSegmentSqr, isSamePoint, isSamePosition } from '../shared/geometry';
+ import type { int } from '../shared/integers';
+ import { isFiniteVec3, type RefList, resized } from '../shared/lists';
+-import { entitiesOf, overTables } from '../shared/tables';
++import { overTables } from '../shared/tables';
+ import { closestLoops } from './closest';
+ 
+ /** An off-mesh connection starts at the point. The next point is where it ends. */
+@@ -19,14 +19,14 @@ export type PathPoints = {
+     /** x, y and z of every point */
+     positions: Float64Array;
+     /** The node that is entered at each point. A path that ends in the middle of a corner has -1 there. */
+-    refs: Float64Array;
++    refs: Int32Array;
+     /** `POINT_OFF_MESH` and `POINT_END` */
+     flags: Uint8Array;
+     length: number;
+ };
+ 
+ export function createPathPoints(): PathPoints {
+-    return { positions: new Float64Array(24), refs: new Float64Array(8), flags: new Uint8Array(8), length: 0 };
++    return { positions: new Float64Array(24), refs: new Int32Array(8), flags: new Uint8Array(8), length: 0 };
+ }
+ 
+ export function pushPoint(points: PathPoints, position: Vec3, ref: number, flags: number) {
+@@ -119,9 +119,9 @@ function sideBefore(points: PathPoints, left: Vec3, right: Vec3, start: Vec3): n
+ 
+ /** Pulling a string through a path of nodes, as loops over the columns of a world. */
+ export const straightLoops = overTables(
+-    [NodeRef, Links, Area],
+-    ({ ref: nodeRefs }, { left: lefts, right: rights, edge: edges }, { area: areas }, world) => {
+-        const { findLink, polyIndex } = nodeLoops(world);
++    [Nodes, Links, Areas, Polygons],
++    ({ entity: nodeRefs }, { to: ends, left: lefts, right: rights, edge: edges }, { area: areas }, { corners }, world) => {
++        const { findLink, findLinkTo, nodeRow, polyRow } = nodeLoops(world);
+         const { closestOnBoundary } = closestLoops(world);
+ 
+         /**
+@@ -130,7 +130,7 @@ export const straightLoops = overTables(
+          */
+         function addCrossings(
+             out: StraightPath,
+-            refs: Float64Array,
++            refs: Int32Array,
+             first: int,
+             last: int,
+             end: Vec3,
+@@ -141,12 +141,14 @@ export const straightLoops = overTables(
+             if (points.length === 0) return false;
+             const startX = points.positions[points.length * 3 - 3];
+             const startZ = points.positions[points.length * 3 - 1];
++            let to = nodeRow(refs[first]);
++            if (to === -1) return false;
+             for (let i = first; i < last; i++) {
+-                const from = refs[i] >>> 1;
+-                const to = refs[i + 1] >>> 1;
+-                if (crossings === 'areas' && areas[from] === areas[to]) continue;
+-                const link = findLink(from, to);
++                const from = to;
++                const link = findLinkTo(from, refs[i + 1]);
+                 if (link === -1) break;
++                to = ends[link];
++                if (crossings === 'areas' && areas[from] === areas[to]) continue;
+                 const p = link * 3;
+                 const x = lefts[p];
+                 const y = lefts[p + 1];
+@@ -164,7 +166,8 @@ export const straightLoops = overTables(
+                 const t = (abx * acz - abz * acx) / denominator;
+                 if (!(s >= 0 && s <= 1 && t >= 0 && t <= 1)) continue;
+                 vec3.set(crossed, x + t * dcx, y + t * dcy, z + t * dcz);
+-                if (addPoint(out, crossed, refs[i + 1], refs[i + 1] & 1, maxPoints)) {
++                const flags = corners[to * 2 + 1] === 0 ? POINT_OFF_MESH : 0;
++                if (addPoint(out, crossed, refs[i + 1], flags, maxPoints)) {
+                     out.partial = true;
+                     return true;
+                 }
+@@ -173,15 +176,16 @@ export const straightLoops = overTables(
+         }
+ 
+         /**
+-         * Finds the end points of an off-mesh connection when entering it from a node. Returns the polygon it leads to, or -1 when
+-         * the connection doesn't exist.
++         * Finds the end points of an off-mesh connection when entering it from a node, which can be -1. Returns the polygon it leads to,
++         * or `NO_REF` when the node isn't one of a connection.
+          */
+         function readCrossing(start: Vec3, end: Vec3, from: int, node: int): number {
+-            const connection = entitiesOf(world, NodeRef)[node].targetFor(PartOf);
++            if (node === -1) return NO_REF;
++            const connection = (nodeRefs[node] as Entity).targetFor(PartOf);
+             const attached = connection?.get(Attached);
+-            if (connection === undefined || attached?.node !== node) return NO_REF;
++            if (connection === undefined || attached?.node !== nodeRefs[node]) return NO_REF;
+             const ends = connection.get(OffMeshConnection)!;
+-            const link = findLink(from, node);
++            const link = from === -1 ? -1 : findLink(from, node);
+             const isFromStart = link === -1 || (edges[link] & 0xff) === 0;
+             vec3.copy(start, (isFromStart ? ends.start : ends.end) as Vec3);
+             vec3.copy(end, (isFromStart ? ends.end : ends.start) as Vec3);
+@@ -193,7 +197,7 @@ export const straightLoops = overTables(
+             out: StraightPath,
+             start: Vec3,
+             end: Vec3,
+-            refs: Float64Array,
++            refs: Int32Array,
+             offset: int,
+             count: int,
+             maxPoints: number,
+@@ -205,8 +209,8 @@ export const straightLoops = overTables(
+             out.maxPointsReached = false;
+             if (count === 0) return false;
+             const last = offset + count - 1;
+-            const firstPoly = polyIndex(refs[offset]);
+-            const lastPoly = polyIndex(refs[last]);
++            const firstPoly = polyRow(refs[offset]);
++            const lastPoly = polyRow(refs[last]);
+             if (firstPoly === -1 || lastPoly === -1) return false;
+             closestOnBoundary(corner, firstPoly, start);
+             closestOnBoundary(endPosition, lastPoly, end);
+@@ -235,10 +239,14 @@ export const straightLoops = overTables(
+             // The node that is entered at each side. After an off-mesh connection that isn't the one after the portal.
+             let leftRef = refs[offset];
+             let rightRef = leftRef;
++            // The rows of the node that the last portal led to, and of the ones after each side.
++            let to = firstPoly;
++            let leftNode = to;
++            let rightNode = to;
+ 
+             for (let i = offset; i <= last && count > 1; i++) {
+                 // The portal to the next node, or the end.
+-                let toRef = NO_REF;
++                let toRef: number = NO_REF;
+                 let toLeftX = endPosition[0];
+                 let toLeftY = endPosition[1];
+                 let toLeftZ = endPosition[2];
+@@ -247,14 +255,12 @@ export const straightLoops = overTables(
+                 let toRightZ = toLeftZ;
+                 if (i !== last) {
+                     toRef = refs[i + 1];
+-                    const from = refs[i] >>> 1;
+-                    const to = toRef >>> 1;
+-                    const link = nodeRefs[to] === toRef ? findLink(from, to) : -1;
++                    const from = to;
++                    const link = findLinkTo(from, toRef);
+                     if (link === -1) {
+                         // The path is broken here: go as far as possible.
+-                        const poly = polyIndex(refs[i]);
+-                        if (poly === -1) return false;
+-                        closestOnBoundary(endPosition, poly, end);
++                        if (corners[from * 2 + 1] === 0) return false;
++                        closestOnBoundary(endPosition, from, end);
+                         out.partial = true;
+                         if (!hasCrossings || !addCrossings(out, refs, apexIndex, i, endPosition, maxPoints, crossings)) {
+                             addPoint(out, endPosition, refs[i], 0, maxPoints);
+@@ -262,9 +268,11 @@ export const straightLoops = overTables(
+                         return true;
+                     }
+ 
+-                    // An off-mesh connection. The reference says so, without reading anything of the node.
+-                    if ((toRef & 1) === 1) {
+-                        const landingRef = readCrossing(takeoff, landing, from, to);
++                    to = ends[link];
++
++                    // An off-mesh connection.
++                    if (corners[to * 2 + 1] === 0) {
++                        const landingRef: number = readCrossing(takeoff, landing, from, to);
+                         if (landingRef === NO_REF) return false;
+                         if (hasCrossings && addCrossings(out, refs, apexIndex, i, takeoff, maxPoints, crossings)) return true;
+ 
+@@ -311,6 +319,7 @@ export const straightLoops = overTables(
+                         rightZ = toRightZ;
+                         rightRef = toRef;
+                         rightIndex = i;
++                        rightNode = to;
+                     } else {
+                         side = LEFT;
+                     }
+@@ -327,6 +336,7 @@ export const straightLoops = overTables(
+                         leftZ = toLeftZ;
+                         leftRef = toRef;
+                         leftIndex = i;
++                        leftNode = to;
+                     } else {
+                         side = RIGHT;
+                     }
+@@ -339,12 +349,14 @@ export const straightLoops = overTables(
+                     y = rightY = leftY;
+                     z = rightZ = leftZ;
+                     i = rightIndex = leftIndex;
++                    to = rightNode = leftNode;
+                     rightRef = leftRef;
+                 } else {
+                     x = leftX = rightX;
+                     y = leftY = rightY;
+                     z = leftZ = rightZ;
+                     i = leftIndex = rightIndex;
++                    to = leftNode = rightNode;
+                     leftRef = rightRef;
+                 }
+                 vec3.set(corner, x, y, z);
+diff --git a/koota/src/query/surface.ts b/koota/src/query/surface.ts
+index e262a53..6844a03 100644
+--- a/koota/src/query/surface.ts
++++ b/koota/src/query/surface.ts
+@@ -1,8 +1,8 @@
+-import type { World } from 'koota';
++import type { Entity, World } from 'koota';
+ import { type Vec3, vec3 } from 'math';
+ import { NO_REF, nodeLoops } from '../nav-mesh/nodes';
+ import { loopsOf, navMeshOf } from '../nav-mesh/tables';
+-import { Links, NodeLinks, NodeRef, Points, Polygon, Search, VisitSlots, Visits } from '../nav-mesh/traits';
++import { Links, NodeLinks, Nodes, Points, Polygons, Searches, VisitSlots, Visits } from '../nav-mesh/traits';
+ import { closestT, distanceToSegmentSqr, lerpPoints } from '../shared/geometry';
+ import type { int } from '../shared/integers';
+ import { createRefList, isFiniteVec3, type RefList } from '../shared/lists';
+@@ -15,7 +15,7 @@ import { CLOSED, MAIN_SEARCH, searchLoops } from './search';
+ /** Where `moveAlongSurface` ended up. */
+ export type SurfaceMove = {
+     position: Vec3;
+-    ref: number;
++    ref: Entity;
+     /** the polygons between the start and the end, including both */
+     visited: RefList;
+ };
+@@ -26,7 +26,7 @@ export function createSurfaceMove(): SurfaceMove {
+ 
+ /** Moving along the surface, as loops over the columns of a world. */
+ export const surfaceLoops = overTables(
+-    [Polygon, NodeLinks, Points, Links, Visits, VisitSlots, Search, NodeRef],
++    [Polygons, NodeLinks, Points, Links, Visits, VisitSlots, Searches, Nodes],
+     (
+         { corners: polys },
+         { range: ranges },
+@@ -35,18 +35,18 @@ export const surfaceLoops = overTables(
+         { node: visitNodes },
+         { visit: slots },
+         { base: bases },
+-        { ref: refs },
++        { entity: refs },
+         world,
+     ) => {
+-        const { polyIndex } = nodeLoops(world);
++        const { polyRow } = nodeLoops(world);
+         const { isOverPoly, surfacePoint } = closestLoops(world);
+         const { canEnter } = filterLoops(world);
+         const { resetSearch, addVisit, traceSearch } = searchLoops(world);
+ 
+         function moveAlongSurface(out: SurfaceMove, startRef: number, start: Vec3, end: Vec3, filter: QueryFilter): boolean {
+-            const index = polyIndex(startRef);
++            const index = polyRow(startRef);
+             if (index === -1 || !isFiniteVec3(start) || !isFiniteVec3(end)) return false;
+-            out.ref = refs[slide(out.position, index, start, end, filter, out.visited)];
++            out.ref = refs[slide(out.position, index, start, end, filter, out.visited)] as Entity;
+             return true;
+         }
+ 
+diff --git a/koota/src/shared/lists.ts b/koota/src/shared/lists.ts
+index 3d7ff2a..e1c2e8b 100644
+--- a/koota/src/shared/lists.ts
++++ b/koota/src/shared/lists.ts
+@@ -1,17 +1,18 @@
+ // Lists for the results of queries. They are plain records that belong to the caller, and keep their memory so that a query can
+ // fill them again without allocating.
+ 
++import type { Entity } from 'koota';
+ import type { Vec3 } from 'math';
+ 
+-/** A list of node references. */
++/** A list of nodes, which are entities. */
+ export type RefList = {
+     /** has space for more than `length` */
+-    refs: Float64Array;
++    refs: Int32Array;
+     length: number;
+ };
+ 
+ export function createRefList(): RefList {
+-    return { refs: new Float64Array(32), length: 0 };
++    return { refs: new Int32Array(32), length: 0 };
+ }
+ 
+ export function pushRef(list: RefList, ref: number) {
+@@ -36,12 +37,12 @@ export function copyRefs(out: RefList, list: RefList) {
+     setRefs(out, list.refs, list.length);
+ }
+ 
+-export function refsToArray(list: RefList): number[] {
+-    return Array.from(list.refs.subarray(0, list.length));
++export function refsToArray(list: RefList): Entity[] {
++    return Array.from(list.refs.subarray(0, list.length)) as Entity[];
+ }
+ 
+ /** A longer copy of a column. */
+-export function resized<T extends Float64Array | Uint8Array>(column: T, length: number): T {
++export function resized<T extends Float64Array | Int32Array | Uint8Array>(column: T, length: number): T {
+     const result = new (column.constructor as new (length: number) => T)(length);
+     result.set(column);
+     return result;
+diff --git a/koota/src/shared/rows.ts b/koota/src/shared/rows.ts
+new file mode 100644
+index 0000000..7772879
+--- /dev/null
++++ b/koota/src/shared/rows.ts
+@@ -0,0 +1,33 @@
++// The rows of tables whose data belongs to entities.
++//
++// Koota moves the last row of a table to the gap when an entity is destroyed. Here others point to the rows, like a link to the polygon
++// it leads to, so rows stay where they are and get used again. The entity is what the rest of an app holds on to, and it knows
++// its row.
++
++/** Which rows are in use. */
++export type RowUse = {
++    /** how many rows were ever used. There are only gaps where something was removed. */
++    count: number;
++    /** 1 plus the row that was released last, or 0 */
++    unused: number;
++};
++
++export function createRowUse(): RowUse {
++    return { count: 0, unused: 0 };
++}
++
++/**
++ * Takes the row that was released last, or a new one. There has to be space for it. `nextUnused` is a column with 1 plus the row that was
++ * released before this one, or 0.
++ */
++export function takeRow(use: RowUse, nextUnused: Int32Array): number {
++    if (use.unused === 0) return use.count++;
++    const row = use.unused - 1;
++    use.unused = nextUnused[row];
++    return row;
++}
++
++export function releaseRow(use: RowUse, nextUnused: Int32Array, row: number) {
++    nextUnused[row] = use.unused;
++    use.unused = row + 1;
++}
+diff --git a/koota/src/shared/tables.ts b/koota/src/shared/tables.ts
+index 675d0ac..0af677a 100644
+--- a/koota/src/shared/tables.ts
++++ b/koota/src/shared/tables.ts
+@@ -1,25 +1,12 @@
+-// Two kinds of tables, and loops over their columns.
++// Tables that the world owns, and loops over their columns.
+ //
+-// A list is a table that the world owns: `world.add(Cells)`, and then `world.get(Cells)!` has `count`, `columns` and `resize`. A list
+-// that gets shorter keeps its memory for the next time.
+-//
+-// Nodes, tiles and searches have an identity, and others refer to them, so they are entities. All nodes have the same traits, and
+-// nothing else has those, so they are rows of one table in the order they were spawned. They are never destroyed one by one, which
+-// would move the last row to the gap, so the index of a node is its row.
++// `world.add(Cells)`, and then `world.get(Cells)!` has `count`, `columns` and `resize`. A table that gets shorter keeps its memory for the
++// next time. The data of what others refer to is in these tables too, and `rows.ts` has how an entity gets its row.
+ 
+-import {
+-    type Columns,
+-    type ConfigurableTrait,
+-    type Entity,
+-    type ResizableTable,
+-    Row,
+-    type Trait,
+-    type TraitRecord,
+-    type World,
+-} from 'koota';
++import type { ResizableTable, Trait, TraitRecord, World } from 'koota';
+ 
+-/** The columns of a trait: of the table it holds, or of the entities that have it. */
+-export type ColumnsOf<T extends Trait> = TraitRecord<T> extends ResizableTable<infer C> ? C : Columns<T>;
++/** The columns of the table that a trait is. */
++export type ColumnsOf<T extends Trait> = TraitRecord<T> extends ResizableTable<infer C> ? C : never;
+ 
+ /**
+  * Makes sure that a table has at least `count` rows, for tables that have space for more than is in use. Returns whether it got
+@@ -31,40 +18,9 @@ export function reserve(table: ResizableTable, count: number): boolean {
+     return true;
+ }
+ 
+-/**
+- * The columns of a trait: of the table that the world has as this trait, or of the entities with it, which are in a single table. This
+- * is the same object after adding more rows, which can replace the arrays in it.
+- */
++/** The columns of a table. This is the same object after adding more rows, which can replace the arrays in it. */
+ export function columnsOf<T extends Trait>(world: World, trait: T): ColumnsOf<T> {
+-    // A trait that is a table has a function that makes it, and one of entities has fields.
+-    if (typeof trait.schema === 'function') return (world.get(trait) as ResizableTable).columns as ColumnsOf<T>;
+-    return world.query(trait).tables()[0].table.columns as ColumnsOf<T>;
+-}
+-
+-/** The entities of a trait that is in a single table, by row. This is the same array after spawning more. */
+-export function entitiesOf(world: World, trait: Trait): readonly Entity[] {
+-    return world.query(trait).tables()[0].archetype.entities;
+-}
+-
+-/** Looks up the row of an entity in the table of a trait. This is the same object after spawning more. */
+-export function rowsByEntity(world: World, trait: Trait) {
+-    return world.query(trait).select(Row);
+-}
+-
+-export type RowsByEntity = ReturnType<typeof rowsByEntity>;
+-
+-/**
+- * Spawns entities with `traits` until there are at least `count`. Returns whether it did, and then the columns can have new arrays.
+- *
+- * At least doubles them, so that they don't get new arrays every time. There can be space for more than there are entities, but
+- * only what entities have is kept.
+- */
+-export function reserveEntities(world: World, count: number, ...traits: Trait[]): boolean {
+-    const rows = world.query(traits[0]).length;
+-    if (rows >= count) return false;
+-    const end = Math.max(count, rows * 2);
+-    for (let i = rows; i < end; i++) world.spawn(...(traits as ConfigurableTrait[]));
+-    return true;
++    return (world.get(trait) as ResizableTable).columns as ColumnsOf<T>;
+ }
+ 
+ /** The columns of each trait in a list. */
+diff --git a/koota/tests/crowd.ts b/koota/tests/crowd.ts
+index 61d2525..f0bb89e 100644
+--- a/koota/tests/crowd.ts
++++ b/koota/tests/crowd.ts
+@@ -32,7 +32,7 @@ import {
+ import { createNearestPoly } from '../src/query/closest';
+ import { DEFAULT_FILTER } from '../src/query/filter';
+ import { findRandomPoint, findRandomPointAroundCircle } from '../src/query/random';
+-import { refsToArray } from '../src/shared/lists';
++import { nameOf, namesOf } from './names';
+ import type { Sections } from './parity';
+ 
+ type Random = () => number;
+@@ -135,11 +135,11 @@ export function runCrowd(
+             );
+             if (update % 5 > 0) continue;
+             const corridor = agent.get(Corridor)!;
+-            out.add('paths', ...corridor.position, ...corridor.target, corridor.path.length, ...refsToArray(corridor.path));
++            out.add('paths', ...corridor.position, ...corridor.target, corridor.path.length, ...namesOf(world, corridor.path));
+             const corners = agent.get(Corners)!;
+             for (let i = 0; i < corners.count; i++) {
+                 const isOffMesh = (corners.flags[i] & 1) !== 0;
+-                out.add('paths', ...corners.positions.slice(i * 3, i * 3 + 3), corners.refs[i], +isOffMesh);
++                out.add('paths', ...corners.positions.slice(i * 3, i * 3 + 3), nameOf(world, corners.refs[i]), +isOffMesh);
+             }
+             const first = ranges[slot * 2];
+             const end = ranges[slot * 2 + 1];
+diff --git a/koota/tests/names.ts b/koota/tests/names.ts
+new file mode 100644
+index 0000000..3690ecb
+--- /dev/null
++++ b/koota/tests/names.ts
+@@ -0,0 +1,49 @@
++import type { Entity, World } from 'koota';
++import { navMeshOf } from '../src/nav-mesh/tables';
++import { Node, OffMeshConnection, PartOf, Tile } from '../src/nav-mesh/traits';
++import type { RefList } from '../src/shared/lists';
++
++/** The names of the nodes of each world, by entity. The names of removed nodes stay, because paths can still have them. */
++const worlds = new WeakMap<World, Map<number, number>>();
++
++/**
++ * Gives every node of a world the number that navcat uses as its reference, to compare results. It is made of the row, of whether the node
++ * is an off-mesh connection, and of how many tiles there were before at the same place. Call this before the nav mesh is made.
++ */
++export function nameNodes(world: World): World {
++    const names = new Map<number, number>();
++    const sequences = new Map<string, number>();
++    worlds.set(world, names);
++    world.onAdd(Tile, (tile) => {
++        const { x, y, layer, order } = navMeshOf(world).tilePositions;
++        const { row } = tile.get(Tile)!;
++        // The first tile of a new nav mesh.
++        if (order[row] === 0) sequences.clear();
++        const key = `${x[row]},${y[row]},${layer[row]}`;
++        sequences.set(key, (sequences.get(key) ?? -1) + 1);
++    });
++    world.onAdd(PartOf, (node, owner) => {
++        const { row } = node.get(Node)!;
++        const connection = owner.get(OffMeshConnection);
++        if (connection) {
++            names.set(node, connection.sequence * 2 ** 32 + row * 2 + 1);
++            return;
++        }
++        const { x, y, layer } = navMeshOf(world).tilePositions;
++        const tile = owner.get(Tile)!.row;
++        names.set(node, sequences.get(`${x[tile]},${y[tile]},${layer[tile]}`)! * 2 ** 32 + row * 2);
++    });
++    return world;
++}
++
++/** The number that navcat has for a node, or -1. */
++export function nameOf(world: World, node: Entity | number): number {
++    if (node === -1) return -1;
++    const name = worlds.get(world)!.get(node);
++    if (name === undefined) throw new Error(`${node} was never a node`);
++    return name;
++}
++
++export function namesOf(world: World, list: RefList): number[] {
++    return Array.from(list.refs.subarray(0, list.length), (node) => nameOf(world, node));
++}
+diff --git a/koota/tests/parity.test.ts b/koota/tests/parity.test.ts
+index 3ffff99..a1a9f00 100644
+--- a/koota/tests/parity.test.ts
++++ b/koota/tests/parity.test.ts
+@@ -16,6 +16,7 @@ import { generateSoloNavMesh, generateTiledNavMesh, type NavMeshOptions } from '
+ import { addTile, removeTile } from '../src/nav-mesh/nav-mesh';
+ import { runCrowd, runObstacleAvoidance, runStackedCrowd } from './crowd';
+ import { addShapes, generate, type Options } from './generation';
++import { nameNodes } from './names';
+ import { Sections } from './parity';
+ import { churn, getTileData, recordNavMesh, runQueries } from './queries';
+ 
+@@ -32,7 +33,7 @@ test.for([
+     ['nav-test', { borderSize: 0, tileSize: 0 }, 1],
+     ['nav-test-tiled', { borderSize: 4, tileSize: 32 }, 4],
+ ] as const)('%s', ([name, options, seed]) => {
+-    const world = createWorld();
++    const world = nameNodes(createWorld());
+     check(name, (out) => {
+         generate(out, world, navTest, options);
+         runQueries(out, world, seed, 150);
+@@ -60,7 +61,7 @@ test.for<[string, Partial<Options>]>([
+         { cellSize: 0.05, cellHeight: 0.05, radius: 3, climb: 8, height: 12, sampleDistance: 0.3, sampleMaxError: 0.05 },
+     ],
+ ])('%s', ([name, options]) => {
+-    check(name, (out) => generate(out, createWorld(), navTest, options));
++    check(name, (out) => generate(out, nameNodes(createWorld()), navTest, options));
+ });
+ 
+ test('nav-test-areas', () => {
+@@ -92,7 +93,7 @@ test('nav-test-areas', () => {
+         medianFilterWalkableArea(world);
+     };
+     check('nav-test-areas', (out) => {
+-        const world = createWorld();
++        const world = nameNodes(createWorld());
+         generate(out, world, navTest, { edit, tessellation: TESSELLATE_ALL });
+         runQueries(out, world, 7, 60);
+     });
+@@ -110,7 +111,7 @@ test.for([1, 2, 3, 4, 5, 6])('boxes-%d', (seed) => {
+         editSolid: (world) => addShapes(world, rand),
+     };
+     check(`boxes-${seed}`, (out) => {
+-        const world = createWorld();
++        const world = nameNodes(createWorld());
+         generate(out, world, createBoxes(seed, 15 * seed), options);
+         runQueries(out, world, seed + 200, 60);
+     });
+@@ -140,7 +141,7 @@ test('blocks', () => {
+         out.addAll('merged-positions', merged.positions);
+         out.addAll('merged-indices', merged.indices);
+         // What a build leaves in the world must not reach the next one.
+-        const world = createWorld();
++        const world = nameNodes(createWorld());
+         for (const [name, { positions, indices }] of Object.entries(scenes)) {
+             generateSoloNavMesh(world, positions, indices, OPTIONS);
+             recordNavMesh(out, `${name}/solo`, world);
+@@ -153,13 +154,13 @@ test('blocks', () => {
+ test('obstacle-avoidance', () => check('obstacle-avoidance', (out) => runObstacleAvoidance(out, 14, 2000)));
+ 
+ test('crowd-stacked', () => {
+-    const world = createWorld();
++    const world = nameNodes(createWorld());
+     generateSoloNavMesh(world, navTest.positions, navTest.indices, OPTIONS);
+     check('crowd-stacked', (out) => runStackedCrowd(out, world));
+ });
+ 
+ test('crowd', () => {
+-    const world = createWorld();
++    const world = nameNodes(createWorld());
+     generateSoloNavMesh(world, navTest.positions, navTest.indices, OPTIONS);
+     check('crowd', (out) => {
+         churn(out, world, 11);
+@@ -169,7 +170,7 @@ test('crowd', () => {
+ 
+ test('crowd-changing-tiles', () => {
+     const scene = createBoxes(9, 80);
+-    const world = createWorld();
++    const world = nameNodes(createWorld());
+     generateTiledNavMesh(world, scene.positions, scene.indices, TILED_OPTIONS);
+     const removed = getTileData(world).filter((_, i) => i % 3 === 1);
+     check('crowd-changing-tiles', (out) => {
+diff --git a/koota/tests/queries.ts b/koota/tests/queries.ts
+index 08fb2b0..1e4f04b 100644
+--- a/koota/tests/queries.ts
++++ b/koota/tests/queries.ts
+@@ -6,7 +6,7 @@ import { addOffMeshConnection, removeOffMeshConnection } from '../src/nav-mesh/c
+ import { addTile, getFlags, removeTile } from '../src/nav-mesh/nav-mesh';
+ import { navMeshOf } from '../src/nav-mesh/tables';
+ import type { TileData } from '../src/nav-mesh/tile';
+-import { Attached, Complete, InProgress, RowsInUse, TileSource, Unreachable } from '../src/nav-mesh/traits';
++import { Attached, Complete, InProgress, RowsInUse, TileSources, Unreachable } from '../src/nav-mesh/traits';
+ import {
+     createClosestPoint,
+     createNearestPoly,
+@@ -42,42 +42,43 @@ import {
+ import { createSurfaceMove, moveAlongSurface } from '../src/query/surface';
+ import { createRefList, refsToArray, setRefs } from '../src/shared/lists';
+ import { columnsOf } from '../src/shared/tables';
++import { nameOf, namesOf } from './names';
+ import type { Sections } from './parity';
+ 
+ const bool = (v: unknown) => (v ? 1 : 0);
+ 
+ /** What the tiles of a nav mesh were made from. */
+ export function getTileData(world: World): TileData[] {
+-    return columnsOf(world, TileSource)
+-        .data.slice(0, world.get(RowsInUse)!.tiles)
++    return columnsOf(world, TileSources)
++        .data.slice(0, world.get(RowsInUse)!.tiles.count)
+         .filter((data) => data !== null);
+ }
+ 
+ export function recordNavMesh(out: Sections, section: string, world: World) {
+-    const { refs: nodeRefs, areas, nodeLinks, links } = navMeshOf(world);
+-    const { ref: refs } = nodeRefs;
+-    for (let index = 0; index < world.get(RowsInUse)!.nodes; index++) {
++    const { nodes, areas, nodeLinks, links } = navMeshOf(world);
++    const { entity: refs } = nodes;
++    for (let index = 0; index < world.get(RowsInUse)!.nodes.count; index++) {
+         if (refs[index] === -1) {
+             out.add(section, -1);
+             continue;
+         }
+         const first = nodeLinks.range[index * 2];
+         const count = nodeLinks.range[index * 2 + 1];
+-        out.add(section, refs[index], areas.area[index], areas.flags[index] >>> 0, count);
++        out.add(section, nameOf(world, refs[index]), areas.area[index], areas.flags[index] >>> 0, count);
+         for (let link = first; link < first + count; link++) {
+             const packed = links.edge[link];
+-            const to = refs[links.to[link]];
++            const to = nameOf(world, refs[links.to[link]]);
+             out.add(section, to, packed & 0xff, (packed >>> 8) & 0xff, (packed >>> 16) & 0xff, packed >>> 24);
+         }
+     }
+ }
+ 
+-function addPoints(out: Sections, section: string, points: PathPoints) {
++function addPoints(out: Sections, section: string, world: World, points: PathPoints) {
+     for (let i = 0; i < points.length; i++) {
+         const isOffMesh = bool(points.flags[i] & POINT_OFF_MESH);
+         // The TypeScript implementation has 1 for the end, and 2 for the start of an off-mesh connection.
+         const flags = points.flags[i] & POINT_END ? 1 : isOffMesh * 2;
+-        out.add(section, ...readPoint([0, 0, 0], points, i), isOffMesh, flags, points.refs[i]);
++        out.add(section, ...readPoint([0, 0, 0], points, i), isOffMesh, flags, nameOf(world, points.refs[i]));
+     }
+ }
+ 
+@@ -91,20 +92,27 @@ export function runQueries(out: Sections, world: World, seed: number, count: num
+         passes: (nav, ref) => (getFlags(nav, ref) & 1) !== 0,
+         cost(_, a, b, previous, current, next) {
+             const d = Math.sqrt((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 + (b[2] - a[2]) ** 2);
+-            return d * (1 + ((current >>> 1) % 3) + (previous === -1 ? 0.25 : 0) + (next === -1 ? 0.5 : 0));
++            return d * (1 + ((nameOf(world, current) >>> 1) % 3) + (previous === -1 ? 0.25 : 0) + (next === -1 ? 0.5 : 0));
+         },
+     });
+     const addNodePath = (section: string, isFound: boolean, path: NodePath) => {
+         out.add(section, bool(isFound));
+-        if (isFound) out.add(section, bool(path.complete), path.nodes.length, ...refsToArray(path.nodes));
++        if (isFound) out.add(section, bool(path.complete), path.nodes.length, ...namesOf(world, path.nodes));
+     };
+     const addPath = (section: string, error: string | null, path: Path, withEnds: boolean) => {
+         out.add(section, bool(error === null));
+         if (error !== null) return;
+         out.add(section, bool(path.complete));
+-        if (withEnds) out.add(section, path.start.ref, path.end.ref, ...path.start.position, ...path.end.position);
++        if (withEnds)
++            out.add(
++                section,
++                nameOf(world, path.start.ref),
++                nameOf(world, path.end.ref),
++                ...path.start.position,
++                ...path.end.position,
++            );
+         out.add(section, path.points.length);
+-        addPoints(out, section, path.points);
++        addPoints(out, section, world, path.points);
+     };
+ 
+     for (let i = 0; i < count; i++) {
+@@ -113,16 +121,16 @@ export function runQueries(out: Sections, world: World, seed: number, count: num
+         const b = createNearestPoly();
+         const hasA = findRandomPoint(a, world, filter, rand);
+         const hasB = findRandomPoint(b, world, filter, rand);
+-        if (hasA) out.add('random-point', 1, a.ref, ...a.position);
++        if (hasA) out.add('random-point', 1, nameOf(world, a.ref), ...a.position);
+         else out.add('random-point', 0);
+-        if (hasB) out.add('random-point', 1, b.ref, ...b.position);
++        if (hasB) out.add('random-point', 1, nameOf(world, b.ref), ...b.position);
+         else out.add('random-point', 0);
+         if (!hasA || !hasB) continue;
+         const [x, y, z] = a.position;
+         const near: Vec3 = [x + (rand() - 0.5) * 4, y + (rand() - 0.5), z + (rand() - 0.5) * 4];
+         const found = createNearestPoly();
+         const addFound = (section: string, isFound: boolean) =>
+-            isFound ? out.add(section, 1, found.ref, ...found.position) : out.add(section, 0);
++            isFound ? out.add(section, 1, nameOf(world, found.ref), ...found.position) : out.add(section, 0);
+         const radius = 0.2 + rand() * 3;
+         addFound('random-point-around', findRandomPointAroundCircle(found, world, a.ref, a.position, radius, filter, rand));
+ 
+@@ -132,7 +140,7 @@ export function runQueries(out: Sections, world: World, seed: number, count: num
+         const box: Box3 = [near[0] - 2, near[1] - 1, near[2] - 2, near[0] + 2, near[1] + 1, near[2] + 2];
+         const polys = createRefList();
+         queryPolygons(polys, world, box, filter);
+-        out.add('query-polygons', polys.length, ...refsToArray(polys));
++        out.add('query-polygons', polys.length, ...namesOf(world, polys));
+ 
+         const closest = createClosestPoint();
+         const isPoly = getClosestPointOnPoly(closest, world, b.ref, near);
+@@ -147,21 +155,27 @@ export function runQueries(out: Sections, world: World, seed: number, count: num
+             const isMoved = moveAlongSurface(move, world, a.ref, a.position, target, filter);
+             out.add('move-along-surface', bool(isMoved));
+             if (isMoved) {
+-                out.add('move-along-surface', move.ref, ...move.position, move.visited.length, ...refsToArray(move.visited));
++                out.add(
++                    'move-along-surface',
++                    nameOf(world, move.ref),
++                    ...move.position,
++                    move.visited.length,
++                    ...namesOf(world, move.visited),
++                );
+             }
+             const plain = createRaycastResult();
+             raycast(plain, world, a.ref, a.position, target, filter);
+             const costs = createRaycastResult();
+             raycastWithCosts(costs, world, a.ref, a.position, target, filter, b.ref);
+             for (const r of [plain, costs]) {
+-                out.add('raycast', r.t, ...r.hitNormal, r.hitEdge, r.pathCost, r.path.length, ...refsToArray(r.path));
++                out.add('raycast', r.t, ...r.hitNormal, r.hitEdge, r.pathCost, r.path.length, ...namesOf(world, r.path));
+             }
+         }
+ 
+         const hood = createRefList();
+         const isValid = findLocalNeighbourhood(hood, world, a.ref, a.position, 0.5 + rand() * 3, filter);
+         out.add('local-neighbourhood', bool(isValid));
+-        if (isValid) out.add('local-neighbourhood', hood.length, ...refsToArray(hood));
++        if (isValid) out.add('local-neighbourhood', hood.length, ...namesOf(world, hood));
+         for (const withPortals of [false, true]) {
+             const walls = createWallSegments();
+             const hasWalls = getWallSegments(walls, world, a.ref, filter, withPortals);
+@@ -169,22 +183,22 @@ export function runQueries(out: Sections, world: World, seed: number, count: num
+             if (!hasWalls) continue;
+             out.add('wall-segments', walls.length);
+             out.addAll('wall-segments', walls.positions, walls.length * 6);
+-            out.addAll('wall-segments', walls.refs, walls.length);
++            out.add('wall-segments', ...namesOf(world, walls));
+         }
+ 
+         const nodePath = createNodePath();
+         addNodePath('node-path', findNodePath(nodePath, world, a.ref, b.ref, a.position, b.position, filter), nodePath);
+         const navMesh = navMeshOf(world);
+-        const { ref: refs } = navMesh.refs;
++        const { entity: refs } = navMesh.nodes;
+         const { node, state, flags, cost, total, parent, position } = navMesh.visits;
+         const visits = Array.from({ length: navMesh.searches.count[MAIN_SEARCH] }, (_, visit) => [
+-            refs[node[visit]],
++            nameOf(world, refs[node[visit]]),
+             state[visit],
+             bool(flags[visit] & OPEN),
+             bool(flags[visit] & CLOSED),
+             cost[visit],
+             total[visit],
+-            parent[visit] === -1 ? -1 : refs[node[parent[visit]]],
++            parent[visit] === -1 ? -1 : nameOf(world, refs[node[parent[visit]]]),
+             ...position.subarray(visit * 3, visit * 3 + 3),
+         ]);
+         visits.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+@@ -213,9 +227,9 @@ export function runQueries(out: Sections, world: World, seed: number, count: num
+             const isFinished = isPartial
+                 ? finishPartialSearch(path, world, search, nodePath.nodes)
+                 : finishSlicedSearch(path, world, search);
+-            releaseSlicedSearch(search);
++            releaseSlicedSearch(world, search);
+             out.add('sliced', bool(isFinished));
+-            if (isFinished) out.add('sliced', path.nodes.length, ...refsToArray(path.nodes));
++            if (isFinished) out.add('sliced', path.nodes.length, ...namesOf(world, path.nodes));
+         }
+ 
+         const broken = createRefList();
+@@ -232,7 +246,7 @@ export function runQueries(out: Sections, world: World, seed: number, count: num
+                     out.add('straight-path', bool(isFound));
+                     if (!isFound) continue;
+                     out.add('straight-path', bool(straight.partial), bool(straight.maxPointsReached), straight.points.length);
+-                    addPoints(out, 'straight-path', straight.points);
++                    addPoints(out, 'straight-path', world, straight.points);
+                 }
+             }
+         }
+@@ -248,7 +262,7 @@ export function runQueries(out: Sections, world: World, seed: number, count: num
+         }
+         if (i % 16 === 0) {
+             const { reachable, unreachable } = floodFill(world, [a.ref]);
+-            out.add('flood-fill', reachable.length, ...reachable, ...unreachable);
++            out.add('flood-fill', reachable.length, ...[...reachable, ...unreachable].map((node) => nameOf(world, node)));
+         }
+     }
+ }
+diff --git a/koota/tests/worlds.test.ts b/koota/tests/worlds.test.ts
+index 84e55c2..ec7ffc5 100644
+--- a/koota/tests/worlds.test.ts
++++ b/koota/tests/worlds.test.ts
+@@ -18,10 +18,12 @@ import {
+     DEFAULT_FILTER,
+     Failed,
+     findNearestPoly,
++    findNodePath,
+     findPath,
+     finishSlicedSearch,
+     generateSoloNavMesh,
+     generateTiledNavMesh,
++    getFlags,
+     InProgress,
+     isValid,
+     Motion,
+@@ -32,6 +34,7 @@ import {
+     raycast,
+     removeTile,
+     Separation,
++    setFlags,
+     startSlicedSearch,
+     TileGrid,
+     takeSlicedSearch,
+@@ -42,10 +45,11 @@ import {
+ import { addSpan, createHeightfield, sortSpans } from '../src/generate/heightfield';
+ import { Cells, SolidSpans } from '../src/generate/traits';
+ import { navMeshOf } from '../src/nav-mesh/tables';
+-import { Faces, Links, NodeRef, Points, TileBounds, Visits } from '../src/nav-mesh/traits';
++import { Faces, Links, Node, Nodes, Points, TileBounds, Visits } from '../src/nav-mesh/traits';
+ import { ANY_FILTER } from '../src/query/filter';
+ import { makeLoops } from '../src/query/loops';
+ import { columnsOf, overTables, reserve } from '../src/shared/tables';
++import { nameNodes } from './names';
+ import { Sections } from './parity';
+ import { getTileData, recordNavMesh } from './queries';
+ 
+@@ -82,7 +86,7 @@ function serialize(world: World) {
+ }
+ 
+ function inNewWorld(size: number, heights: number[]) {
+-    const world = createWorld();
++    const world = nameNodes(createWorld());
+     buildFloors(world, size, heights);
+     const result = serialize(world);
+     world.destroy();
+@@ -90,7 +94,7 @@ function inNewWorld(size: number, heights: number[]) {
+ }
+ 
+ test('a build leaves nothing behind for the next one', () => {
+-    const world = createWorld();
++    const world = nameNodes(createWorld());
+     const small = inNewWorld(6, [0]);
+     const large = inNewWorld(14, [0, 3, 6]);
+     expect(large).not.toBe(small);
+@@ -142,6 +146,37 @@ test('searches fail when their nav mesh is replaced', () => {
+     world.destroy();
+ });
+ 
++test('a reference is not valid for what replaces its node', () => {
++    const world = createWorld();
++    buildFloors(world, 14, [0]);
++    const [before, after] = [createNearestPoly(), createNearestPoly()];
++    const find = (out: typeof before) => findNearestPoly(out, world, [1, 0, 1], [1, 1, 1], ANY_FILTER);
++    const rowOf = (ref: typeof before.ref) => ref.get(Node)!.row;
++
++    // A tile that takes the place and the rows of another one, and then a whole nav mesh.
++    const replacements = [() => addTile(world, removeTile(world, 0, 0, 0)!), () => buildFloors(world, 14, [0])];
++    for (const replace of replacements) {
++        find(before);
++        const row = rowOf(before.ref);
++        setFlags(world, before.ref, 5);
++        expect(getFlags(world, before.ref)).toBe(5);
++        const nodes = world.query(Node).length;
++        replace();
++        find(after);
++        expect(after.position).toEqual(before.position);
++        expect(isValid(world, after.ref)).toBe(true);
++        expect(world.query(Node).length).toBe(nodes);
++
++        expect(row).toBeLessThan(nodes);
++        expect(isValid(world, before.ref)).toBe(false);
++        expect(setFlags(world, before.ref, 7)).toBe(false);
++        expect(findNodePath(createNodePath(), world, before.ref, after.ref, after.position, after.position, ANY_FILTER)).toBe(
++            false,
++        );
++    }
++    world.destroy();
++});
++
+ test('a crowd can be empty, off the nav mesh, or lose the nav mesh', () => {
+     const world = createWorld();
+     buildFloors(world, 6, [0]);
+@@ -274,7 +309,7 @@ test('queries see the tiles that are added after the tables have grown', () => {
+     // This can only be attached when the first and the last tile are there. Until then every new tile looks for its ends.
+     const connection = { start: first, end: last, radius: 0.3, bidirectional: true, flags: 1, area: 0 };
+     const attached = addOffMeshConnection(world, connection);
+-    const tables = [NodeRef, Points, Links, Visits, TileBounds] as const;
++    const tables = [Nodes, Points, Links, Visits, TileBounds] as const;
+     const arrays = () => tables.map((trait) => Object.values(columnsOf(world, trait))[0]);
+     const growths = tables.map(() => 0);
+ 
+-- 
+2.43.0
+
