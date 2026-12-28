@@ -108,7 +108,7 @@ world.query(IsDevtoolsHovered, Position).each((position) => {
 
 ## Settings
 
-Press `Alt+M` (`⌥M` on a Mac) to minimize the panel, and drag its corner to resize it. In its settings you can pick your editor, change the scale or stop recording systems. Your browser remembers what you pick.
+Press `Alt+M` (`⌥M` on a Mac) to minimize the panel, and drag its corner to resize it. A wide panel shows a page beside its list, and you can drag the line between them. In its settings you can pick your editor, change the scale or stop recording systems. Your browser remembers what you pick.
 
 Options set the defaults for everyone on the project.
 

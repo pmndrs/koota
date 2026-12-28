@@ -34,9 +34,38 @@
 
 /* A full split fits 188px for the list and 220px for the page, plus the panel borders. */
 .half {
-  flex: 0 0 clamp(220px, 60%, 100% - 188px);
+  flex: 0 0 var(--side, clamp(220px, 60%, 100% - 188px));
 }
 
 .part {
-  flex: 0 0 min(100% - 188px, max(240px, 40%));
+  flex: 0 0 var(--side, min(100% - 188px, max(240px, 40%)));
+}
+
+/* Easier to grab than the line it is on. It lights up once the mouse rests on it. */
+.divider {
+  position: absolute;
+  inset: 0 auto 0 -3px;
+  z-index: 1;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.divider::before {
+  content: '';
+  position: absolute;
+  inset: 0 3px 0 1px;
+  background: var(--text-muted);
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+
+.divider:hover::before {
+  opacity: 1;
+  transition-delay: 0.2s;
+}
+
+.divider:active::before {
+  opacity: 1;
+  transition-delay: 0s;
 }

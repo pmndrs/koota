@@ -31,6 +31,7 @@ export const keptSettings = createKept<{
   editor: Editor;
   scale: number;
   size: { width: number; height: number };
+  divider: { list: number | null; graph: number | null };
   recordsSystems: boolean;
   splitsGraphs: boolean;
 }>('settings', () => localStorage);

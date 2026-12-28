@@ -4,7 +4,7 @@ import { getScreen, getStart, getTab, isInspecting, readTrail } from '../../navi
 import { ScreenMemory, ShowsWorld, type Tab } from '../../navigation/traits';
 import { panelActions } from '../../panel/actions';
 import { getPanel } from '../../panel/panel';
-import { IsOpen, IsRoomy, Scale, Size } from '../../panel/traits';
+import { Divider, IsOpen, IsRoomy, Scale, Size } from '../../panel/traits';
 import { getInspectedWorld } from '../../worlds/inspected-world';
 import { AppWorldContext } from './app-world';
 import { Header } from './header';
@@ -96,6 +96,8 @@ function Screens(): Child {
   const world = getDevtools();
   const panel = getPanel(world);
   const isAtStart = () => getStart(world) === panel;
+  const { moveDivider } = panelActions(world);
+  const getSide = () => (isDrawing(world) ? 'graph' : 'list');
 
   /** Slides from one page to the next that it leads to. */
   const Pages = (path: () => string) => {
@@ -110,7 +112,22 @@ function Screens(): Child {
 
   return when(
     () => isSplit(world),
-    () => Split(Start, () => Side(Pages)),
+    () =>
+      Split(
+        {
+          width: () => world.get(panel, Divider)![getSide()],
+          // Only a list can do with room for names.
+          minWidth: () =>
+            isDrawing(world) || getScreen(world, getStart(world)) === ShowsWorld ? 188 : 120,
+          onResize: (width, isDone) => {
+            moveDivider(getSide(), width);
+            invalidate();
+            if (isDone) keptSettings.keep({ divider: world.get(panel, Divider)! });
+          },
+        },
+        Start,
+        () => Side(Pages)
+      ),
     () => Pages(() => getTab(world))
   );
 }

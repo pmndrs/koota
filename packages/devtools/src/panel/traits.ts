@@ -13,6 +13,12 @@ export const IsRoomy = trait();
 /** There is room for a page beside anything. */
 export const IsWide = trait();
 
+/**
+ * How wide a list and a graph are beside a page, in the panel's own pixels. Without a width they have
+ * a share of the panel.
+ */
+export const Divider = trait({ list: null as number | null, graph: null as number | null });
+
 export const IsOpen = trait();
 /** Only the tab on screen is left of the panel. */
 export const IsMinimized = trait();

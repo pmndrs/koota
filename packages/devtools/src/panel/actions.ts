@@ -1,6 +1,6 @@
 import { createActions } from '@koota/core';
 import { getPanel } from './panel';
-import { IsRoomy, IsMinimized, IsOpen, IsWide, Scale, Size } from './traits';
+import { Divider, IsRoomy, IsMinimized, IsOpen, IsWide, Scale, Size } from './traits';
 
 export const panelActions = createActions((world) => ({
   setScale: (value: number) => world.set(getPanel(world), Scale, { value }),
@@ -14,6 +14,8 @@ export const panelActions = createActions((world) => ({
     if (width < 410) world.remove(panel, IsWide);
     else world.add(panel, IsWide);
   },
+  moveDivider: (side: 'list' | 'graph', width: number | null) =>
+    world.set(getPanel(world), Divider, { [side]: width }),
   open: () => world.add(getPanel(world), IsOpen),
   toggle: () => {
     const panel = getPanel(world);

@@ -6,7 +6,7 @@ import { navigationActions } from './navigation/actions';
 import { subscribeScreenClose } from './navigation/systems';
 import { Screen, ScreenMemory, type Tab, Trail } from './navigation/traits';
 import { panelActions } from './panel/actions';
-import { IsMinimized, IsOpen, Panel, Scale, Size } from './panel/traits';
+import { Divider, IsMinimized, IsOpen, Panel, Scale, Size } from './panel/traits';
 import { sourceActions } from './source/actions';
 import type { Editor } from './source/editors';
 import { recordingActions } from './systems/actions';
@@ -20,6 +20,7 @@ interface WorldOptions {
   editor?: Editor;
   scale?: number;
   size?: { width: number; height: number };
+  divider?: { list: number | null; graph: number | null };
   recordsSystems?: boolean;
   splitsGraphs?: boolean;
 }
@@ -36,13 +37,14 @@ export function createWorld(
     editor,
     scale = 1,
     size,
+    divider,
     recordsSystems = true,
     splitsGraphs = true,
   }: WorldOptions = {}
 ): World {
   const world = createIsolatedWorld();
   const visibility = isOpen ? IsOpen : IsMinimized;
-  const panel = [Panel, Scale({ value: scale }), Size, visibility];
+  const panel = [Panel, Scale({ value: scale }), Size, Divider(divider), visibility];
   world.spawn(...panel, AppWorlds, Screen, ScreenMemory, Trail, Pointer);
   if (size) panelActions(world).resize(size);
   if (editor) sourceActions(world).pickEditor(editor);
