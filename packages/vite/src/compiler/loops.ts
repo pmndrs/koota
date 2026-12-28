@@ -265,39 +265,38 @@ function compileLoop(c: Compilation, loop: ForStatement, start: number) {
   if (!looksUp(indices, given, state, variables)) return false;
 
   const index = header.id.name;
-  const { prefix } = emit;
+  // A name of the module that is never assigned keeps its value, so that is made part of the code.
+  const isConstant = ({ defs: [def] }: Variable) =>
+    def?.type === 'ImportBinding' ||
+    (def?.type === 'Variable' &&
+      def.parent.kind === 'const' &&
+      variables.get(def.name)?.scope.type === 'module');
+  const constants = kept.filter(isConstant).map(({ name }) => ({ name, from: name }));
   const inputs = [
     ...state.map(({ name }) => ({ name, from: name })),
-    ...kept.map(({ name }) => ({ name, from: name })),
+    ...kept.filter((value) => !isConstant(value)).map(({ name }) => ({ name, from: name })),
     ...taken,
   ];
-  const slot = (i: number) => `${prefix}v${i}`;
   const list = [...arrays.values()];
   let code = original.slice(...loop.body.range!);
   const [bodyStart] = loop.body.range!;
   for (const { range, name } of body.sort((a, b) => b.range[0] - a.range[0]))
     code = code.slice(0, range[0] - bodyStart) + name + code.slice(range[1] - bodyStart);
-  const reads = [
-    ...list.map(({ name }) => `const ${name} = ${name}_;`),
-    ...inputs.map(({ name }, i) => `${i < state.length ? 'let' : 'const'} ${name} = ${slot(i)};`),
-  ];
-  const source = `return (${list.map(({ name }) => `${name}_`).join(', ')}) => {
-${inputs.length ? `let ${inputs.map((_, i) => slot(i)).join(', ')};` : ''}
-return {
-set(v) { ${inputs.map((_, i) => `${slot(i)} = v[${i}];`).join(' ')} },
-run: function ${label(loop, parents)}(${prefix}from, ${prefix}to) {
-${reads.join('\n')}
-let ${index} = ${prefix}from;
-for (; ${index} ${header.step > 0 ? '<' : '>'} ${prefix}to; ${index} += ${header.step}) ${code}
-${state.map(({ name }, i) => `${slot(i)} = ${name};`).join(' ')}
-return ${index};
-},
-get() { return [${state.map((_, i) => slot(i)).join(', ')}]; }
-};
-};`;
+  const names = (inputs: Taken[]) => inputs.map(({ name }) => name);
+  const source = {
+    name: label(loop, parents),
+    body: code,
+    index,
+    step: header.step,
+    nested,
+    arrays: names(list),
+    constants: names(constants),
+    values: names(inputs),
+    writes: state.length,
+  };
   const maker = emit.lift(
     start,
-    `${emit.helper('$compiler')}.createArrayLoop(${JSON.stringify(source)}, ${nested}, ${header.step})`,
+    `${emit.helper('$compiler')}.createArrayLoop(${JSON.stringify(source)})`,
     loopStart,
     true
   );
@@ -308,7 +307,7 @@ get() { return [${state.map((_, i) => slot(i)).join(', ')}]; }
   const takes = (inputs: Taken[]) => `[${inputs.map(({ from }) => from).join(', ')}]`;
   emit.output.appendLeft(
     loopStart,
-    `{ const ${result} = ${count} >= ${long} ? ${maker}(${takes(list)}, ${takes(inputs)}, ${from}, ${end}) : undefined;
+    `{ const ${result} = ${count} >= ${long} ? ${maker}(${takes(list)}, ${takes(constants)}, ${takes(inputs)}, ${from}, ${end}) : undefined;
 if (${result}) { ${state.map(({ name }, i) => `${name} = ${result}[${i}];`).join(' ')} } else `
   );
   emit.output.appendRight(loopEnd, ' }');

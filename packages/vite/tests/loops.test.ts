@@ -109,24 +109,28 @@ it('does the same as the code it was given for any arrays, bounds and values', a
     export function hop(r, from, to, by){ let k=by; for (let i=from;i<to;i+=3){ let j=0; while (j<3){ if (k>5) break; k+=r.at[r.at[i]&7]; j++ } if (k>99) k=0; if (r.at[i]===2) i++ } return k }
     export function nest(r, from, to){ let far=0; for (let i=from;i<to;i++) for (let d=0;d<4;d++){ const v=r.v[r.at[i]+d]; if (v>far) far=v; else r.v[i]=far } return far }
     export function count(r, from, to, by){ let missing; for (let i=from;i<to;i++) if (r.v[r.at[i]]===by) missing=i; return missing }
+    export function drift(r, from, to, by){ let s=by; for (let i=from;i<to;i++){ if (i>5000) s-=0.25; r.v[r.at[i]]=s } return s }
+    export function sink(r, from, to, by){ let s=by; for (let i=from;i<to;i++) s=r.v[r.at[i]]*-0; return s }
   `;
   const plain = (await compile(source, undefined, false)).app;
   const { app, code } = await compile(source);
-  expect(loops(code)).toBe(5);
+  expect(loops(code)).toBe(7);
   let seed = 7;
   const random = (n: number) => (seed = (seed * 48271) % 0x7fffffff) % n;
   const kinds = [Int32Array, Uint8Array, Float32Array, Float64Array, Array] as any[];
   const make = () => {
     const n = [9, 700, 6000, 9000][random(4)];
-    const v = kinds[random(5)].from({ length: n }, () => random(9) - 2);
+    // Some hold fractions, which make a total one partway.
+    const share = [1, 10][random(2)];
+    const v = kinds[random(5)].from({ length: n }, () => (random(9) - 2) / share);
     const at = kinds[random(5)].from({ length: n }, () => random(n + 2) - 1);
     // Both fields can be one array.
     return random(6) === 0 ? { v, at: v } : { v, at };
   };
   // An array also keeps what is written at no index of it, as a property.
   const clone = (array: any) => {
-    const copied = Array.isArray(array) ? Object.assign([], array) : array.slice();
-    if ('undefined' in array) copied.undefined = array.undefined;
+    const copied = Array.isArray(array) ? [] : array.slice();
+    for (const key of Object.keys(array)) if (!(key in copied)) copied[key] = array[key];
     return copied;
   };
   const copy = ({ v, at }: any) => {
@@ -135,7 +139,7 @@ it('does the same as the code it was given for any arrays, bounds and values', a
   };
   const bounds = [0, 1, 600, 4097, 8192, 2.5, -3, NaN, 9500, '700', null, undefined];
   const records = Array.from({ length: 5 }, make);
-  const names = ['sum', 'shift', 'hop', 'nest', 'count'];
+  const names = ['sum', 'shift', 'hop', 'nest', 'count', 'drift', 'sink'];
   const run = (f: () => unknown) => {
     try {
       return { value: f() };
@@ -144,11 +148,11 @@ it('does the same as the code it was given for any arrays, bounds and values', a
     }
   };
   for (let k = 0; k < 6000; k++) {
-    if (random(25) === 0) records[random(5)] = make();
+    if (random(200) === 0) records[random(5)] = make();
     const record = records[random(5)];
     const expected = copy(record);
-    const [name, from, to] = [names[random(5)], bounds[random(12)], bounds[random(12)]];
-    const by = [1, 0.1, -0, true, '2', undefined, 3][random(7)];
+    const [name, from, to] = [names[random(7)], bounds[random(12)], bounds[random(12)]];
+    const by = [1, 0.1, -0, true, '2', undefined, 3, NaN, 2 ** 31 - 2, -(2 ** 31)][random(10)];
     const given = random(80) === 0 ? {} : undefined;
     const label = `${k} ${name} ${String(from)} ${String(to)} ${String(by)}`;
     expect(
@@ -162,6 +166,25 @@ it('does the same as the code it was given for any arrays, bounds and values', a
     if (record.v.length > 9000) records[records.indexOf(record)] = make();
   }
 }, 60000);
+
+it('follows a number of another module that changes', async () => {
+  const { app } = await compile(
+    `
+    import {trait} from 'koota'
+    import {scale, setScale} from './scale'
+    export const T=trait()
+    export {setScale}
+    export function sum(a, b){ let s=0; for (let i=0;i<1000;i++) s+=a[b[i]]*scale; return s }
+  `,
+    { 'scale.ts': 'export let scale=1; export const setScale=(to)=>{ scale=to }' }
+  );
+  const a = new Float32Array(1000).fill(1);
+  const b = new Int32Array(1000);
+  for (const scale of [1, 0.5, 1, 3]) {
+    app.setScale(scale);
+    for (let run = 0; run < 5; run++) expect(app.sum(a, b)).toBe(1000 * scale);
+  }
+});
 
 it('lets go of arrays that nothing else holds', async () => {
   const { setFlagsFromString } = await import('node:v8');
