@@ -344,6 +344,10 @@ const worldMethods: ThisType<World> = {
           }
           return hasIsolatedTrait(ctx, target, trait as Trait);
         }
+        // Whether an entity is alive is asked before most reads through a kept entity.
+        if (typeof target === 'number' && trait === undefined) {
+          return isEntityAlive(ctx.entityIndex, target);
+        }
         return hasOtherForm(ctx, target, trait, 1);
       },
 

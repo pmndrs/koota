@@ -142,9 +142,16 @@ function bindColumns(
   const throws = inTables && miss !== noop && !assertsEnabled;
   const test = (missing: string) => (throws ? '' : `if (${missing}) ${none}`);
   const locate = inTables
-    ? `var words = rows[p]; ${compileRowAt('words', 'o')} ${test('ta === 0')} p = ${throws ? 'ta === 0 ? -1 : ta' : 'ta'}; o = row;`
+    ? `var words = rows[p]; ${compileRowAt('words', 'o')} ${test('ta === 0')} o = row;`
     : test('(mask.table[p][o << 2] & mask.bit) === 0');
-  const [first, ...others] = names.map((_, k) => `var c${k} = s${k}[p];`);
+  const id = throws ? 'ta === 0 ? -1 : ta' : 'ta';
+  const at = inTables ? 'last' : 'p';
+  const [first, ...others] = names.map((_, k) => `var c${k} = s${k}[${at}];`);
+  // Entities read one after another are mostly in one table, so its columns are read without
+  // waiting for the row to name the table. Only a table that has the trait is remembered.
+  const guess = inTables
+    ? `if (ta !== last) { ${names.map((_, k) => `c${k} = s${k}[${k === 0 ? id : 'ta'}];`).join(' ')} if (c0 !== undefined) last = ta; }`
+    : '';
   return compileFunction(
     'store',
     'rows',
@@ -152,10 +159,11 @@ function bindColumns(
     'miss',
     `${tag}
     ${names.map((name, k) => `const s${k} = store${whole ? '' : `[${JSON.stringify(name)}]`};`).join(' ')}
+    ${inTables ? 'let last = 1;' : ''}
     return function (entity) {
       var p = (entity << 8) >>> 18, o = entity & 1023;
       ${locate}
-      ${first} ${test('c0 === undefined')} ${others.join(' ')}
+      ${inTables ? `${first} ${others.join(' ')} ${guess} ${test('c0 === undefined')}` : `${first} ${test('c0 === undefined')} ${others.join(' ')}`}
       return ${result};
     };`
   )(store, sharedRows, trait[$internal].sharedMask, miss) as Reader;

@@ -57,6 +57,45 @@ it.each(['production', 'development'])('reads fields of any entity in %s', async
   }
 });
 
+it.each(['production', 'development'])('reads entities of many kinds in turn in %s', async (mode) => {
+  vi.stubEnv('NODE_ENV', mode);
+  vi.resetModules();
+  const core = await import('@koota/core');
+  const { app, code } = await compileWith(core)(`
+    import {system, trait} from 'koota'
+    export const Stats=trait({attack:5, defense:0}), Shield=trait({block:2}), Armor=trait({weight:1})
+    export const attack=system((world, entity)=>world.has(entity) ? entity.get(Stats)?.attack ?? -1 : -2)
+    export const strict=system((world, entity)=>entity.get(Stats).attack)
+  `);
+  expect(code).toContain('createEntityReader(');
+  const world = core.createWorld();
+  const bare = world.spawn();
+  const shield = world.spawn(app.Shield);
+  const read = (entity: unknown) => app.attack(world, entity);
+  expect(() => app.strict(world, bare)).toThrow(TypeError);
+  // Enough entities of each kind that the columns of every table are replaced as they grow.
+  const kinds = [[], [app.Shield], [app.Shield, app.Armor]];
+  const entities = Array.from({ length: 3000 }, (_, i) => {
+    const entity = world.spawn(app.Stats({ attack: i }), ...kinds[i % 3]);
+    expect(read(entity)).toBe(i);
+    expect(app.strict(world, entity)).toBe(i);
+    return entity;
+  });
+  expect(entities.map(read)).toEqual(entities.map((_, i) => i));
+  for (const without of [bare, shield]) {
+    expect(read(without)).toBe(-1);
+    expect(() => app.strict(world, without)).toThrow(TypeError);
+  }
+  // A row that is used again answers for its new entity only.
+  entities[4].destroy();
+  const next = world.spawn(app.Stats({ attack: 7 }), app.Shield);
+  expect([entities[4], next, entities[2998]].map(read)).toEqual([-2, 7, 2998]);
+  entities[5].remove(app.Stats);
+  expect([entities[5], entities[8]].map(read)).toEqual([-1, 8]);
+  world.destroy();
+  expect(read(next)).toBe(-2);
+});
+
 it('reads fields in a typed module that has no query', async () => {
   const core = await import('@koota/core');
   const { app, code } = await compileWith(core)(`
