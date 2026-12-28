@@ -9,7 +9,6 @@ import {
   type TraitStorage,
   type World,
 } from '@koota/core';
-import { getStride } from '@koota/core/src/storage/schema';
 import { devtoolsTraits } from '../tags/traits';
 import type { Source } from '../source/source';
 
@@ -97,7 +96,10 @@ export function getSchemaKeys(trait: Trait): string[] {
 
 /** Whether a field always holds the same few values, such as a position. */
 export function isTupleField(trait: Trait, key: string): boolean {
-  return getStride(trait.schema, key) > 0;
+  const field = (trait.schema as Record<string, unknown>)[key];
+  // A typed field holds its default. Its class is not published, so the panel cannot ask for it.
+  const value = (field as { value?: unknown } | null | undefined)?.value ?? field;
+  return Array.isArray(value) && value.length > 0;
 }
 
 /**
