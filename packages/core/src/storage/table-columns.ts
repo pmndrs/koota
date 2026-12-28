@@ -1,4 +1,4 @@
-import { createColumn, fillColumn, getFieldStride, growColumn } from './columns';
+import { createColumn, fillColumn, getFieldStride, growColumn, takeSlots } from './columns';
 import { compileFunction } from '../compile-function';
 import { fieldDefault, NumericField } from './numeric';
 import type { Column } from './types';
@@ -79,18 +79,21 @@ export function compileTableRows(schema: Fields): TableRows {
   const keeps: string[] = [];
   const writes: string[] = [];
   let room = '';
-  Object.keys(schema).forEach((key, k) => {
+  const keys = Object.keys(schema);
+  const firstSlot = takeSlots(keys.length);
+  keys.forEach((key, k) => {
     const field = schema[key];
     const name = JSON.stringify(key);
+    const slot = firstSlot + k;
     const stride = getFieldStride(field);
     const isTyped = field instanceof NumericField;
     // A typed column without rows holds nothing, so tables can share one.
-    empty.push(createColumn(field, 0, k));
+    empty.push(createColumn(field, 0, slot));
     creates.push(`columns[${name}] = ${isTyped ? `empty[${k}]` : '[]'};`);
     binds.push(`var c${k} = columns[${name}], d${k} = schema[${name}]${isTyped ? '.value' : ''};`);
     if (isTyped) {
       room ||= `c${k}.length / ${stride}`;
-      grows.push(`var g${k} = growColumn(c${k}, schema[${name}], capacity, ${k});`);
+      grows.push(`var g${k} = growColumn(c${k}, schema[${name}], capacity, ${slot});`);
       keeps.push(`columns[${name}] = c${k} = g${k};`);
     }
     if (Array.isArray(fieldDefault(field))) {

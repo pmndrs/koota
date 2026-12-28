@@ -65,6 +65,18 @@ export function setColumnStagger(enabled: boolean) {
   columnStagger = enabled;
 }
 
+let nextSlot = 0;
+
+/**
+ * Takes slots for the columns of a table that manages its own rows. A loop can walk such tables of
+ * several traits together, so each trait gets the slots after those of the last one.
+ */
+export function takeSlots(count: number): number {
+  const first = nextSlot;
+  nextSlot += count;
+  return first;
+}
+
 /**
  * Makes a column with room for a number of rows. A tuple takes as many elements as it is long, so
  * its rows lie one after the other. The slot is the place the column has among those walked with it.
