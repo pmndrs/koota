@@ -107,7 +107,9 @@ export function createScenario(storage?: 'table' | 'sparse') {
   const drawable = world.query(R(Position, Size, Opacity));
   const drawAll = () => {
     let n = 0;
-    for (const [position, size, opacity, { count }] of drawable.tables()) {
+    for (const { table } of drawable.tables()) {
+      const [position, size, opacity] = table.columns;
+      const { count } = table;
       for (let row = 0; row < count; row++) {
         drawn[n++] = position.x[row];
         drawn[n++] = position.y[row];

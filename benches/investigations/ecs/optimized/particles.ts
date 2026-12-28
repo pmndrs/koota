@@ -45,7 +45,10 @@ export function createScenario() {
 
   const dying: Entity[] = [];
   const ageAll = () => {
-    for (const [{ frames }, { count, entities }] of aging.tables()) {
+    for (const { table, archetype } of aging.tables()) {
+      const { count, columns } = table;
+      const { frames } = columns;
+      const { entities } = archetype;
       for (let row = 0; row < count; row++) if (++frames[row] === 16) dying.push(entities[row]);
     }
     for (const entity of dying) entity.destroy();
@@ -56,7 +59,9 @@ export function createScenario() {
   const frame = () => {
     for (let i = 0; i < newborn.length; i += 2) newborn[i].add(Heat({ value: 4 }));
     for (let i = 0; i < born; i++) newborn[i] = emit(i + 0.5);
-    for (const [position, velocity, { count }] of moving.tables()) {
+    for (const { table } of moving.tables()) {
+      const [position, velocity] = table.columns;
+      const { count } = table;
       for (let row = 0; row < count; row++) {
         position.x[row] += velocity.x[row];
         position.y[row] += velocity.y[row];

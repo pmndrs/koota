@@ -55,7 +55,9 @@ const cachedWalks: Walks = (world, drawn) => {
   }
   return {
     move() {
-      for (const [position, velocity, { count }] of moving.tables()) {
+      for (const { table } of moving.tables()) {
+        const [position, velocity] = table.columns;
+        const { count } = table;
         for (let row = 0; row < count; row++) {
           position.x[row] += velocity.x[row];
           position.y[row] += velocity.y[row];
