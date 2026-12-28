@@ -309,7 +309,7 @@ function testMarked(
     if (marked === undefined) continue;
     const page = first[pageId];
     const seenPage = seen[pageId];
-    const rowPage = rows[pageId];
+    const rowPage = rows.at.subarray(pageId << 11, (pageId + 1) << 11);
     for (let words = marked[32] | 0; words !== 0; words &= words - 1) {
       const word = 31 - Math.clz32(words & -words);
       for (let bits = marked[word] | 0; bits !== 0; bits &= bits - 1) {

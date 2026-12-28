@@ -1,4 +1,4 @@
-import { compileRowLookup, readArchetypeId, readRow } from '../archetype/row-pages';
+import { compileRowLookup, readArchetypeId, readRow, type RowTable } from '../archetype/row-table';
 import {
   $held,
   $internal,
@@ -23,7 +23,7 @@ import type { EntityAccess, Schema } from './types';
  * has the trait's bit, and from the tables otherwise.
  */
 
-export function grantTableAccess(trait: Trait, rows: Uint32Array[], store: unknown, held: boolean[]) {
+export function grantTableAccess(trait: Trait, rows: RowTable, store: unknown, held: boolean[]) {
   const context = trait[$internal];
   const access = trait as EntityAccess;
   let read: EntityAccess[typeof $read];
@@ -87,22 +87,17 @@ export function resolveSharedSetValue(
 }
 
 /**
- * Reads a whole record by entity from the row pages of a space. A store of whole records has a
+ * Reads a whole record by entity from the row table of a space. A store of whole records has a
  * column for an archetype only when the archetype holds the trait.
  */
-export function readRecordIn(rows: Uint32Array[], eid: number, store: unknown) {
+export function readRecordIn(rows: RowTable, eid: number, store: unknown) {
   const id = readArchetypeId(rows, eid);
   const column = id === 0 ? undefined : (store as unknown[][])[id];
   return column === undefined ? undefined : column[readRow(rows, eid)];
 }
 
 /** Replaces a whole record by entity. */
-export function writeRecordIn(
-  rows: Uint32Array[],
-  eid: number,
-  store: unknown,
-  value: unknown
-): void {
+export function writeRecordIn(rows: RowTable, eid: number, store: unknown, value: unknown): void {
   const id = readArchetypeId(rows, eid);
   const column = id === 0 ? undefined : (store as unknown[][])[id];
   if (column === undefined) return;

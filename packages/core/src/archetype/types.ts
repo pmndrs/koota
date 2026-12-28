@@ -1,5 +1,6 @@
 import type { Entity } from '../entity/types';
 import type { ColumnSet } from '../storage/types';
+import type { RowTable } from './row-table';
 import type { ConfigurableTrait, TraitInstance } from '../trait/types';
 
 /**
@@ -86,11 +87,10 @@ export type ArchetypeSpace = {
   byId: (Archetype | undefined)[];
   free: number[];
   /**
-   * Where each entity is, by entity page: the id of its archetype and then its row there, two
-   * numbers per entity. Both are zero for an entity without a row. Every entity page a world of
-   * the space has leased has a page here, the shared empty one until a row is written.
+   * Where each entity is: the id of its archetype and then its row there, by entity id. It covers
+   * every entity page a world of the space has leased.
    */
-  rows: Uint32Array[];
+  rows: RowTable;
   /**
    * The table of each table trait used in the space, by trait id. One that left the tables keeps
    * its table here, emptied, and finds it again if it comes back.
@@ -128,7 +128,7 @@ export type ArchetypeGraph = {
   space: ArchetypeSpace;
   /** The space's archetypes by id and its rows, held here so a read skips the space. */
   byId: Archetype[];
-  rows: Uint32Array[];
+  rows: RowTable;
   /** The archetype of the entities that hold no table trait. */
   root: Archetype;
   /** The world's own archetypes, the root first. */
@@ -172,7 +172,7 @@ export type RowMarks = {
   slot: number;
   /** Counts the marks set and cleared on rows that stayed where they were. */
   changes: number;
-  rows: Uint32Array[];
+  rows: RowTable;
   byId: Archetype[];
 };
 

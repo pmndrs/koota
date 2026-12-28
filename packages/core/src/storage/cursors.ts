@@ -1,4 +1,4 @@
-import { compileRowLookup } from '../archetype/row-pages';
+import { compileRowLookup } from '../archetype/row-table';
 import { assertsEnabled } from '../build-flags';
 import { compileFunction } from '../compile-function';
 import { ENTITY_ID_MASK } from '../entity/handle';
@@ -208,11 +208,9 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
               if (length === 0) return;
               ${source.init}
               var i = 0, entity = entities[0], eid = entity & ${ENTITY_ID_MASK};
+              var ids = rows.at;
               walk: for (;;) {
-                var pg = eid >>> 10;
-                var ids = rows[pg];
-                for (;;) {
-                  var slot = (eid & 1023) << 1, tp = ids[slot], row = ids[slot + 1];
+                  var slot = eid << 1, tp = ids[slot], row = ids[slot + 1];
                   if (tp !== 0 && first[tp] !== undefined) {
                     ${source.bind}
                     for (;;) {
@@ -220,8 +218,8 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
                       visit(record, i);
                       if ((i = (i + 1) | 0) === length) break walk;
                       entity = entities[i]; eid = entity & ${ENTITY_ID_MASK};
-                      if (eid >>> 10 !== pg) continue walk;
-                      slot = (eid & 1023) << 1;
+                      ids = rows.at;
+                      slot = eid << 1;
                       if (ids[slot] !== tp) break;
                       row = ids[slot + 1];
                     }
@@ -230,12 +228,11 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
                       visit(undefined, i);
                       if ((i = (i + 1) | 0) === length) break walk;
                       entity = entities[i]; eid = entity & ${ENTITY_ID_MASK};
-                      if (eid >>> 10 !== pg) continue walk;
-                      slot = (eid & 1023) << 1;
+                      ids = rows.at;
+                      slot = eid << 1;
                       if (ids[slot] !== tp) break;
                     }
                   }
-                }
               }
             };
           };`,

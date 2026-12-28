@@ -7,6 +7,7 @@ import type {
   $sparse,
   $write,
 } from '../internal';
+import type { RowTable } from '../archetype/row-table';
 import type { Entity } from '../entity/types';
 import type { TraitAccessors } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -298,7 +299,7 @@ export type CursorCompiler = {
   ): (entities: readonly Entity[]) => void;
   /** Reads one borrowed table record per entity, in the given order. */
   createTableReader(
-    rows: Uint32Array[],
+    rows: RowTable,
     store: Store<any>,
     visit: (record: object | undefined, index: number) => void
   ): (entities: readonly Entity[]) => void;

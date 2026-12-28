@@ -115,9 +115,9 @@ export function compileTableLoop(
     walk: for (;;) {
       var pg = eid >>> 10;
       ${sparse.join(' ')}
-      var ids = rows[pg];
+      var ids = rows.at;
       for (;;) {
-        var off = eid & 1023, slot = off << 1, tp = ids[slot], row = ids[slot + 1];
+        var off = eid & 1023, slot = eid << 1, tp = ids[slot], row = ids[slot + 1];
         ${select}
         for (;;) {
           ${seek}
@@ -125,7 +125,7 @@ export function compileTableLoop(
           if ((i = (i + 1) | 0) === length) break walk;
           entity = entities[i]; eid = entity & ${ENTITY_ID_MASK};
           if (eid >>> 10 !== pg) continue walk;
-          off = eid & 1023; slot = off << 1;
+          off = eid & 1023; ids = rows.at; slot = eid << 1;
           if (ids[slot] !== tp) break;
           row = ids[slot + 1];
         }

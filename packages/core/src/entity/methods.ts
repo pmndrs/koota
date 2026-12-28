@@ -1,3 +1,4 @@
+import { readArchetypeId } from '../archetype/row-table';
 import { sharedRows } from '../archetype/space';
 import { assertsEnabled, warningsEnabled } from '../build-flags';
 import type { Subscriber } from '../hook/types';
@@ -165,14 +166,14 @@ export function installEntityMethods() {
       // $movedSparse, so V8 constant-folds all three cases without a mutable length load.
       const held = (trait as EntityAccess)[$held];
       if (held !== undefined && (trait as EntityAccess)[$movedSparse] !== true) {
-        return held[sharedRows[page][(this << 22) >>> 21]] === true;
+        return held[readArchetypeId(sharedRows, getEntityId(this))] === true;
       }
       // An identifier reads the same mask slot as its backing trait.
       const mask = trait[$internal].sharedMask;
       const byEntity = (mask.table[page][(this << 22) >>> 20] & mask.bit) !== 0;
       // An entity can hold the trait in its row only while some world keeps the trait in tables.
       if (byEntity || held === undefined || mask.tables === 0) return byEntity;
-      return held[sharedRows[page][(this << 22) >>> 21]] === true;
+      return held[readArchetypeId(sharedRows, getEntityId(this))] === true;
     },
 
     destroy(this: Entity) {

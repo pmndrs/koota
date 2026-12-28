@@ -309,4 +309,26 @@ describe('Entity', () => {
     const worldEntity = world[$internal].worldEntity!;
     expect(world.has(worldEntity)).toBe(true);
   });
+
+  it('finds the values of entities while worlds grow and are destroyed', () => {
+    const other = createWorld();
+    const entities = Array.from({ length: 3000 }, (_, i) => world.spawn(Bar({ value: i })));
+    const others = Array.from({ length: 3000 }, (_, i) => other.spawn(Bar({ value: -i }), Foo));
+    // The sort reads one entity after another, and another world grows in between.
+    const seen: number[] = [];
+    const sorted = world.query(Bar).sortBy(Bar, ({ value }) => {
+      if (value === 1500) for (let i = 0; i < 9000; i++) other.spawn(Bar);
+      return -value;
+    });
+    for (const entity of sorted) seen.push(entity.get(Bar)!.value);
+    expect(seen).toEqual(entities.map((_, i) => 2999 - i));
+    expect(others.every((entity, i) => entity.get(Bar)!.value === -i && entity.has(Foo))).toBe(true);
+
+    other.destroy();
+    const next = createWorld();
+    const fresh = Array.from({ length: 3000 }, () => next.spawn());
+    expect(fresh.some((entity) => entity.has(Bar) || entity.has(Foo))).toBe(false);
+    expect(entities.every((entity, i) => entity.get(Bar)!.value === i)).toBe(true);
+    next.destroy();
+  });
 });

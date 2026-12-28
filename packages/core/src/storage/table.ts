@@ -1,6 +1,6 @@
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { compileRowLookup } from '../archetype/row-pages';
+import { compileRowLookup } from '../archetype/row-table';
 import { compileFunction } from '../compile-function';
 import { $internal } from '../internal';
 import { createInitializer, createRowWriter, createLocatedAccessors, noop } from './accessors';

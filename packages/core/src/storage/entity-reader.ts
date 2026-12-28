@@ -1,4 +1,4 @@
-import { compileRowAt } from '../archetype/row-pages';
+import { compileRowOf } from '../archetype/row-table';
 import { sharedRows } from '../archetype/space';
 import { assertsEnabled } from '../build-flags';
 import { compileFunction } from '../compile-function';
@@ -142,7 +142,7 @@ function bindColumns(
   const throws = inTables && miss !== noop && !assertsEnabled;
   const test = (missing: string) => (throws ? '' : `if (${missing}) ${none}`);
   const locate = inTables
-    ? `var words = rows[p]; ${compileRowAt('words', 'o')} ${test('ta === 0')} o = row;`
+    ? `${compileRowOf('rows', 'entity')} ${test('ta === 0')} o = row;`
     : test('(mask.table[p][o << 2] & mask.bit) === 0');
   const id = throws ? 'ta === 0 ? -1 : ta' : 'ta';
   const at = inTables ? 'last' : 'p';

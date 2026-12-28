@@ -1,6 +1,6 @@
 import { createArchetypeGraph } from '../archetype/graph';
 import { requestGraphFragmentationReview } from '../trait/promotion';
-import { initRowPage } from '../archetype/rows';
+import { coverRowPages, createRowTable, readArchetypeId } from '../archetype/row-table';
 import { createArchetypeSpace, releaseArchetypes, sharedRows, sharedSpace } from '../archetype/space';
 import { clearSpawnPlans, createSpawnPlans } from '../entity/spawn-plan';
 import { assertsEnabled } from '../build-flags';
@@ -213,7 +213,7 @@ function hasOtherForm(
   return hasTrait(ctx, target, trait!);
 }
 
-/** Membership check for isolated worlds whose row pages are not the shared pages. */
+/** Membership check for isolated worlds whose rows are not in the shared table. */
 function hasIsolatedTrait(ctx: WorldContext, entity: Entity, trait: Trait): boolean {
   const instance = ctx.traitInstances[trait.id];
   return instance !== undefined && holdsTrait(ctx, getEntityId(entity), instance);
@@ -335,12 +335,12 @@ const worldMethods: ThisType<World> = {
             const page = (target << 8) >>> 18;
             const held = (trait as EntityAccess)[$held];
             if (held !== undefined && (trait as EntityAccess)[$movedSparse] !== true) {
-              return held[sharedRows[page][(target << 22) >>> 21]] === true;
+              return held[readArchetypeId(sharedRows, getEntityId(target))] === true;
             }
             const mask = (trait as Trait)[$internal].sharedMask;
             const byEntity = (mask.table[page][(target << 22) >>> 20] & mask.bit) !== 0;
             if (byEntity || held === undefined || mask.tables === 0) return byEntity;
-            return held[sharedRows[page][(target << 22) >>> 21]] === true;
+            return held[readArchetypeId(sharedRows, getEntityId(target))] === true;
           }
           return hasIsolatedTrait(ctx, target, trait as Trait);
         }
@@ -525,14 +525,14 @@ function initEntityPage(ctx: WorldContext, page: number) {
     ctx.pageLimit = page + 1;
     growMaskTables(ctx, ctx.pageLimit);
   }
-  initRowPage(ctx.archetypes, page);
+  coverRowPages(ctx.archetypes.rows, page + 1);
 }
 
 /** An isolated world owns its tables outright. A retained view can still refer to its stores. */
 function releaseIsolatedStores(ctx: WorldContext) {
   const graph = ctx.archetypes;
   graph.byId.length = 1;
-  graph.rows.length = 0;
+  graph.rows.at = createRowTable().at;
   graph.space.tables.clear();
   for (const trait of ctx.traits) {
     const store = ctx.traitInstances[trait.id]!.store;
