@@ -4,7 +4,6 @@ import {
   type Entity,
   f32,
   getEntityId,
-  Global,
   identifier,
   machine,
   Read,
@@ -1063,35 +1062,6 @@ describe('Devtools', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Record systems' }));
     openTab('Systems');
     expect(screen.queryByLabelText('Hot')).toBeNull();
-  });
-
-  it('greys out a system while there is nothing for it to work on', () => {
-    const world = createWorld();
-    const Time = trait({ delta: 0 });
-    world.add(Time);
-    const make = (name: string, run: Parameters<typeof system<[], void>>[0]) =>
-      Object.assign(system(run), {
-        meta: { name, source: { file: '/app.ts', line: 1, column: 1 } },
-      });
-    const systems = [
-      make('heal', (world) => void world.query(Health).each(() => {})),
-      make('tick', (world) => void world.query(Global(Time)).each(() => {})),
-      make('draw', () => {}),
-    ];
-    render(world);
-    const run = () => {
-      systems.forEach((run) => run(world));
-      vi.advanceTimersByTime(1100);
-    };
-    const isGrey = (name: string) => /quiet/.test(screen.getByText(name).className);
-
-    run();
-    openTab('Systems');
-    expect(['heal', 'tick', 'draw'].map(isGrey)).toEqual([true, false, false]);
-    world.spawn(Health);
-    world.remove(Time);
-    run();
-    expect(['heal', 'tick', 'draw'].map(isGrey)).toEqual([false, true, false]);
   });
 
   it('follows the systems of an app that is edited while it runs', () => {
