@@ -1,4 +1,5 @@
-import { $internal, type Entity, type Trait, unpackEntity, type World } from '@koota/core';
+import { $internal, type Entity, getEntityId, type Trait, type World } from '@koota/core';
+import { readArchetypeId } from '@koota/core/src/archetype/entity-rows';
 import { compareTraitNames } from '../traits/trait-info';
 
 /** The entities that hold the same table traits, in rows that sit next to each other. */
@@ -32,9 +33,8 @@ export function hasArchetype(world: World, archetype: Archetype): boolean {
 
 /** The one archetype a living entity is in. */
 export function getEntityArchetype(world: World, entity: Entity): Archetype {
-  const { entityId } = unpackEntity(entity);
   const { byId, rows } = world[$internal].archetypes;
-  return byId[rows[entityId >>> 10][(entityId & 1023) << 1]];
+  return byId[readArchetypeId(rows, getEntityId(entity))];
 }
 
 /** How many of the entities are in each archetype that any of them is in. */

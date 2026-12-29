@@ -105,15 +105,17 @@ export const clearInstances = system((world) => {
 export const sendInstances = system((world) => {
   const renderer = world.get(world.queryFirst(Renderer)!, Renderer)!;
   const nodes = world.query(R(Slide, Timing), Node);
-  for (const [{ path }, { value }, , { count }, offset] of nodes.tables()) {
+  for (const { table, offset } of nodes.tables()) {
+    const [slide, timing] = table.columns;
     const place = { start: 4 * offset, total: 4 * nodes.length };
-    renderer.write('slides', path, 4 * count, place);
-    renderer.write('nodeTimes', value, 4 * count, place);
+    renderer.write('slides', slide.path, 4 * table.count, place);
+    renderer.write('nodeTimes', timing.value, 4 * table.count, place);
   }
   const links = world.query(R(Timing), Link);
-  for (const [{ value }, , { count }, offset] of links.tables()) {
+  for (const { table, offset } of links.tables()) {
+    const [timing] = table.columns;
     const place = { start: 4 * offset, total: 4 * links.length };
-    renderer.write('linkTimes', value, 4 * count, place);
+    renderer.write('linkTimes', timing.value, 4 * table.count, place);
   }
   renderer.send();
 });
