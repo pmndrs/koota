@@ -44,6 +44,7 @@ Start with the frame, then check the parts. Each runs in its own warmed world, s
 - **Ownership** should stay level across kinds in both directions. Only the field control scans every item.
 - **Inventory** separates transfers, turnover, cascading destruction and listing.
 - **Flock** keeps six neighbors per boid. At 512 entities, fixed, settled and scattered swap 0, 4 and 16 links per frame.
+- **Nav mesh** searches a graph with data on its links while its tiles are replaced. `find routes` hops between entities, `move agents` reads one link per agent and `rebuild tiles` adds and drops links. A slowdown that the table control shares is not in the links.
 - **Scene graph** edits 1% of nodes by default and 10% in the second group. Check `Changed` and subtree traversal. Descendant visits can overlap.
 
 ### Projection and whole apps
