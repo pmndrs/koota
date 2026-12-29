@@ -357,7 +357,27 @@ export function attachEntityTrait(
         return;
       }
     }
+    attachEntityValue(ctx, entity, instance, value);
+    return;
   }
+  attachEntitySlow(ctx, entity, config);
+}
+
+/**
+ * Adds a quiet trait the caller has seen the entity lacks. The value can run code of the app as it
+ * is read, which has to find the world deferred.
+ */
+function attachEntityValue(
+  ctx: WorldContext,
+  entity: Entity,
+  instance: TraitInstance,
+  value: unknown
+) {
+  runRootCommand(ctx, addEntityTrait, entity, instance, value);
+}
+
+/** Every other add, out of line so the quiet one stays small enough to inline. */
+function attachEntitySlow(ctx: WorldContext, entity: Entity, config: ConfigurableTrait) {
   runRootCommand(ctx, applyAttachTrait, entity, config, undefined);
 }
 
@@ -376,12 +396,6 @@ export function applyAttachTrait(ctx: WorldContext, entity: Entity, config: Conf
     return;
   }
   if ((instance.masks[eid >>> 10][(eid & 1023) << 2] & instance.bitflag) !== 0) return;
-  const traitCtx = instance.context;
-  if (isTraitQuiet(instance) && traitCtx.direct && value === undefined) {
-    if (traitCtx.add !== noop) traitCtx.add(ctx, eid, instance.store, value);
-    holdEntityMembership(eid, instance);
-    return;
-  }
   addEntityTrait(ctx, entity, instance, value);
 }
 

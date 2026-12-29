@@ -21,7 +21,6 @@ import {
   clearDyingTraitMembership,
   dropQuietMembership,
   getRemovalWords,
-  holdsQuietMembership,
   joinRemovalWords,
 } from '../trait/membership';
 import { insertTrait } from '../trait/registry';
@@ -32,6 +31,7 @@ import {
   releaseReservation,
   assertAllocatedOrWorldDestroyed,
   freeEntity,
+  freeEntityAt,
   isEntityAlive,
 } from './entity-index';
 import { getEntityId } from './handle';
@@ -63,17 +63,15 @@ export function destroyEntity(ctx: WorldContext, entity: Entity) {
   else runRootCommand(ctx, applyDestroyEntity, entity, undefined, undefined);
 }
 
-/** The destroy as a command. Most entities leave by the short path and the rest by the cascade. */
-export function applyDestroyEntity(ctx: WorldContext, entity: Entity) {
-  if (!destroyQuietEntity(ctx, entity)) destroyCascade(ctx, entity);
-}
-
 /**
- * An entity that nobody follows can release its row and id directly. An unwatched
- * tracking query also needs to forget the entity if it is in the last batch. Check all sparse
- * memberships before evicting anything so the cascade can still run on an intact entity.
+ * The destroy as a command. An entity that nobody follows releases its row and id here and any
+ * other leaves by the cascade, which has to find it intact. So nothing is written before the last
+ * question is asked. An unwatched tracking query also needs to forget the entity if it is in the
+ * last batch. The steps are written in place where they can be, which keeps this function above
+ * the 460 bytes TurboFan inlines. It then compiles on its own, with room to inline what it calls,
+ * and does not depend on the size of the loop that destroys.
  */
-function destroyQuietEntity(ctx: WorldContext, entity: Entity): boolean {
+export function applyDestroyEntity(ctx: WorldContext, entity: Entity) {
   const eid = getEntityId(entity);
   const pageId = eid >>> 10;
   const offset = eid & 1023;
@@ -83,35 +81,38 @@ function destroyQuietEntity(ctx: WorldContext, entity: Entity): boolean {
     ctx.entityDestroySubscriptions.size !== 0 ||
     ctx.notQueries.length !== 0 ||
     ctx.entitySubscribedInstances.size !== 0 ||
-    ctx.targetQueries[pageId]?.[offset] !== undefined ||
-    !isEntityAlive(ctx.entityIndex, entity)
+    ctx.targetQueries[pageId]?.[offset] !== undefined
   ) {
-    return false;
+    return destroyCascade(ctx, entity);
   }
+  const index = ctx.entityIndex;
+  const denseIdx = index.sparse[eid];
+  // An id past the allocator's pages has no place, and a stale handle finds another one there.
+  if (!(denseIdx < index.aliveCount) || index.dense[denseIdx] !== entity)
+    return destroyCascade(ctx, entity);
   const archetype = getArchetype(ctx.archetypes, entity);
   const slot = offset << 2;
   const instances = archetype.instances;
-  // A world that keeps nothing by entity id has no words and nothing to ask or drop.
   const words = getRemovalWords(ctx);
-  const kept = words.length !== 0;
-  if (kept && !holdsQuietMembership(ctx, words, pageId, slot)) return false;
-  if (!isArchetypeQuiet(archetype) && !releaseTrackedRow(archetype, entity)) return false;
-  for (let i = 0; i < instances.length; i++) instances[i].version++;
-  if (kept) dropQuietMembership(ctx, entity, pageId, slot);
-  releaseRow(ctx.archetypes, archetype, eid);
-  freeEntity(ctx.entityIndex, entity);
-  return true;
-}
-
-/** Unwatched readers can still hold the entity in their exposed batches. */
-function releaseTrackedRow(archetype: Archetype, entity: Entity): boolean {
-  const slots = trackingReaderSlots(archetype);
-  if (slots === null) return false;
-  for (let i = 0; i < slots.length; i += 2) {
-    const queries = archetype.instances[slots[i]].trackingQueries;
-    evictEntityFromQuery(queries[slots[i + 1]], entity);
+  // Somebody follows the loss of a trait the entity holds. A word nobody follows is not read.
+  for (let i = 0; i < words.length; i += 4) {
+    const loud = words[i + 1];
+    if (loud !== 0 && (ctx.entityMasks[words[i]][pageId][slot] & loud) !== 0) {
+      return destroyCascade(ctx, entity);
+    }
   }
-  return true;
+  if (!isArchetypeQuiet(archetype)) {
+    // Unwatched readers can still hold the entity in their exposed batches.
+    const slots = trackingReaderSlots(archetype);
+    if (slots === null) return destroyCascade(ctx, entity);
+    for (let i = 0; i < slots.length; i += 2) {
+      evictEntityFromQuery(instances[slots[i]].trackingQueries[slots[i + 1]], entity);
+    }
+  }
+  for (let i = 0; i < instances.length; i++) instances[i].version++;
+  if (words.length !== 0) dropQuietMembership(ctx, entity, pageId, slot);
+  releaseRow(ctx.archetypes, archetype, eid);
+  freeEntityAt(index, entity, denseIdx);
 }
 
 /**

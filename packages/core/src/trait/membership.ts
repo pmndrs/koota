@@ -212,20 +212,21 @@ export function holdsQuietMembership(
  */
 export function dropQuietMembership(ctx: WorldContext, entity: Entity, pageId: number, slot: number) {
   const words = ctx.removalWords;
-  const eid = getEntityId(entity);
   for (let i = 0; i < words.length; i += 4) {
     const page = ctx.entityMasks[words[i]][pageId];
     const held = page[slot];
     if (held === 0) continue;
     page[slot] = 0;
+    let finished = held & words[i + 2];
+    if (finished === 0) continue;
     const traits = ctx.traitsByBit[words[i]];
-    for (let bits = held & words[i + 2]; bits !== 0; bits &= bits - 1) {
-      const instance = traits[31 - Math.clz32(bits & -bits)];
+    for (; finished !== 0; finished &= finished - 1) {
+      const instance = traits[31 - Math.clz32(finished & -finished)];
       instance.membership++;
       instance.version++;
       const { release, remove } = instance.context;
       if (release !== undefined) release(entity, instance);
-      else if (remove !== noop) remove(eid, instance.store);
+      else if (remove !== noop) remove(getEntityId(entity), instance.store);
     }
   }
 }

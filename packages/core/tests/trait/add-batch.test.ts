@@ -26,6 +26,35 @@ it('shows every trait to its hooks, in argument order', () => {
   expect(events).toEqual(['enter', 'add position', 'add velocity']);
 });
 
+it.each(['table', 'sparse'] as const)(
+  'adds and removes several %s traits, followed or not',
+  (storage) => {
+    const Burning = trait({ damage: 1 }).setStorage(storage);
+    const Stunned = trait().setStorage(storage);
+    const entity = world.spawn(Position({ x: 1 }));
+    const afflicted = world.query(Position, Burning, Stunned);
+    const events: string[] = [];
+    world.onAdd(Position, () => events.push('position'));
+
+    entity.add(Burning({ damage: 5 }), Stunned);
+    expect(afflicted.toArray()).toEqual([entity]);
+    expect(entity.get(Burning)).toEqual({ damage: 5 });
+    entity.remove(Burning, Stunned);
+    expect(afflicted.toArray()).toEqual([]);
+    expect(events).toEqual([]);
+
+    world.onAdd(Burning, () => events.push('burning'));
+    world.onRemove(Burning, () => events.push('put out'));
+    world.onEnter([Stunned], () => events.push('stunned'));
+    world.onExit([Stunned], () => events.push('awake'));
+    entity.add(Burning, Stunned);
+    expect(events.splice(0).sort()).toEqual(['burning', 'stunned']);
+    entity.remove(Burning, Stunned);
+    expect(events.sort()).toEqual(['awake', 'put out']);
+    expect(entity.get(Position)).toEqual({ x: 1 });
+  }
+);
+
 it('skips queries that only part of the add would match', () => {
   const transient = vi.fn();
   world.onEnter([Position, Not(Velocity)], transient);

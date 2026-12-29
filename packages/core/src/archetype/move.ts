@@ -48,6 +48,10 @@ export const NONE: never[] = [];
  *    subscriber watches works out whether the entity entered or left.
  * 5. Add hooks run once the entity holds everything.
  *
+ * A change of quiet traits ends after step 3, since nobody follows them. Only the traits that
+ * come or go are asked, so listeners of the entity's other traits do not slow it. This holds for
+ * one trait or several and wherever they are stored.
+ *
  * moveEntity is the whole of it. The two functions after it are the same steps written out for
  * one trait, which is what most changes are. Relations, identifiers and machines keep their own
  * storage and hooks, so they take steps 3 and 4 alone from the functions at the end.
@@ -67,21 +71,18 @@ export function moveEntity(
   const before = getArchetype(graph, entity);
   const after = findMoveTarget(graph, before, added, removed);
   moveRecords(ctx, graph, entity, eid, before, after, added, values, removed);
-  // Table traits that nobody listens to have no query to tell and no hook to run. The row has
-  // recorded them, so only their revisions (and remove counts) advance.
-  if (removed.length === 0 && isArchetypeQuiet(after) && splitsEvery(added)) {
-    for (let i = 0; i < added.length; i++) added[i].version++;
-    return;
+  let followed = false;
+  for (let i = 0; i < removed.length; i++) {
+    const instance = removed[i];
+    dropTraitMembership(eid, instance);
+    if (instance.splits && ++instance.removes === instance.reviewAt) requestReview(ctx, instance);
+    if (!isTraitQuiet(instance)) followed = true;
   }
-  if (added.length === 0 && isArchetypeQuiet(before) && splitsEvery(removed)) {
-    for (let i = 0; i < removed.length; i++) {
-      const instance = removed[i];
-      instance.version++;
-      if (++instance.removes === instance.reviewAt) requestReview(ctx, instance);
-    }
-    return;
+  for (let i = 0; i < added.length; i++) {
+    holdTraitMembership(eid, added[i]);
+    if (!isTraitQuiet(added[i])) followed = true;
   }
-  finishMove(ctx, entity, eid, added, removed);
+  if (followed) publishMove(ctx, entity, added, removed);
 }
 
 /**
@@ -220,6 +221,7 @@ export function addSparseTraits(
   }
   const pageId = eid >>> 10;
   const slot = (eid & 1023) << 2;
+  let followed = false;
   for (let i = 0; i < added.length; i++) {
     const instance = added[i];
     const generation = instance.masks;
@@ -229,9 +231,9 @@ export function addSparseTraits(
     instance.membership++;
     if (instance.marks !== null) markRow(instance.marks, eid);
     instance.version++;
+    if (!isTraitQuiet(instance)) followed = true;
   }
-  reconcileMove(ctx, entity, added, NONE);
-  for (let i = 0; i < added.length; i++) emitTraitAdded(entity, added[i], undefined);
+  if (followed) publishMove(ctx, entity, added, NONE);
 }
 
 /** Removes several sparse traits without touching archetypes or rows. */
@@ -244,6 +246,7 @@ export function removeSparseTraits(
   for (let i = 0; i < removed.length; i++) emit(removed[i].removeHook, entity);
   const pageId = eid >>> 10;
   const slot = (eid & 1023) << 2;
+  let followed = false;
   for (let i = 0; i < removed.length; i++) {
     const instance = removed[i];
     const remove = instance.context.remove;
@@ -252,8 +255,9 @@ export function removeSparseTraits(
     instance.membership++;
     if (instance.marks !== null) unmarkRow(instance.marks, eid);
     instance.version++;
+    if (!isTraitQuiet(instance)) followed = true;
   }
-  reconcileMove(ctx, entity, NONE, removed);
+  if (followed) publishMove(ctx, entity, NONE, removed);
 }
 
 /**
@@ -291,23 +295,14 @@ export function dropTraits(ctx: WorldContext, entity: Entity, removed: TraitInst
   }
 }
 
-/** Steps 3 to 5 of a move that somebody listens to or that changes a trait stored by entity id. */
-function finishMove(
+/** Steps 4 and 5 of a move, for one that somebody follows. */
+function publishMove(
   ctx: WorldContext,
   entity: Entity,
-  eid: number,
   added: TraitInstance[],
   removed: TraitInstance[]
 ) {
-  for (let i = 0; i < removed.length; i++) {
-    const instance = removed[i];
-    dropTraitMembership(eid, instance);
-    if (instance.splits && ++instance.removes === instance.reviewAt) requestReview(ctx, instance);
-  }
-  for (let i = 0; i < added.length; i++) holdTraitMembership(eid, added[i]);
-
   reconcileMove(ctx, entity, added, removed);
-
   for (let i = 0; i < added.length; i++) emitTraitAdded(entity, added[i], undefined);
 }
 
@@ -517,12 +512,6 @@ function stampPlacedTraits(
   }
 }
 
-/** Whether every trait of a move is stored in tables, so the archetype answers for all of them. */
-function splitsEvery(instances: TraitInstance[]): boolean {
-  for (let i = 0; i < instances.length; i++) if (!instances[i].splits) return false;
-  return true;
-}
-
 /** The archetype an entity reaches from one by gaining and losing traits. Only table traits lead away. */
 function findMoveTarget(
   graph: ArchetypeGraph,
@@ -587,6 +576,7 @@ export function addTableTrait(
   const row = moveRow(graph, entity, getEntityId(entity), after, before, false);
   if (write !== undefined) write(instance.store, after.id, row, record);
   instance.version++;
+  if (isTraitQuiet(instance)) return;
 
   if (
     instance.queries.length !== 0 ||
@@ -607,8 +597,10 @@ export function addEntityTrait(
   value: unknown
 ) {
   const eid = getEntityId(entity);
-  instance.context.add(ctx, eid, instance.store, value);
+  const add = instance.context.add;
+  if (add !== noop) add(ctx, eid, instance.store, value);
   holdEntityMembership(eid, instance);
+  if (isTraitQuiet(instance)) return;
 
   if (
     instance.queries.length !== 0 ||
@@ -640,6 +632,7 @@ export function removeTableTrait(ctx: WorldContext, entity: Entity, instance: Tr
   moveRow(graph, entity, eid, after, after, false);
   if (++instance.removes === instance.reviewAt) requestReview(ctx, instance);
   dropTableMembership(instance);
+  if (isTraitQuiet(instance)) return;
 
   if (
     instance.queries.length !== 0 ||
@@ -656,6 +649,7 @@ export function removeEntityTrait(ctx: WorldContext, entity: Entity, instance: T
   const remove = instance.context.remove;
   if (remove !== noop) remove(eid, instance.store);
   dropEntityMembership(eid, instance);
+  if (isTraitQuiet(instance)) return;
 
   if (
     instance.queries.length !== 0 ||

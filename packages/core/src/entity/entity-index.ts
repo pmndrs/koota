@@ -84,14 +84,14 @@ function leaseNextPage(index: EntityIndex) {
 
 /** Swap the entity out of the alive entities and leave the id's next handle in its place. */
 export function freeEntity(index: EntityIndex, entity: Entity): void {
-  const entityId = getEntityId(entity);
-  const sparse = index.sparse;
-  const denseIdx = sparse[entityId];
-  const alive = index.aliveCount;
-  if (denseIdx === undefined || denseIdx >= alive) return;
-  const lastIdx = alive - 1;
-  index.aliveCount = lastIdx;
-  const dense = index.dense;
+  const denseIdx = index.sparse[getEntityId(entity)];
+  if (denseIdx < index.aliveCount) freeEntityAt(index, entity, denseIdx);
+}
+
+/** The same for a live entity whose place in dense the caller has just read. */
+export function freeEntityAt(index: EntityIndex, entity: Entity, denseIdx: number): void {
+  const lastIdx = --index.aliveCount;
+  const { dense, sparse } = index;
   const lastEntity = dense[lastIdx];
   sparse[getEntityId(lastEntity)] = denseIdx;
   dense[denseIdx] = lastEntity;

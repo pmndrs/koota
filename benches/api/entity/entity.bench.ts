@@ -207,6 +207,38 @@ group(`entity mutations ${COUNT} @entity @mutation`, () => {
     world.destroy();
   });
 
+  for (const storage of ['table', 'sparse'] as const) {
+    for (const hooked of [false, true]) {
+      const hooks = hooked ? 'hooks on its other traits' : 'no hooks';
+      bench(`add + remove 3 ${storage} traits, ${hooks}`, function* () {
+        warmTraits();
+        const Burning = trait({ damage: 1, left: 8 }).setStorage(storage);
+        const Slowed = trait({ factor: 0.5 }).setStorage(storage);
+        const Stunned = trait().setStorage(storage);
+        const world = createWorld();
+        const entities = Array.from({ length: COUNT }, () => world.spawn(Position, Velocity));
+        let events = 0;
+        if (hooked) for (const Data of [Position, Velocity]) world.onAdd(Data, () => events++);
+
+        yield {
+          step: () => {
+            for (let i = 0; i < entities.length; i++) {
+              entities[i].add(Burning({ damage: 2, left: 4 }), Slowed, Stunned);
+              entities[i].remove(Burning, Slowed, Stunned);
+            }
+          },
+          snapshot: () => {
+            assert.equal(events, 0);
+            assert.equal(world.query(Burning).length, 0);
+            return entities.length;
+          },
+        };
+
+        world.destroy();
+      });
+    }
+  }
+
   bench('add 3 traits with trait and query subscribers', function* () {
     warmTraits();
     const Active = trait();
