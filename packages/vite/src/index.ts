@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { text } from 'node:stream/consumers';
 import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
 import type { DefinitionMeta } from '@koota/core';
 import { walk } from 'estree-walker';
@@ -8,7 +9,7 @@ import MagicString from 'magic-string';
 import { parseSync, type EnvironmentModuleNode, type ESTree, type Plugin } from 'vite';
 import { kootaImports } from './imports.ts';
 import type { Optimizations, Source } from './compiler/types.ts';
-import { findRunningEditor } from './running-editor.ts';
+import { findRunningEditor, openEditorLink } from './running-editor.ts';
 
 type BeforeReloadEvent = CustomEvent<{
   url: string;
@@ -96,9 +97,13 @@ export function koota({
       server.environments.client.hot.on('koota:reload', (_, client) => {
         client.send({ type: 'full-reload', path: '*' });
       });
-      // The devtools open source by the link of the editor that is open.
-      server.middlewares.use(`${server.config.base}__koota-editor`, async (_, res) => {
-        res.end(await findRunningEditor());
+      // The devtools ask which editor is open, and post the link of a source to open it there.
+      server.middlewares.use(`${server.config.base}__koota-editor`, async (req, res) => {
+        if (req.method !== 'POST') return res.end(await findRunningEditor());
+        // Another site must not open files through the dev server.
+        const isAllowed = req.headers['sec-fetch-site'] !== 'cross-site';
+        res.statusCode = isAllowed && (await openEditorLink(await text(req))) ? 204 : 400;
+        res.end();
       });
     },
     resolveId(id) {

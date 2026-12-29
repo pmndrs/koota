@@ -4,6 +4,7 @@ import {
   type Entity,
   f32,
   getEntityId,
+  Global,
   identifier,
   machine,
   Read,
@@ -1064,6 +1065,35 @@ describe('Devtools', () => {
     expect(screen.queryByLabelText('Hot')).toBeNull();
   });
 
+  it('greys out a system while there is nothing for it to work on', () => {
+    const world = createWorld();
+    const Time = trait({ delta: 0 });
+    world.add(Time);
+    const make = (name: string, run: Parameters<typeof system<[], void>>[0]) =>
+      Object.assign(system(run), {
+        meta: { name, source: { file: '/app.ts', line: 1, column: 1 } },
+      });
+    const systems = [
+      make('heal', (world) => void world.query(Health).each(() => {})),
+      make('tick', (world) => void world.query(Global(Time)).each(() => {})),
+      make('draw', () => {}),
+    ];
+    render(world);
+    const run = () => {
+      systems.forEach((run) => run(world));
+      vi.advanceTimersByTime(1100);
+    };
+    const isGrey = (name: string) => /quiet/.test(screen.getByText(name).className);
+
+    run();
+    openTab('Systems');
+    expect(['heal', 'tick', 'draw'].map(isGrey)).toEqual([true, false, false]);
+    world.spawn(Health);
+    world.remove(Time);
+    run();
+    expect(['heal', 'tick', 'draw'].map(isGrey)).toEqual([false, true, false]);
+  });
+
   it('follows the systems of an app that is edited while it runs', () => {
     const [Position, Velocity] = [trait({ x: 0 }), trait({ x: 1 })];
     const world = createWorld();
@@ -1355,7 +1385,25 @@ describe('Devtools', () => {
       await openSource();
       expect(open).not.toHaveBeenCalled();
       fireEvent.click(screen.getByText('VS Code'));
+      await vi.advanceTimersByTimeAsync(0);
       expect(open).toHaveBeenLastCalledWith('vscode://file/src/traits.ts:4:24', '_self');
+    });
+
+    it('leaves the link to the plugin when it can open it', async () => {
+      const open = vi.spyOn(window, 'open').mockReturnValue(null);
+      const posted: unknown[] = [];
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (_, init) => {
+        if (init?.method !== 'POST') return new Response('vscode');
+        posted.push(init.body);
+        return new Response(null, { status: 204 });
+      });
+      const world = createWorld();
+      world.spawn(Tracked);
+      render(world);
+      refresh();
+      await openSource();
+      expect(posted).toEqual(['vscode://file/src/traits.ts:4:24']);
+      expect(open).not.toHaveBeenCalled();
     });
   });
 });

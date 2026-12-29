@@ -16,7 +16,7 @@ export function SourceAction(source: Source): Child {
 
   const open = async (button: Element) => {
     const editor = getPinned() ?? (await detect());
-    if (editor) openSource(editor, source);
+    if (editor) await openSource(editor, source);
     else anchor.set(button);
   };
 
@@ -41,7 +41,7 @@ export function SourceAction(source: Source): Child {
         anchor: anchorElement,
         onPick: (editor) => {
           choice.onPick(editor);
-          openSource(editor, source);
+          void openSource(editor, source);
         },
         onClose: () => anchor.set(null),
       })
