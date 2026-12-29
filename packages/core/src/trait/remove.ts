@@ -9,7 +9,7 @@ import {
   removeTableTrait,
   removeTraitFromEntity,
 } from '../archetype/move';
-import { readArchetypeId } from '../archetype/row-pages';
+import { readArchetypeId } from '../archetype/entity-rows';
 import { assertsEnabled } from '../build-flags';
 import { publishBatch, returnTraitList, startList } from '../command/batch';
 import { deferCommand, runCommand, runRootCommand } from '../command/buffer';

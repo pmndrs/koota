@@ -1,4 +1,4 @@
-import { compileRowAt } from '../archetype/row-pages';
+import { compileRowLookup } from '../archetype/entity-rows';
 import { sharedRows } from '../archetype/space';
 import { assertsEnabled } from '../build-flags';
 import { compileFunction } from '../compile-function';
@@ -138,8 +138,8 @@ function bindColumns(
   const throws = inTables && miss !== noop && !assertsEnabled;
   const test = (missing: string) => (throws ? '' : `if (${missing}) ${none}`);
   const locate = inTables
-    ? `var words = rows[p]; ${compileRowAt('words', 'o')} ${test('ta === 0')} p = ${throws ? 'ta === 0 ? -1 : ta' : 'ta'}; o = row;`
-    : test('(mask.table[p][o << 2] & mask.bit) === 0');
+    ? `${compileRowLookup('rows', `entity & ${ENTITY_ID_MASK}`)} ${throws ? 'if (p === 0) p = -1;' : test('p === 0')}`
+    : `var p = (entity << 8) >>> 18, o = entity & 1023; ${test('(mask.table[p][o << 2] & mask.bit) === 0')}`;
   const [first, ...others] = names.map((_, k) => `var c${k} = s${k}[p];`);
   return compileFunction(
     'store',
@@ -149,7 +149,6 @@ function bindColumns(
     `${tag}
     ${names.map((name, k) => `const s${k} = store${whole ? '' : `[${JSON.stringify(name)}]`};`).join(' ')}
     return function (entity) {
-      var p = (entity << 8) >>> 18, o = entity & 1023;
       ${locate}
       ${first} ${test('c0 === undefined')} ${others.join(' ')}
       return ${result};

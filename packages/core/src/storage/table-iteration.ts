@@ -1,3 +1,4 @@
+import { compileRowLookup } from '../archetype/entity-rows';
 import { compileRowBlocks } from '../archetype/row-blocks';
 import { ENTITY_ID_MASK } from '../entity/handle';
 import type { MarkedRows } from '../archetype/types';
@@ -82,10 +83,9 @@ export function compileTableRunLoop(
 }
 
 /**
- * The walk by entity. It hoists row-page and sparse-page bindings per page stretch, and binds
- * table columns once per archetype stretch so the innermost row loop keeps cursor columns
- * loop-invariant. When every table trait is required by the query, no presence probe or row mask
- * is needed.
+ * The walk by entity. It binds sparse traits once per page stretch and table columns once per
+ * archetype stretch, so the innermost row loop keeps cursor columns loop-invariant. When every
+ * table trait is required by the query, no presence probe or row mask is needed.
  */
 export function compileTableLoop(
   columns: TableCursor[],
@@ -115,20 +115,19 @@ export function compileTableLoop(
     walk: for (;;) {
       var pg = eid >>> 10;
       ${sparse.join(' ')}
-      var ids = rows[pg];
+      ${compileRowLookup('rows', 'eid', 'next', 'row')}
       for (;;) {
-        var off = eid & 1023, slot = off << 1, tp = ids[slot], row = ids[slot + 1];
+        var tp = next;
         ${select}
-        for (;;) {
+        do {
+          var off = eid & 1023;
           ${seek}
           ${body}
           if ((i = (i + 1) | 0) === length) break walk;
           entity = entities[i]; eid = entity & ${ENTITY_ID_MASK};
           if (eid >>> 10 !== pg) continue walk;
-          off = eid & 1023; slot = off << 1;
-          if (ids[slot] !== tp) break;
-          row = ids[slot + 1];
-        }
+          ${compileRowLookup('rows', 'eid', 'next', 'row')}
+        } while (next === tp);
       }
     }
   }`;

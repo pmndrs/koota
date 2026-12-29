@@ -1,6 +1,6 @@
 import { createArchetypeGraph } from '../archetype/graph';
 import { requestGraphFragmentationReview } from '../trait/promotion';
-import { initRowPage } from '../archetype/rows';
+import { growEntityRows } from '../archetype/entity-rows';
 import { createArchetypeSpace, releaseArchetypes, sharedRows, sharedSpace } from '../archetype/space';
 import { clearSpawnPlans, createSpawnPlans } from '../entity/spawn-plan';
 import { assertsEnabled } from '../build-flags';
@@ -120,8 +120,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     entityIndex: null! as ReturnType<typeof createEntityIndex>,
     entityMasks: [],
     archetypes: createArchetypeGraph(
-      allocator === sharedAllocator ? sharedSpace : createArchetypeSpace(),
-      0
+      allocator === sharedAllocator ? sharedSpace : createArchetypeSpace()
     ),
     pageLimit: 0,
     traitInstances: [],
@@ -228,7 +227,7 @@ function hasOtherForm(
   return hasTrait(ctx, target, trait!);
 }
 
-/** Membership check for isolated worlds whose row pages are not the shared pages. */
+/** Membership check for isolated worlds whose rows are not the shared ones. */
 function hasIsolatedTrait(ctx: WorldContext, entity: Entity, trait: Trait): boolean {
   const instance = ctx.traitInstances[trait.id];
   return instance !== undefined && holdsTrait(ctx, getEntityId(entity), instance);
@@ -526,14 +525,14 @@ function initEntityPage(ctx: WorldContext, page: number) {
     ctx.pageLimit = page + 1;
     growMaskTables(ctx, ctx.pageLimit);
   }
-  initRowPage(ctx.archetypes, page);
+  growEntityRows(ctx.archetypes.rows, page + 1);
 }
 
 /** An isolated world owns its tables outright. A retained view can still refer to its stores. */
 function releaseIsolatedStores(ctx: WorldContext) {
   const graph = ctx.archetypes;
   graph.byId.length = 1;
-  graph.rows.length = 0;
+  graph.rows.at = new Uint32Array(0);
   graph.space.tables.clear();
   for (const trait of ctx.traits) {
     const store = ctx.traitInstances[trait.id]!.store;
@@ -617,10 +616,7 @@ function clearWorld(world: World, recreate: boolean) {
     clearSpawnPlans(ctx.spawnPlans);
     if (recreate) {
       // A world with ids of its own starts over with a space of its own.
-      ctx.archetypes = createArchetypeGraph(
-        shared ? sharedSpace : createArchetypeSpace(),
-        ctx.pageLimit
-      );
+      ctx.archetypes = createArchetypeGraph(shared ? sharedSpace : createArchetypeSpace());
       ctx.archetypes.onReview = () => requestGraphFragmentationReview(ctx);
       ctx.archetypes.onLayoutChange = () => clearSpawnPlans(ctx.spawnPlans);
       ctx.writeBatch = createWriteBatch();

@@ -1,4 +1,4 @@
-import { compileRowLookup } from '../archetype/row-pages';
+import { compileRowLookup } from '../archetype/entity-rows';
 import { assertsEnabled } from '../build-flags';
 import { compileFunction } from '../compile-function';
 import { ENTITY_ID_MASK } from '../entity/handle';
@@ -194,6 +194,7 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
     createTableReader(rows, store, visit) {
       if (tableReader === undefined) {
         const source = this.compile('record', 'store', 'tp', 'row');
+        const lookup = compileRowLookup('rows', `entities[i] & ${ENTITY_ID_MASK}`, 'next', 'row');
         const first = JSON.stringify(keys[0]);
         const bound = new Map<string, unknown>([['$pages', $pages]]);
         tableReader = compileOnce<CursorCompiler['createTableReader']>(
@@ -207,34 +208,24 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
               var length = entities.length;
               if (length === 0) return;
               ${source.init}
-              var i = 0, entity = entities[0], eid = entity & ${ENTITY_ID_MASK};
+              var i = 0;
+              ${lookup}
               walk: for (;;) {
-                var pg = eid >>> 10;
-                var ids = rows[pg];
-                for (;;) {
-                  var slot = (eid & 1023) << 1, tp = ids[slot], row = ids[slot + 1];
-                  if (tp !== 0 && first[tp] !== undefined) {
-                    ${source.bind}
-                    for (;;) {
-                      ${source.seek}
-                      visit(record, i);
-                      if ((i = (i + 1) | 0) === length) break walk;
-                      entity = entities[i]; eid = entity & ${ENTITY_ID_MASK};
-                      if (eid >>> 10 !== pg) continue walk;
-                      slot = (eid & 1023) << 1;
-                      if (ids[slot] !== tp) break;
-                      row = ids[slot + 1];
-                    }
-                  } else {
-                    for (;;) {
-                      visit(undefined, i);
-                      if ((i = (i + 1) | 0) === length) break walk;
-                      entity = entities[i]; eid = entity & ${ENTITY_ID_MASK};
-                      if (eid >>> 10 !== pg) continue walk;
-                      slot = (eid & 1023) << 1;
-                      if (ids[slot] !== tp) break;
-                    }
-                  }
+                var tp = next;
+                if (tp !== 0 && first[tp] !== undefined) {
+                  ${source.bind}
+                  do {
+                    ${source.seek}
+                    visit(record, i);
+                    if ((i = (i + 1) | 0) === length) break walk;
+                    ${lookup}
+                  } while (next === tp);
+                } else {
+                  do {
+                    visit(undefined, i);
+                    if ((i = (i + 1) | 0) === length) break walk;
+                    ${lookup}
+                  } while (next === tp);
                 }
               }
             };

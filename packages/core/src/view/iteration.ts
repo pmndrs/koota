@@ -1,7 +1,7 @@
 import type { SparseSet } from '@koota/collections';
 import { compileMarkedRows, readRowMarks } from '../archetype/marks';
 import { compileRowBlocks } from '../archetype/row-blocks';
-import { compileRowLookup } from '../archetype/row-pages';
+import { compileRowLookup } from '../archetype/entity-rows';
 import { endDefer } from '../command/buffer';
 import { compileFunction } from '../compile-function';
 import { ENTITY_ID_MASK } from '../entity/handle';
@@ -295,15 +295,14 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   if (givesArchetype) globals.push('var tb;');
   const archetypeOfRun = givesArchetype ? 'tb = readArchetype(ctx, pg);' : '';
   const rowOfRun = givesRow ? 'var rn = row;' : '';
-  // A walk by entity finds the row in the row pages. It reads the handle again when the
-  // entity belongs to a different archetype.
+  // A walk by entity finds the row by its id. It reads the handle again when the entity belongs
+  // to a different archetype.
   const rowsOfEntities = placed
     ? `var rwp = ctx.archetypes.rows${givesArchetype ? ', rwa = 0' : ''};`
     : '';
   const rowOfEntity = placed
-    ? `var rwe = entity & ${ENTITY_ID_MASK}, rwi = rwp[rwe >>> 10], rws = (rwe & 1023) << 1;
-      ${givesArchetype ? 'if (rwi[rws] !== rwa) tb = readArchetype(ctx, (rwa = rwi[rws]));' : ''}
-      ${givesRow ? 'var rn = rwi[rws + 1];' : ''}`
+    ? `${compileRowLookup('rwp', `entity & ${ENTITY_ID_MASK}`, 'rwi', 'rn')}
+      ${givesArchetype ? 'if (rwi !== rwa) tb = readArchetype(ctx, (rwa = rwi));' : ''}`
     : '';
   const begin = (kind: CursorKind, rows = rowsOfEntities) => {
     const miss = kind === 'write' ? 'return 0;' : 'return;';
