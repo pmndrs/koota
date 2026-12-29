@@ -34,11 +34,6 @@ export const membershipRevision = (world: World): number => {
   return revision;
 };
 
-/** Moves when an entity gains or loses a sparse trait and lives on. */
-export function holderRevision(trait: Trait): Revision {
-  return (world) => world[$internal].traitInstances[trait.id]?.membership ?? 0;
-}
-
 /** Moves when an entity gains or loses any sparse trait and lives on. */
 export const sparseRevision: Revision = (world) => {
   let revision = 0;

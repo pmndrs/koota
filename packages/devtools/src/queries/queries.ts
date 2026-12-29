@@ -9,7 +9,7 @@ import {
 } from '@koota/core';
 import { countArchetypes } from '@koota/core/src/query/archetypes';
 import { countMarkedRows, gatherQuery } from '@koota/core/src/query/sources';
-import { type Archetype, getEntityArchetype } from '../archetypes/archetypes';
+import { type Archetype, countByArchetype } from '../archetypes/archetypes';
 import { getEntityInfo } from '../entities/entity-info';
 import { getTraitName } from '../traits/trait-info';
 
@@ -69,16 +69,19 @@ export function getQueryKind(query: Query): QueryKind {
   return query.ofWorld ? 'world' : 'entities';
 }
 
-/** The archetypes the query finds its entities in, without the ones that are empty now. */
-export function readQueryArchetypes(world: World, query: Query): Archetype[] {
-  if (query.nodes !== null) return query.nodes.filter(({ entities }) => entities.length > 0);
-  const entities = readQueryEntities(world, query);
-  return [...new Set(entities.map((entity) => getEntityArchetype(world, entity)))];
+/** The archetypes the query finds its entities in, with how many it finds in each. */
+export function readQueryArchetypes(world: World, query: Query): Map<Archetype, number> {
+  if (query.nodes === null || query.rowFilter !== null) {
+    return countByArchetype(world, readQueryEntities(world, query));
+  }
+  // It finds every row of an archetype, which knows how many there are.
+  const inUse = query.nodes.filter(({ entities }) => entities.length > 0);
+  return new Map(inUse.map((archetype) => [archetype, archetype.entities.length]));
 }
 
 /** Whether the query looks through the archetype, also while nothing is in there. */
 export function visitsArchetype(world: World, query: Query, archetype: Archetype): boolean {
-  return (query.nodes ?? readQueryArchetypes(world, query)).includes(archetype);
+  return query.nodes?.includes(archetype) ?? readQueryArchetypes(world, query).has(archetype);
 }
 
 /* Terms --------------------------------------------------------------------------------------- */

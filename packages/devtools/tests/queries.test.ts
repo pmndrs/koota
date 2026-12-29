@@ -66,7 +66,8 @@ describe('queries', () => {
       expect(readQueryEntities(world, query).sort((a, b) => a - b)).toEqual(expected);
       expect(readQueryCount(world, query)).toBe(expected.length);
       expect(expected.length).toBeGreaterThan(0);
-      expect(readQueryArchetypes(world, query).length).toBeGreaterThan(0);
+      const counts = [...readQueryArchetypes(world, query).values()];
+      expect(counts.reduce((sum, count) => sum + count)).toBe(expected.length);
     }
   });
 

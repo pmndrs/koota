@@ -1,4 +1,3 @@
-import type { Trait } from '@koota/core';
 import {
   type ArchetypeGroup,
   type ArchetypeNode,
@@ -7,19 +6,16 @@ import {
   pickArchetypeGroups,
   readArchetypeGroups,
 } from '../../../archetypes/archetype-groups';
-import { type Archetype, getArchetypeTraits } from '../../../archetypes/archetypes';
+import type { Archetype } from '../../../archetypes/archetypes';
 import { ShowsArchetype } from '../../../navigation/traits';
 import { readTableSize } from '../../../storage/memory';
-import { findHolders } from '../../../storage/storage';
-import { getTraitName } from '../../../traits/trait-info';
-import { followList, followRows } from '../app-data';
+import { followList } from '../app-data';
 import { getAppWorld } from '../app-world';
-import { followPicked, getNavigation } from '../navigation';
-import { Bar, Marks } from '../ui/bar';
-import { Branch } from '../ui/branch';
+import { followPicked } from '../navigation';
+import { Bar } from '../ui/bar';
 import { Chip } from '../ui/chip';
 import { h } from '../ui/element';
-import { formatAmount, formatCount } from '../ui/format-count';
+import { formatAmount } from '../ui/format-count';
 import { withSize } from '../ui/format-size';
 import { UnfoldIcon } from '../ui/icons';
 import { createKeptState } from '../ui/kept-state';
@@ -28,7 +24,7 @@ import { Row, RowIcon, RowKey, RowMeter } from '../ui/row';
 import { type Child, when } from '../ui/view';
 import { VirtualList } from '../ui/virtual-list';
 import styles from './archetype-list.module.css';
-import { ArchetypeNames } from './archetype-names';
+import { ArchetypeRow } from './archetype-row';
 import { createExpandedTables } from './expanded-tables';
 import { followPassing, followSeenArchetypes } from './seen-archetypes';
 import { listTreeRows, type Place } from './tree-rows';
@@ -75,15 +71,15 @@ function listItems(
 
 interface ArchetypeListProps {
   archetypes: () => Archetype[];
-  /** A sparse trait to show the entities of, in place of how full the tables are. */
-  sparse?: Trait;
+  /** How many entities to say are in one, in place of how full and how large its table is. */
+  count?: (archetype: Archetype) => number;
 }
 
 /**
- * Archetypes by the kind of entity they hold, each with how full its table is and how large next
- * to the others. The first of a path lists its traits and every step down names those it adds.
+ * Archetypes by the kind of entity they hold. The first of a path lists its traits and every step
+ * down names those it adds.
  */
-export function ArchetypeList({ archetypes: read, sparse }: ArchetypeListProps): Child {
+export function ArchetypeList({ archetypes: read, count }: ArchetypeListProps): Child {
   const world = getAppWorld();
   const picked = followPicked(ShowsArchetype);
   const open = createKeptState<ReadonlySet<string>>('archetypes', new Set());
@@ -125,11 +121,20 @@ export function ArchetypeList({ archetypes: read, sparse }: ArchetypeListProps):
         });
       }
       // An item is another one once the archetype has another place among the others.
-      return when(live as () => TableItem, (item) =>
-        TableRow({ ...item, getLargest, isPassthrough, sparse, tables })
-      );
+      return when(live as () => TableItem, ({ node, place }) => {
+        if (!count) return TableRow({ node, place, getLargest, isPassthrough, tables });
+        return ArchetypeRow({ node, place, tables, count: () => count(node.archetype) });
+      });
     }
   );
+}
+
+/** The archetypes of the entities that a page is about, with how many of them are in each. */
+export function ArchetypeCounts(getCounts: () => Map<Archetype, number>): Child {
+  return ArchetypeList({
+    archetypes: () => [...getCounts().keys()],
+    count: (archetype) => getCounts().get(archetype) ?? 0,
+  });
 }
 
 interface TableRowProps extends Pick<TableItem, 'node' | 'place'> {
@@ -138,97 +143,43 @@ interface TableRowProps extends Pick<TableItem, 'node' | 'place'> {
   /** Whether entities only stop there on the way to an archetype below it. */
   isPassthrough: (archetype: Archetype) => boolean;
   tables: ReturnType<typeof createExpandedTables>;
-  sparse?: Trait;
 }
 
-function TableRow(props: TableRowProps): HTMLElement {
-  const { node, place, getLargest, sparse, tables } = props;
-  const { archetype, names, children } = node;
+/** An archetype with how full its table is and how large next to the others. */
+function TableRow({ node, place, getLargest, tables, ...props }: TableRowProps): HTMLElement {
+  const { archetype } = node;
   const { entities, capacity } = archetype;
-  const { openArchetype } = getNavigation();
-  const picked = followPicked(ShowsArchetype);
-  const getHolders = sparse && followHolders(archetype, sparse, getLargest);
-
   const isPassthrough = once(() => props.isPassthrough(archetype));
-  const countRows = () => entities.length;
-  const count = getHolders ? () => getHolders().count : countRows;
-  const describe = () => {
-    const rows = formatAmount(countRows(), 'row');
-    if (getHolders) return `${formatCount(count())} of ${rows}`;
-    const spare = formatAmount(capacity - countRows(), 'spare row');
-    return withSize(spare, readTableSize(archetype));
-  };
-  const bar = getHolders
-    ? Marks(
-        () => getHolders().shares,
-        () => countRows() / capacity
-      )
-    : Bar({ used: countRows, capacity });
+  const count = () => entities.length;
+  const describe = () =>
+    withSize(formatAmount(capacity - count(), 'spare row'), readTableSize(archetype));
 
-  const open = () => tables.expanded().has(archetype.id);
-  const title = getArchetypeTraits(archetype).map(getTraitName).join(', ') || 'No table traits';
-
-  return Row(
-    {
-      tall: true,
-      active: () => archetype === picked()?.archetype,
-      title,
-      'aria-label': () => `${title}, ${isPassthrough() ? 'passthru' : formatAmount(count(), 'row')}`,
-      onclick: () => openArchetype(archetype),
-    },
-    Branch({
-      levels: place?.levels ?? [],
-      isNext: place?.isNext,
-      hasChildren: children.length > 0,
-      isFilled: () => count() > 0 && !isPassthrough(),
+  return ArchetypeRow({
+    node,
+    place,
+    tables,
+    isPassthrough,
+    end: when(
       isPassthrough,
-      isSparse: sparse !== undefined,
-    }),
-    h(
-      'span',
-      { class: styles.table },
-      ArchetypeNames({
-        names,
-        isAdded: place !== null,
-        isQuiet: () => count() === 0 || isPassthrough(),
-        open,
-        onToggle: () => tables.toggle(archetype.id),
-      }),
-      when(
-        isPassthrough,
-        () =>
-          h(
-            'span',
-            {
-              class: styles.passthrough,
-              title: 'Entities move on from here so quickly that the panel never finds one',
-            },
-            'passthru'
-          ),
-        () =>
-          RowMeter({
-            bar,
-            length: () => capacity / getLargest(),
-            count,
-            most: getLargest,
-            title: describe,
-          })
-      )
-    )
-  );
-}
-
-/** The entities of an archetype that have a sparse trait, along a bar as long as its table. */
-function followHolders(archetype: Archetype, trait: Trait, getLargest: () => number) {
-  const world = getAppWorld();
-  const getRows = followRows(world, () => [archetype], trait);
-  return derive(
-    () => [getLargest(), getRows()],
-    (largest) => {
-      const { entities } = archetype;
-      return findHolders(world, entities, entities.length / largest, [trait]);
-    }
-  );
+      () =>
+        h(
+          'span',
+          {
+            class: styles.passthrough,
+            title: 'Entities move on from here so quickly that the panel never finds one',
+          },
+          'passthru'
+        ),
+      () =>
+        RowMeter({
+          bar: Bar({ used: count, capacity }),
+          length: () => capacity / getLargest(),
+          count,
+          most: getLargest,
+          title: describe,
+        })
+    ),
+  });
 }
 
 interface ToggleRowProps {

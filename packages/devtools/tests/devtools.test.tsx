@@ -672,9 +672,9 @@ describe('Devtools', () => {
     const getSteps = () =>
       [...screen.getByText('Archetype').closest('[role=button]')!.parentElement!.children]
         .slice(1)
-        .flatMap((steps) => [...steps.children].map((step) => step.textContent));
+        .map((step) => step.textContent);
 
-    // Each has the number of its rows.
+    // Each has the number of its entities.
     expect(getSteps()).toEqual([`${health}1`]);
     entity.add(Shield);
     refresh();
@@ -1038,8 +1038,13 @@ describe('Devtools', () => {
     fireEvent.click(screen.getByText('Sparse'));
     fireEvent.click(screen.getByText(getTraitName(IsPicked)));
     fireEvent.click(screen.getByText('Archetypes'));
-    expect(screen.getAllByTitle('1 of 1 row').length).toBeGreaterThan(0);
-    fireEvent.click(screen.getAllByTitle('4 of 5 rows')[0]);
+    // Only those that have the trait are counted.
+    const getRow = (trait: Trait) => screen.getByTitle(getTraitName(trait)).textContent;
+    expect([getRow(Health), getRow(IsPlayer)]).toEqual([
+      `${getTraitName(Health)}4`,
+      `${getTraitName(IsPlayer)}1`,
+    ]);
+    fireEvent.click(screen.getByTitle(getTraitName(Health)));
 
     expect(within(getFact('rows')).getByText('5')).toBeTruthy();
     fireEvent.click(screen.getByLabelText(`Back to ${getTraitName(IsPicked)}`));

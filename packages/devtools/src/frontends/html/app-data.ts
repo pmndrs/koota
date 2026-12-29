@@ -1,9 +1,8 @@
 import type { Entity, Trait, World } from '@koota/core';
 import { stampArchetypes } from '@koota/core/src/query/archetypes';
-import { type Archetype, readArchetypes } from '../../archetypes/archetypes';
+import { readArchetypes } from '../../archetypes/archetypes';
 import {
   churnRevision,
-  holderRevision,
   linkRevision,
   membershipRevision,
   type Revision,
@@ -21,9 +20,9 @@ import {
 } from '../../hooks/hooks';
 import { type Query, readQueries, readQueryCount } from '../../queries/queries';
 import {
-  findHolders,
   getEntities,
   readLinkCount,
+  readSparseShares,
   readStorageSizes,
   readStorageStrip,
   type StorageBox,
@@ -97,16 +96,6 @@ export function followStorageStrip(world: World) {
 }
 
 /**
- * A number that rises when rows of the tables come or go, or when an entity gains or loses the trait
- * that is given or else any sparse one. A table that nothing happens in is so read only once.
- */
-export function followRows(world: World, getTables: () => Archetype[], trait?: Trait): () => number {
-  const readHolders = trait && holderRevision(trait);
-  const getHolders = readHolders ? () => readHolders(world) : followVersion(world, sparseRevision);
-  return () => stampArchetypes(getTables()) + Number(getHolders());
-}
-
-/**
  * Where along the rows of a box an entity has any sparse trait. The room is how many rows a bar as
  * wide as the panel has.
  */
@@ -115,12 +104,15 @@ export function followSparseShares(
   getBox: () => StorageBox,
   getRoom: () => number
 ): () => number[] {
-  const getRows = followRows(world, () => getBox().tables);
+  const getSparse = followVersion(world, sparseRevision);
+  // Rises when rows of the tables come or go, or when an entity gains or loses a sparse trait. A
+  // table that nothing happens in is so read only once.
+  const getRows = () => stampArchetypes(getBox().tables) + Number(getSparse());
   const readShares = derive(
     () => [getBox(), getRoom(), getRows()],
     ({ tables }, room) => {
       const entities = getEntities(tables);
-      return findHolders(world, entities, entities.length / room).shares;
+      return readSparseShares(world, entities, entities.length / room);
     }
   );
   return followList(readShares);

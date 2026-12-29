@@ -8,7 +8,7 @@ import {
 } from '../../../queries/queries';
 import { followQueryHooks, followVersion } from '../app-data';
 import { getAppWorld } from '../app-world';
-import { ArchetypeList } from '../archetypes/archetype-list';
+import { ArchetypeCounts } from '../archetypes/archetype-list';
 import { EntityList } from '../entities/entity-list';
 import { HookSection } from '../hooks/hook-section';
 import { PageTitle } from '../page-title';
@@ -27,7 +27,7 @@ export function QueryDetail(query: Query): Child {
     () => [getVersion()],
     () => getQueryTerms(world, query.parameters)
   );
-  const archetypes = derive(
+  const getCounts = derive(
     () => [getVersion()],
     () => readQueryArchetypes(world, query)
   );
@@ -46,8 +46,8 @@ export function QueryDetail(query: Query): Child {
               TraitRow({ trait }, use && RowMeta(() => terms()[i].use))
             )
       ),
-      Section({ label: 'Archetypes', meta: () => archetypes().length }, () =>
-        ArchetypeList({ archetypes })
+      Section({ label: 'Archetypes', meta: () => getCounts().size }, () =>
+        ArchetypeCounts(getCounts)
       ),
       HookSection(followQueryHooks(world, query)),
       // A run takes the changes it finds, so what is left to show is what the last one took.

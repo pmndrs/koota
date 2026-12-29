@@ -37,6 +37,16 @@ export function getEntityArchetype(world: World, entity: Entity): Archetype {
   return byId[rows[entityId >>> 10][(entityId & 1023) << 1]];
 }
 
+/** How many of the entities are in each archetype that any of them is in. */
+export function countByArchetype(world: World, entities: Entity[]): Map<Archetype, number> {
+  const counts = new Map<Archetype, number>();
+  for (const entity of entities) {
+    const archetype = getEntityArchetype(world, entity);
+    counts.set(archetype, (counts.get(archetype) ?? 0) + 1);
+  }
+  return counts;
+}
+
 /** An archetype has no name of its own, and one of its traits would pass for the trait. */
 export function getArchetypeName({ id }: Archetype): string {
   return `Archetype ${id}`;

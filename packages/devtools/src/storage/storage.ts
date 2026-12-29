@@ -93,12 +93,6 @@ export const stripRevision: Revision = (world) =>
     .map(({ id, capacity, entities }) => `${id}:${capacity}:${entities.length > 0}`)
     .join();
 
-export interface Holders {
-  count: number;
-  /** How much of each slice they make up, with the entities cut into even slices in order. */
-  shares: number[];
-}
-
 /**
  * Cuts entities into even slices, from the start of each to its end. The part of the panel that
  * their bar takes, from 0 to 1, decides how fine the slices are.
@@ -112,23 +106,14 @@ function cutEntities({ length }: readonly Entity[], width: number): [start: numb
 }
 
 /**
- * Finds which of the entities have sparse traits, any or one of those given, to be drawn as marks
- * along a bar.
+ * Finds which of the entities have sparse traits, to be drawn as marks along a bar. It is how much
+ * of each slice they make up, with the entities cut into even slices in order.
  */
-export function findHolders(
-  world: World,
-  entities: readonly Entity[],
-  width = 1,
-  traits?: Trait[]
-): Holders {
-  const countSparse = createSparseCounter(world, traits);
-  let count = 0;
-  const shares = cutEntities(entities, width).map(([start, end]) => {
-    const held = countSparse(entities, start, end);
-    count += held;
-    return held / (end - start);
-  });
-  return { count, shares };
+export function readSparseShares(world: World, entities: readonly Entity[], width: number): number[] {
+  const countSparse = createSparseCounter(world);
+  return cutEntities(entities, width).map(
+    ([start, end]) => countSparse(entities, start, end) / (end - start)
+  );
 }
 
 /** Whether an entity can have several targets of a relation at once. */

@@ -1,13 +1,5 @@
-.table {
-  display: flex;
-  flex: 1;
-  gap: 6px;
-  align-items: flex-start;
-  min-width: 0;
-  font-size: var(--text-sm);
-}
-
 .passthrough {
+  font-size: var(--text-sm);
   line-height: var(--row-height);
   color: var(--text-muted);
 }

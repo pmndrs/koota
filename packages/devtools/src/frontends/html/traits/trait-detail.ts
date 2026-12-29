@@ -1,5 +1,5 @@
 import type { Entity, Trait } from '@koota/core';
-import { getEntityArchetype } from '../../../archetypes/archetypes';
+import { countByArchetype } from '../../../archetypes/archetypes';
 import { readLinkedEntities } from '../../../entities/entity-data';
 import { getQueryTerms } from '../../../queries/queries';
 import { formatSourceTitle } from '../../../source/source';
@@ -16,7 +16,7 @@ import {
 } from '../../../traits/trait-info';
 import { followChurn, followQueries, followTraitEntities, followTraitHooks } from '../app-data';
 import { getAppWorld } from '../app-world';
-import { ArchetypeList } from '../archetypes/archetype-list';
+import { ArchetypeCounts } from '../archetypes/archetype-list';
 import { EntityList } from '../entities/entity-list';
 import { Field, FieldList, FieldText } from '../entities/fields';
 import { HookSection } from '../hooks/hook-section';
@@ -67,9 +67,9 @@ export function TraitDetail(trait: Trait): Child {
   const getChurns = followChurn(world);
   const getChurn = once(() => getChurns().find((churn) => churn.trait === trait));
 
-  const getArchetypes = derive(
+  const getCounts = derive(
     () => [entities()],
-    (entities) => [...new Set(entities.map((entity) => getEntityArchetype(world, entity)))]
+    (entities) => countByArchetype(world, entities)
   );
   const getTargets = derive(
     () => [entities()],
@@ -127,16 +127,10 @@ export function TraitDetail(trait: Trait): Child {
         ),
 
       when(
-        () => getArchetypes().length > 0,
+        () => getCounts().size > 0,
         () =>
-          Section(
-            { label: 'Archetypes', meta: () => getArchetypes().length, defaultOpen: false },
-            () =>
-              when(
-                () => getStorage() !== 'table',
-                () => ArchetypeList({ archetypes: getArchetypes, sparse: trait }),
-                () => ArchetypeList({ archetypes: getArchetypes })
-              )
+          Section({ label: 'Archetypes', meta: () => getCounts().size, defaultOpen: false }, () =>
+            ArchetypeCounts(getCounts)
           )
       ),
 

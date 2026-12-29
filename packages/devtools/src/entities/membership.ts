@@ -41,10 +41,10 @@ function countSparse(
  * Makes a function that counts the entities from start to end that have at least one of the traits
  * that are sparse.
  */
-export function createSparseCounter(world: World, traits: Iterable<Trait> = world.traits) {
+export function createSparseCounter(world: World) {
   // The bits to look for in each mask table. A world with no sparse traits has none.
   const bitsByMasks = new Map<Uint32Array[], number>();
-  for (const trait of traits) {
+  for (const trait of world.traits) {
     const { splits, masks, bitflag } = world[$internal].traitInstances[trait.id]!;
     if (splits || devtoolsTraits.has(trait)) continue;
     bitsByMasks.set(masks, (bitsByMasks.get(masks) ?? 0) | bitflag);

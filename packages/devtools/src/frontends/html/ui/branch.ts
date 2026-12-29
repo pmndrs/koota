@@ -15,8 +15,6 @@ interface BranchProps {
   isPassthrough?: () => boolean;
   /** For a row that only joins those below it and stands for nothing itself. */
   isFaint?: boolean;
-  /** Gives the dot the color of sparse traits. */
-  isSparse?: boolean;
 }
 
 /**
@@ -24,7 +22,7 @@ interface BranchProps {
  * the others by lines. The lines run to the end of the row, however tall it is.
  */
 export function Branch(props: BranchProps): HTMLElement {
-  const { levels, isNext, hasChildren, isFilled, isPassthrough, isFaint, isSparse } = props;
+  const { levels, isNext, hasChildren, isFilled, isPassthrough, isFaint } = props;
   // The middle of the first line, even when more lines follow.
   const center = 11.5;
   const x = levels.length * 16 + 6.5;
@@ -37,7 +35,7 @@ export function Branch(props: BranchProps): HTMLElement {
   if (hasChildren) lines.push(`M${x} ${center + 3.5}V999`);
 
   const dot = svg('circle', { cx: x, cy: center, r: 3.5 });
-  const name = cx(isSparse && styles.sparse, isFaint && styles.faint, {
+  const name = cx(isFaint && styles.faint, {
     [styles.filled]: isFilled,
     [styles.passthrough]: isPassthrough ?? false,
   });

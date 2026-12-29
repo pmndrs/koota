@@ -24,15 +24,10 @@
 }
 
 .branch .filled {
-  --dot: var(--accent);
-  fill: var(--dot);
-  stroke: var(--dot);
+  fill: var(--accent);
+  stroke: var(--accent);
 }
 
 .branch .passthrough {
   stroke: var(--accent);
-}
-
-.branch .sparse {
-  --dot: var(--sparse);
 }
