@@ -384,6 +384,22 @@ describe('Devtools', () => {
     expect(within(row('speed')).getByText('7')).toBeTruthy();
   });
 
+  it('edits the values of a table that an entity owns but not how many rows it has', () => {
+    const Cells = trait([{ heat: f32(0) }]);
+    const world = createWorld();
+    const cells = world.spawn(Cells, IsDevtoolsSelected).get(Cells)!;
+    cells.resize(3);
+    render(world);
+    fireEvent.click(screen.getByText(getTraitName(Cells), { selector: '[aria-expanded] *' }));
+
+    fireEvent.click(within(row('count')).getByText('3'));
+    expect(screen.queryByLabelText('count')).toBeNull();
+    fireEvent.click(screen.getByText('columns'));
+    fireEvent.click(screen.getByText('heat'));
+    edit(screen.getByText('2', { selector: '[class*=fields] *' }), '2', '0.5', 'Enter');
+    expect(cells.columns.heat[2]).toBe(0.5);
+  });
+
   it('shows what the fields of a trait start as, which cannot be edited', () => {
     const Ship = trait({ speed: f32(1.5), position: [1, 2, 3], crew: () => [] });
     const world = createWorld();

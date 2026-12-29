@@ -81,6 +81,8 @@ interface FieldsProps {
   onEdit?: (path: ValuePath, value: unknown) => void;
   /** Whether what is under a key always has the same length, so it can go on the line. */
   isTuple?: (key: string) => boolean;
+  /** Whether the values right under it are only there to be read, but not what is further inside. */
+  isLocked?: boolean;
   /** The part of the value to show, without which it is all of it. */
   from?: number;
   to?: number;
@@ -91,7 +93,7 @@ interface FieldsProps {
  * hundred of them, or to ten thousand and so on, so only what is looked at is on the page.
  */
 export function Fields(props: FieldsProps): Child {
-  const { read, path = [], onEdit, isTuple, from = 0, to = Infinity } = props;
+  const { read, path = [], onEdit, isTuple, isLocked, from = 0, to = Infinity } = props;
   const getEnd = derive(
     () => [read()],
     ({ value }) => Math.min(to, countChildren(value))
@@ -136,7 +138,7 @@ export function Fields(props: FieldsProps): Child {
           ),
           path: [...path, key],
           onEdit,
-          editable: () => canEdit(read().value, key),
+          editable: () => !isLocked && canEdit(read().value, key),
           inline: isTuple?.(key),
         })
     );

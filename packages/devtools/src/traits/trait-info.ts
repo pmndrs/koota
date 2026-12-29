@@ -89,6 +89,11 @@ export function getSchemaKeys(trait: Trait): string[] {
   return Object.keys(trait.schema);
 }
 
+/** Whether an entity with the trait owns a table of its own, as declared by `trait([schema])`. */
+export function ownsTable(trait: Trait): boolean {
+  return typeof trait.schema === 'function' && 'row' in trait.schema;
+}
+
 /** What a field starts as, or the function that makes it. */
 export function getFieldDefault(trait: Trait, key: string): unknown {
   const field = (trait.schema as Record<string, unknown>)[key];
