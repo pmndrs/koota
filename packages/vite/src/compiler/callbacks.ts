@@ -22,13 +22,17 @@ export function hoistCallback(
   scope: Scope,
   kernel: Kernel | undefined
 ) {
-  if (
-    scope.through.some(
-      (ref) =>
-        ref.identifier.name === 'arguments' || (ref.resolved && ref.resolved.scope.type !== 'module')
-    )
-  )
+  const held = scope.through.filter(
+    (ref) =>
+      ref.identifier.name === 'arguments' || (ref.resolved && ref.resolved.scope.type !== 'module')
+  );
+  if (held.length) {
+    // The kernel is handed the rows of a walk inside, so the view named there is no part of it.
+    const views = new Set(kernel?.nested.map(({ view }) => view));
+    if (held.every(({ identifier }) => views.has(identifier as ESTree.Node)))
+      kernel!.lift = (value) => emit.lift(host.start, value, call.start, host.lazy);
     return;
+  }
   const { output } = emit;
   if (kernel) kernel.lift = (value) => emit.lift(host.start, value, call.start, host.lazy);
   const name = emit.name();

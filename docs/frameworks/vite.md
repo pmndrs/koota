@@ -274,6 +274,24 @@ A walk whose callback only uses the fields of its records runs as a loop over th
 > [!NOTE]
 > The loop runs when every selected trait is in its tables and nobody observes the ones it writes. Any other walk runs the callback, so writes are still reported.
 
+#### Nested walks
+
+A walk written inside another becomes a loop inside its loop.
+
+```ts
+export const attract = system((world) => {
+  const others = world.query(R(Position, Mass))
+  world.query(R(Position), Velocity).each((position, velocity) => {
+    others.each((other, mass) => {
+      velocity.x += (other.x - position.x) * mass.value
+    })
+  })
+})
+```
+
+> [!NOTE]
+> Both callbacks have to be written inline. The inner walk has to be a statement of its own over a query of plain traits that it only reads.
+
 ### Calls by entity
 
 A method such as `has` takes traits, pairs and entities, and finds out on each call which one it was given. The plugin reads that from the code and calls a function made for it. This applies in every function, not only in systems. For `world.has(entity)` and for the world's own traits, the world has to come from a system, an action or the first parameter typed `World` in a top-level function.

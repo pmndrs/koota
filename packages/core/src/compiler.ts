@@ -2,7 +2,7 @@ import { createOwnParameters, createOwnQuery } from './query/query';
 import { spawnRows } from './entity/spawn-rows';
 import { createOwnersReader } from './identifier/owners-reader';
 import { $entity } from './internal';
-import { eachColumns, eachMarked, selectOwn } from './query/view';
+import { createColumnWalk, eachColumns, eachMarked, selectOwn } from './query/view';
 import { createPairAdder, createPairRemover } from './relation/pair-ops';
 import { createPairCheck, createPairReader, createTargetReader } from './relation/pair-reader';
 import { createTargetQuery } from './relation/target-query';
@@ -21,6 +21,7 @@ import { hasEntity } from './world/world';
 export const $compiler = {
   $entity,
   columnLength,
+  createColumnWalk,
   createEntityReader,
   createOwnParameters,
   createOwnQuery,
