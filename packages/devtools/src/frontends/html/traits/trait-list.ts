@@ -5,13 +5,15 @@ import {
   matchesTraitFilter,
   type TraitType,
 } from '../../../traits/trait-info';
-import { followTraitCounts, followTraits } from '../app-data';
+import { followList, followTraitCounts, followTraits } from '../app-data';
 import { getAppWorld } from '../app-world';
+import { createEmptyCheck } from '../ui/empty-check';
 import { Filter } from '../ui/filter';
 import { HideIcon } from '../ui/icons';
 import { createKeptState } from '../ui/kept-state';
 import { Option } from '../ui/option';
 import { PageBody, PageHeader } from '../ui/page';
+import { isLeftOut, PickOption } from '../ui/pick-option';
 import { derive } from '../ui/refresh';
 import { RowCount, RowDivider } from '../ui/row';
 import { TextInput } from '../ui/text-input';
@@ -35,41 +37,36 @@ export function TraitList(): Child {
   const traits = followTraits(world);
   const counts = followTraitCounts(world);
   const count = (trait: Trait) => counts().get(trait) ?? 0;
+  const isEmpty = createEmptyCheck<Trait>();
+  const unused = followList(() => traits().filter((trait) => isEmpty(trait, count(trait) === 0)));
 
   const text = createKeptState('search', '');
   // Each filter narrows the list, so with none picked every trait shows.
   const types = createKeptState<ReadonlySet<TraitType>>('types', new Set());
   const hidesUnused = createKeptState('hides unused', false);
-  const isLeftOut = (type: TraitType) => types().size > 0 && !types().has(type);
 
   const getMatches = derive(
-    () => [traits(), types(), text().trim(), hidesUnused() && counts()],
-    (traits, _types, text) =>
+    () => [traits(), types(), text().trim(), hidesUnused() && unused()],
+    (traits, _types, text, hidden) =>
       traits
         .filter((trait) => {
-          if (isLeftOut(getTraitType(trait)) || (hidesUnused() && count(trait) === 0)) return false;
+          if (isLeftOut(types, getTraitType(trait)) || (hidden && hidden.includes(trait)))
+            return false;
           return matchesTraitFilter(trait, text);
         })
         .sort(compareTraitNames)
   );
-
-  const toggleType = (type: TraitType) => {
-    const next = new Set(types());
-    if (!next.delete(type)) next.add(type);
-    types.set(next);
-  };
 
   const TypeOption = (type: TraitType, name: string) => {
     const getCount = () => traits().filter((trait) => getTraitType(trait) === type).length;
     return when(
       () => getCount() > 0 || types().has(type),
       () =>
-        Option(name, {
-          icon: TraitTypeBadge(type, () => isLeftOut(type)),
+        PickOption(name, {
+          picks: types,
+          value: type,
+          icon: TraitTypeBadge(type, () => isLeftOut(types, type)),
           count: getCount,
-          picked: () => types().has(type),
-          quiet: () => isLeftOut(type),
-          onclick: () => toggleType(type),
         })
     );
   };
@@ -93,7 +90,7 @@ export function TraitList(): Child {
           RowDivider(),
           Option('hide unused', {
             icon: HideIcon(),
-            count: () => traits().filter((trait) => count(trait) === 0).length,
+            count: () => unused().length,
             picked: hidesUnused,
             onclick: () => hidesUnused.set(!hidesUnused()),
           }),
@@ -105,7 +102,7 @@ export function TraitList(): Child {
         { items: getMatches, keyOf: (trait) => trait, emptyMessage: 'No traits' },
         (trait) =>
           TraitRow(
-            { trait },
+            { trait, quiet: () => unused().includes(trait) },
             RowCount(() => count(trait))
           )
       )

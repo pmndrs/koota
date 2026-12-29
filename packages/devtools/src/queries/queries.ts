@@ -56,6 +56,19 @@ export function readQueryCount(world: World, query: Query): number {
   return query.rowFilter === null ? countArchetypes(query) : countMarkedRows(query);
 }
 
+/** Whether a query with this count comes up empty. One on the world itself has no entities to find. */
+export function findsNothing(query: Query, count: number): boolean {
+  return count === 0 && !query.ofWorld;
+}
+
+export type QueryKind = 'entities' | 'changes' | 'world';
+
+/** What a query looks for. */
+export function getQueryKind(query: Query): QueryKind {
+  if (query.isTracking) return 'changes';
+  return query.ofWorld ? 'world' : 'entities';
+}
+
 /** The archetypes the query finds its entities in, without the ones that are empty now. */
 export function readQueryArchetypes(world: World, query: Query): Archetype[] {
   if (query.nodes !== null) return query.nodes.filter(({ entities }) => entities.length > 0);

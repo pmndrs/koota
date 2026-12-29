@@ -10,9 +10,9 @@ import { Button } from '../ui/button';
 import { Filter } from '../ui/filter';
 import { FitIcon, GraphIcon, GroupIcon, TreeIcon } from '../ui/icons';
 import { createKeptState } from '../ui/kept-state';
-import { Option } from '../ui/option';
 import { PageHeader, PageView } from '../ui/page';
-import { derive, type State } from '../ui/refresh';
+import { PickOption, type Picks } from '../ui/pick-option';
+import { derive } from '../ui/refresh';
 import { Empty } from '../ui/row';
 import { ScrollArea } from '../ui/scroll-area';
 import { Select } from '../ui/select';
@@ -109,16 +109,11 @@ export function WorldRelations(isGraph: () => boolean): Child {
 }
 
 /** Narrows the graph to some of the relations, by name. */
-function RelationFilter(relations: () => RelationRecord[], names: State<ReadonlySet<string>>): Child {
+function RelationFilter(relations: () => RelationRecord[], names: Picks<string>): Child {
   const getNames = derive(
     () => [relations()],
     (relations) => [...new Set(relations.map(({ name }) => name))].sort()
   );
-  const toggle = (name: string) => {
-    const next = new Set(names());
-    if (!next.delete(name)) next.add(name);
-    names.set(next);
-  };
 
   return when(
     () => getNames().length > 1,
@@ -134,12 +129,7 @@ function RelationFilter(relations: () => RelationRecord[], names: State<Readonly
           each(
             getNames,
             (name) => name,
-            (name) =>
-              Option(name, {
-                picked: () => names().has(name),
-                quiet: () => names().size > 0 && !names().has(name),
-                onclick: () => toggle(name),
-              })
+            (name) => PickOption(name, { picks: names, value: name })
           )
       )
   );

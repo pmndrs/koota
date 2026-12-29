@@ -1,5 +1,6 @@
 import {
   $internal,
+  createChanged,
   createWorld,
   type Entity,
   f32,
@@ -244,6 +245,55 @@ describe('Devtools', () => {
     expect(screen.queryByText(getTraitName(Health))).toBeNull();
     fireEvent.click(screen.getByText('clear'));
     expect(screen.getByText(getTraitName(Health))).toBeTruthy();
+  });
+
+  it('greys out traits and queries that have had no entities for a while', () => {
+    const world = createWorld();
+    const [player] = [world.spawn(IsPlayer), world.spawn(Health)];
+    world.query(IsPlayer);
+    world.query(Health);
+    render(world);
+    const isGrey = (trait: Trait) => /quiet/.test(screen.getByText(getTraitName(trait)).className);
+
+    openTab('Traits');
+    player.destroy();
+    refresh();
+    // It can be back in a moment.
+    expect([IsPlayer, Health].map(isGrey)).toEqual([false, false]);
+    vi.advanceTimersByTime(3000);
+    expect([IsPlayer, Health].map(isGrey)).toEqual([true, false]);
+
+    openTab('Queries');
+    expect([IsPlayer, Health].map(isGrey)).toEqual([true, false]);
+    world.spawn(IsPlayer);
+    refresh();
+    expect([IsPlayer, Health].map(isGrey)).toEqual([false, false]);
+  });
+
+  it('filters queries by what they look for and hides those that find nothing', () => {
+    const world = createWorld();
+    const Changed = createChanged();
+    world.spawn(Health);
+    world.query(Health);
+    world.query(IsPlayer);
+    world.query(Changed(Health));
+    world.query(Global(Health));
+    render(world);
+    openTab('Queries');
+    const [health, player] = [getTraitName(Health), getTraitName(IsPlayer)];
+    const isListed = (name: string) => screen.queryByText(name) !== null;
+    const listed = () => [health, player, `Changed(${health})`, 'World terms'].map(isListed);
+
+    fireEvent.click(screen.getByLabelText('Filter queries'));
+    fireEvent.click(screen.getByRole('button', { name: /^changes/ }));
+    expect(listed()).toEqual([false, false, true, false]);
+    fireEvent.click(screen.getByRole('button', { name: /^world/ }));
+    expect(listed()).toEqual([false, false, true, true]);
+
+    fireEvent.click(screen.getByText('clear'));
+    fireEvent.click(screen.getByRole('button', { name: /hide empty/ }));
+    expect(isListed(health)).toBe(true);
+    expect(isListed(player)).toBe(false);
   });
 
   it('opens a filter at its button in a larger panel, where a click outside closes it', () => {

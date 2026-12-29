@@ -135,6 +135,8 @@ export const HotIcon = createIcon([
 export const SourceIcon = createIcon(drawLines('M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5'));
 export const FilterIcon = createIcon(drawLines('M2.5 3.5h11L9.5 8.4v4.4l-3-1.4v-3z'));
 export const CheckIcon = createIcon(drawLines('M3.5 8.5l3 3 6-7'));
+/** A delta, as change is written. */
+export const ChangeIcon = createIcon(drawLines('M8 3.5L13 12.5H3z'));
 export const HideIcon = createIcon(
   drawLines(
     'M1.8 8.2C3.2 5.6 5.4 4 8 4s4.8 1.6 6.2 4.2C12.8 10.8 10.6 12.4 8 12.4S3.2 10.8 1.8 8.2zM3.2 13.8L12.8 2.6'

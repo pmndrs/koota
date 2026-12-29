@@ -1,6 +1,7 @@
 import type { Trait, World } from '@koota/core';
 import type { Archetype } from '../archetypes/archetypes';
 import {
+  findsNothing,
   type Query,
   readQueries,
   readQueryCount,
@@ -139,7 +140,7 @@ export function findIdle(recording: Recording): Set<number> {
   const idle = new Set<number>();
   const busy = new Set<number>();
   for (const query of readQueries(world)) {
-    const hasMatches = query.isTracking || query.ofWorld || readQueryCount(world, query) > 0;
+    const hasMatches = query.isTracking || !findsNothing(query, readQueryCount(world, query));
     for (const selection of readSelections(query)) {
       if (!selection.system || !recording.isInUse(selection)) continue;
       const isBusy = hasMatches && meetsWorldTerms(world, selection);

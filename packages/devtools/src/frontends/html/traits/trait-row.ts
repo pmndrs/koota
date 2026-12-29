@@ -12,19 +12,25 @@ interface TraitRowProps {
   /** Opens the trait when it is left out. */
   onSelect?: () => void;
   disabled?: Live<boolean>;
+  /** For a trait that nothing has. */
+  quiet?: Live<boolean>;
   /** Goes below the name. */
   bar?: Child;
 }
 
 /** A trait, with what the list has to say about it after its name. */
 export function TraitRow(
-  { trait, onSelect, disabled, bar }: TraitRowProps,
+  { trait, onSelect, disabled, quiet, bar }: TraitRowProps,
   ...children: Child[]
 ): HTMLElement {
   const { openTrait } = getNavigation();
   const picked = followPicked(ShowsTrait);
   const source = getTraitSource(trait);
-  const content = [TraitTypeBadge(getTraitType(trait)), RowName(getTraitName(trait)), ...children];
+  const content = [
+    TraitTypeBadge(getTraitType(trait), quiet),
+    RowName(getTraitName(trait), { quiet }),
+    ...children,
+  ];
 
   return Row(
     {
