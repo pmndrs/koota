@@ -3,7 +3,7 @@ import { getEntityArchetype } from '../../../archetypes/archetypes';
 import { destroyEntity } from '../../../entities/edits';
 import { getEntityInfo } from '../../../entities/entity-info';
 import { navigationActions } from '../../../navigation/actions';
-import { readRowSize } from '../../../storage/memory';
+import { readEntitySize } from '../../../storage/memory';
 import { getAppWorld } from '../app-world';
 import { ArchetypeSteps } from '../archetypes/archetype-steps';
 import { PageTitle } from '../page-title';
@@ -25,8 +25,8 @@ export function EntityDetail(entity: Entity): Child {
     world.has(entity) ? getEntityArchetype(world, entity) : null
   );
   const getSize = () => {
-    const archetype = getArchetype();
-    return archetype ? formatSize(readRowSize(archetype)) : '';
+    const size = world.has(entity) ? readEntitySize(world, entity) : null;
+    return size ? formatSize(size) : '';
   };
 
   const destroy = () => {
@@ -54,7 +54,7 @@ export function EntityDetail(entity: Entity): Child {
           () => getSize() !== '',
           () =>
             Fact('size', getSize, {
-              title: 'Its row in the table, without sparse traits and objects',
+              title: 'Its row and the tables it owns, without sparse traits and objects',
             })
         )
       ),

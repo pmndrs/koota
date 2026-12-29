@@ -390,6 +390,8 @@ describe('Devtools', () => {
     const cells = world.spawn(Cells, IsDevtoolsSelected).get(Cells)!;
     cells.resize(3);
     render(world);
+    // A reference to the table, which has room for four rows.
+    expect(within(getFact('size')).getByText('~24 B')).toBeTruthy();
     fireEvent.click(screen.getByText(getTraitName(Cells), { selector: '[aria-expanded] *' }));
 
     fireEvent.click(within(row('count')).getByText('3'));
@@ -592,6 +594,22 @@ describe('Devtools', () => {
     expect(world.lookup(Name('sam'))).toBe(sam);
     pick('ada');
     expect(world.lookup(Name('ada'))).toBe(other);
+  });
+
+  it('gives a number as the key when an identifier uses numbers within a scope', () => {
+    const ChildOf = relation({ exclusive: true });
+    const Slot = identifier<number>({ scope: ChildOf });
+    const world = createWorld();
+    const parent = world.spawn();
+    world.spawn(ChildOf(parent), Slot(1));
+    const child = world.spawn(ChildOf(parent), IsDevtoolsSelected);
+    render(world);
+
+    fireEvent.click(screen.getByLabelText('Add trait'));
+    fireEvent.click(screen.getByText(getTraitName(Slot[$internal].trait)));
+    fireEvent.input(screen.getByPlaceholderText('Key'), { target: { value: '2' } });
+    fireEvent.click(screen.getByText('2', { selector: '[class] *' }));
+    expect(world.lookup(parent, Slot(2))).toBe(child);
   });
 
   it('keeps what is typed in the panel from the app', () => {

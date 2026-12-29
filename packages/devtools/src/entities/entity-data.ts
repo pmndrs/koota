@@ -45,12 +45,20 @@ export function readValue(world: World, entity: Entity, trait: Trait): unknown {
   return world.has(entity) ? world.get(entity, trait) : undefined;
 }
 
+type Owners = ReadonlyMap<IdentifierKey, unknown>;
+
+/** Any key in use. The keys of a scoped identifier are kept apart for each target. */
+function findKey(owners?: Owners, scopes?: ReadonlyMap<Entity, Owners>): IdentifierKey | undefined {
+  for (const key of owners?.keys() ?? []) return key;
+  for (const scope of scopes?.values() ?? []) for (const key of scope.keys()) return key;
+}
+
 /**
  * Keys carry no type at runtime, so typed text becomes a number only when the identifier already
  * uses numbers.
  */
 export function parseKey(world: World, trait: Trait, text: string): IdentifierKey {
-  const owners = world[$internal].traitInstances[trait.id]?.identifier?.owners;
-  const isNumeric = typeof owners?.keys().next().value === 'number';
+  const index = world[$internal].traitInstances[trait.id]?.identifier;
+  const isNumeric = typeof findKey(index?.owners, index?.scopes) === 'number';
   return isNumeric && Number.isFinite(Number(text)) ? Number(text) : text;
 }
