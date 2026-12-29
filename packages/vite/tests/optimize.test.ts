@@ -1208,6 +1208,40 @@ it('turns single optimizations off by name', async () => {
   expect((await run({ queries: { reads: false } })).code).toMatch(marks.queries);
 });
 
+it('walks tables of different sizes as they grow', async () => {
+  const source = `
+    import {f64,system,trait} from 'koota'
+    export const Position=trait({x:f64(0)}), Velocity=trait({x:f64(1)}), Mesh=trait(()=>({x:0}))
+    export const Frozen=trait()
+    export const move=system(world=>{
+      world.query(Position,Velocity,Mesh).each((p,v,mesh)=>{p.x+=v.x;mesh.x=p.x})
+    })
+  `;
+  const { app } = await compile(source);
+  const world = core.createWorld();
+  const entities = Array.from({ length: 300 }, () =>
+    world.spawn(app.Position, app.Velocity, app.Mesh)
+  );
+  const start = new Map(entities.map((entity) => [entity, 0]));
+  for (let frame = 0; frame < 300; frame++) {
+    if (frame % 50 === 20) {
+      for (let i = 0; i < frame; i++) {
+        const isFrozen = i % 3 === 0;
+        const entity = isFrozen
+          ? world.spawn(app.Position, app.Velocity, app.Mesh, app.Frozen)
+          : world.spawn(app.Position, app.Velocity, app.Mesh);
+        start.set(entity, frame);
+      }
+    }
+    app.move(world);
+  }
+  for (const [entity, frame] of start) {
+    expect(entity.get(app.Position)).toEqual({ x: 300 - frame });
+    expect(entity.get(app.Mesh)).toEqual({ x: 300 - frame });
+  }
+  world.destroy();
+});
+
 it('gives nested walks the results of their callbacks', async () => {
   const { app, code } = await compile(`
     import {f32,R,Self,system,trait} from 'koota'

@@ -66,7 +66,7 @@ function readKernel(
     term.type === 'CallExpression' && module.imports.name(term.callee) === 'Global'
       ? module.handed(term)
       : undefined;
-  const places: ({ info: Definition; term: ESTree.Node } | 'self' | undefined)[] = [];
+  const places: ({ info: Definition; term: ESTree.Node } | 'self' | 'record' | undefined)[] = [];
   /** The place of each trait of the walk, which a read by entity looks its trait up in. */
   const held = new Map<Definition, number>();
   for (const term of terms) {
@@ -83,9 +83,17 @@ function readKernel(
       if (held.has(info) || info.storage === 'sparse') return;
       held.set(info, places.length);
       places.push({ info, term });
+    } else if (info.tag === false) {
+      // A trait that stores whole records has one column of them.
+      if (info.storage === 'sparse') return;
+      places.push('record');
     } else if (!info.tag) return;
   }
-  if (!held.size || callback.params.length > places.length) return;
+  if (
+    !places.some((place) => typeof place === 'object' || place === 'record') ||
+    callback.params.length > places.length
+  )
+    return;
 
   const kernel: Kernel = {
     callback,
@@ -98,6 +106,7 @@ function readKernel(
     edits: [],
     totals: new Map(),
     marked,
+    typed: false,
     tests: new Map(),
     nested: [],
   };
@@ -119,6 +128,7 @@ function readKernel(
     const column = (field: string, size: number | string = 1) => {
       const name = `${prefix}c${place}_${field}`;
       kernel.columns.set(name, { place, field, size });
+      kernel.typed ||= !!info.numeric?.has(field);
       return name;
     };
     /** Notes a use of a field the plugin could not read: an element of it, or -1 for a value. */
@@ -261,6 +271,13 @@ function readKernel(
     }
     kernel.takes.push(`${prefix}p${place}`);
     if (!param) continue;
+    if (at === 'record') {
+      if (!['Identifier', 'ObjectPattern', 'ArrayPattern'].includes(param.type)) return;
+      const from = `${prefix}p${place}[${prefix}row]`;
+      if (param.type === 'Identifier') kernel.taken.push(`${param.name} = ${from}`);
+      else kernel.taken.push({ pattern: param, from });
+      continue;
+    }
     if (at === 'self') {
       if (param.type !== 'Identifier') return;
       self = variables.get(param);
@@ -351,7 +368,12 @@ function readKernel(
       // A loop inside keeps a value of the outer row in a local, where nothing looks at the
       // column in between. A column that rounds what it stores has to round each step.
       const loop = loops.get(ref.from.variableScope.block);
-      if (loop?.pure && !loop.traits.has(info) && !info.rounded?.has(name) && !info.open?.has(name)) {
+      if (
+        loop?.pure &&
+        !loop.traits.has(info) &&
+        (info.numeric?.get(name) ?? 'f64') === 'f64' &&
+        !info.open?.has(name)
+      ) {
         const local = `${prefix}l${place}_${name}`;
         const writes = written(field, parents) || !!loop.held.get(local)?.writes;
         loop.held.set(local, { text, writes });
@@ -380,7 +402,7 @@ function readKernel(
         text: `{ ${take}for (let ${p}i = 0; ${p}i < ${p}tables.length; ${p}i++) {
       const ${[`${p}table = ${p}tables[${p}i]`, `${p}to = ${p}table.count`, ...columns].join(', ')};
       ${shortColumn(found, `${p}to`)}
-      ${p}rows: for (let ${p}row = 0; ${p}row < ${p}to; ${p}row++) { ${taken} `,
+      ${p}rows: ${loopOf(found, `${p}row`, p, '0', `${p}to`)} { ${taken} `,
       },
       { node: { start: body.body!.end, end: statement.end }, text: ` } }${give.join('')} }` },
       ...found.edits
@@ -400,7 +422,16 @@ function readKernel(
     if (!node.argument) kernel.edits.push({ node, text: `continue ${prefix}rows;` });
     return !!node.argument;
   });
-  return rare ? undefined : kernel;
+  // A loop over records beats their callback only where it reads a typed column beside them.
+  if (rare || (places.includes('record') && !kernel.typed)) return;
+  return kernel;
+}
+
+/** The head of a loop over the rows of a kernel. */
+function loopOf({ typed }: Kernel, row: string, prefix: string, from: string, to: string) {
+  return typed
+    ? `for (let ${row} = ${from} | 0, ${prefix}stop = ${to} | 0; ${row} < ${prefix}stop; ${row} = (${row} + 1) | 0)`
+    : `for (let ${row} = ${from}; ${row} < ${to}; ${row}++)`;
 }
 
 /** A walk inside the rows of another. */
@@ -793,7 +824,7 @@ export function writeKernels({ module, emit, kernels, totals }: Compilation) {
     ${p}rows: for (; ${row} < ${to}; ${row}++) ${each}
     if (${kernel.marked ? `${p}out` : `${row} < ${to}`}) ${left}
   }`
-        : `${p}rows: for (let ${row} = ${from}; ${row} < ${to}; ${row}++) ${each}`;
+        : `${p}rows: ${loopOf(kernel, row, p, from, to)} ${each}`;
     // Words whose rows all pass follow one another wherever a filter leaves a table whole, and
     // are taken together as one stretch. Going through marks costs the same however the rows
     // lie, and a loop over rows costs less where there is no gap to leave it at.
