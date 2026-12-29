@@ -14,7 +14,7 @@ import { subscribeRecording } from './systems/systems';
 import { worldActions } from './worlds/actions';
 import { AppWorlds } from './worlds/traits';
 
-interface WorldOptions {
+export interface WorldOptions {
   isOpen?: boolean;
   tab?: Tab;
   editor?: Editor;

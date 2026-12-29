@@ -42,6 +42,7 @@ Pass an array to switch between several worlds.
 >
 > - `createDevtools` returns an object with `update(worlds)` to change the worlds and `unmount()` to remove the panel. The component follows its `world` prop.
 > - The panel reads the world directly, so the world has to live on the page and not in a worker.
+> - On a server there is no page, so `createDevtools` runs without a panel.
 
 ## Show names and source
 

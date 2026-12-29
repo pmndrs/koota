@@ -51,7 +51,7 @@ The devtools are a Koota app that keeps its state in an isolated world of its ow
 | `frontends/react`  | The component that mounts the panel for a React app.                                                                        |
 | `frontends/webgpu` | Draws the graph on a canvas that the page has for it, and lets it be moved with the mouse.                                  |
 
-`world.ts` puts the domains together, `schedule.ts` orders their systems, and `index.ts` is what runs without a frontend. `tests/navigation.test.ts` and `tests/highlight.test.ts` use the devtools that way.
+`world.ts` puts the domains together, `schedule.ts` orders their systems, and `headless.ts` runs them without a frontend. A frontend starts the devtools with `startDevtools` and runs their schedule itself. On a server `createDevtools` runs them headless, since there is no page for a panel.
 
 ## Look
 

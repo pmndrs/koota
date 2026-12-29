@@ -1,3 +1,4 @@
+export { runHeadless, startDevtools } from './headless';
 export { highlightActions } from './highlight/actions';
 export { listActions, navigationActions } from './navigation/actions';
 export { Screen } from './navigation/traits';

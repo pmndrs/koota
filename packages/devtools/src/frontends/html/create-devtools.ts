@@ -1,11 +1,9 @@
-import type { World } from '@koota/core';
 import { IsHovered } from '../../graph/traits';
+import { runHeadless, startDevtools, type WorldInput } from '../../headless';
 import { Pointer } from '../../highlight/traits';
 import { Screen } from '../../navigation/traits';
 import { runSchedule } from '../../schedule';
 import type { Editor } from '../../source/editors';
-import { createWorld } from '../../world';
-import { worldActions } from '../../worlds/actions';
 import { onTick } from './clock';
 import { Inspector } from './inspector';
 import { keptPanel, keptSettings } from './kept';
@@ -15,7 +13,7 @@ import { mount } from './ui/view';
 
 export interface DevtoolsProps {
   /** The world to inspect, or a list to pick from. */
-  world: World | readonly World[];
+  world: WorldInput;
   defaultPosition?: { x: number; y: number };
   defaultOpen?: boolean;
   /** The editor that source opens in until another is picked in the settings, in place of the open one. */
@@ -24,23 +22,20 @@ export interface DevtoolsProps {
 
 export type CreateDevtoolsOptions = Omit<DevtoolsProps, 'world'>;
 
-function listApps(input: DevtoolsProps['world']): readonly World[] {
-  return Array.isArray(input) ? [...input] : [input as World];
-}
-
 /**
  * Mounts the panel for one world or for a list of them. It has a world of its own, whose schedule
- * runs for as long as the panel is on the page.
+ * runs for as long as the panel is on the page. Without a page, such as on a server, the devtools
+ * run with no panel and measure nothing, since there is nowhere to show it.
  */
 export function createDevtools(
-  input: DevtoolsProps['world'],
+  input: WorldInput,
   { defaultPosition = { x: 16, y: 16 }, defaultOpen = true, editor }: CreateDevtoolsOptions = {}
 ) {
+  if (typeof document === 'undefined') return runHeadless(input, { recordsSystems: false });
+
   const { isOpen = defaultOpen, tab } = keptPanel.read();
-  let apps = listApps(input);
-  const world = createWorld(apps, { editor, ...keptSettings.read(), isOpen, tab });
-  const { list, follow, unfollow } = worldActions(world);
-  follow();
+  const options = { editor, ...keptSettings.read(), isOpen, tab };
+  const { world, update, stop } = startDevtools(input, options);
 
   const stops = [
     onTick(() => runSchedule(world)),
@@ -59,16 +54,14 @@ export function createDevtools(
 
   return {
     /** Changes the worlds the panel can inspect. A list of the same ones is no change. */
-    update: (input: DevtoolsProps['world']) => {
-      const next = listApps(input);
-      if (next.length === apps.length && next.every((app, i) => app === apps[i])) return;
-      apps = next;
-      act(() => list(apps));
+    update: (input: WorldInput) => {
+      // Everything on screen can be about another world now.
+      if (update(input)) act(() => {});
     },
     unmount: () => {
       unmount();
       for (const stop of stops) stop();
-      unfollow();
+      stop();
       container.remove();
     },
   };
