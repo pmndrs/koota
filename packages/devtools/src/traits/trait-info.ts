@@ -12,8 +12,11 @@ import {
 import { devtoolsTraits } from '../tags/traits';
 import type { Source } from '../source/source';
 
-/** What a trait is to the reader. Plain traits go by the layout of their data. */
-export type TraitType = StoreType | 'rel' | 'id' | 'fsm';
+/**
+ * What a trait is to the reader. Plain traits go by the layout of their data, and one that gives
+ * each entity a table goes by that.
+ */
+export type TraitType = StoreType | 'tbl' | 'rel' | 'id' | 'fsm';
 
 /** The traits the app uses in the world. */
 export function readTraits(world: World): Trait[] {
@@ -35,7 +38,7 @@ export function getTraitType(trait: Trait): TraitType {
   if (kind === 'relation') return 'rel';
   if (kind === 'identifier') return 'id';
   if (kind === 'machine' && !isMachineState(trait)) return 'fsm';
-  return type;
+  return ownsTable(trait) ? 'tbl' : type;
 }
 
 /** The key a machine declares a state under. */
@@ -84,19 +87,24 @@ export function isTraitRequired(trait: Trait): boolean {
   return trait[$internal].required;
 }
 
-export function getSchemaKeys(trait: Trait): string[] {
-  if (trait[$internal].type !== 'soa') return [];
-  return Object.keys(trait.schema);
-}
-
 /** Whether an entity with the trait owns a table of its own, as declared by `trait([schema])`. */
 export function ownsTable(trait: Trait): boolean {
   return typeof trait.schema === 'function' && 'row' in trait.schema;
 }
 
+/** The fields that a trait declares, which are those of a row when an entity owns a table. */
+function getSchema(trait: Trait): Record<string, unknown> {
+  if (ownsTable(trait)) return (trait.schema as unknown as { row: Record<string, unknown> }).row;
+  return trait[$internal].type === 'soa' ? (trait.schema as Record<string, unknown>) : {};
+}
+
+export function getSchemaKeys(trait: Trait): string[] {
+  return Object.keys(getSchema(trait));
+}
+
 /** What a field starts as, or the function that makes it. */
 export function getFieldDefault(trait: Trait, key: string): unknown {
-  const field = (trait.schema as Record<string, unknown>)[key];
+  const field = getSchema(trait)[key];
   // A typed field holds its default. Its class is not published, so the panel cannot ask for it.
   return (field as { value?: unknown } | null | undefined)?.value ?? field;
 }

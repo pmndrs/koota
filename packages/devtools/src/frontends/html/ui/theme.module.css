@@ -41,10 +41,11 @@
   --time: color-mix(in srgb, #ebc88d 75%, #868686);
   --danger: #ff6b6b;
 
-  /* Trait types, and the values of a trait. Poimandres mint, pink and light blue, Cursor Dark number gold, property lavender and string coral */
+  /* Trait types, and the values of a trait. Poimandres mint, pink and light blue, Cursor Dark number gold, property lavender and string coral, and a green of our own */
   --tone-mint: #5de4c7;
   --tone-gold: #ebc88d;
   --tone-lavender: #aaa0fa;
+  --tone-green: #a8cc7c;
   --tone-pink: #f087bd;
   --tone-sky: #89ddff;
   --tone-coral: #e394a0;

@@ -414,6 +414,20 @@ describe('Devtools', () => {
     expect(screen.queryByLabelText('speed')).toBeNull();
   });
 
+  it('shows what a row starts as for a trait that gives each entity a table', () => {
+    const Cells = trait([{ heat: f32(0.5), flow: f32([1, 2]) }]);
+    const world = createWorld();
+    world.spawn(Cells);
+    render(world);
+    openTab('Traits');
+    fireEvent.click(screen.getByText(getTraitName(Cells)));
+
+    expect(screen.getByText('type').parentElement!.textContent).toBe('typetable');
+    screen.getByText('Row schema');
+    expect(row('heat').textContent).toBe('heat0.5');
+    expect(row('flow').textContent).toBe('flow12');
+  });
+
   it('keeps the place of a trait that comes and goes', () => {
     const world = createWorld();
     const Shield = trait({ strength: 5 });

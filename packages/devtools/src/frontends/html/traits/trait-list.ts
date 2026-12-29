@@ -27,6 +27,7 @@ const TRAIT_TYPES: [TraitType, string][] = [
   ['tag', 'tag'],
   ['soa', 'struct of arrays'],
   ['aos', 'array of structs'],
+  ['tbl', 'table'],
   ['rel', 'relation'],
   ['id', 'identifier'],
   ['fsm', 'machine'],

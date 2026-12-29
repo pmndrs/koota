@@ -28,12 +28,13 @@ export function TraitValue(entity: Entity, trait: Trait): Child {
 
   // A plain object is no more than its fields, and so is a table that the entity owns. Anything else
   // has a class or a length to show.
+  const isTable = ownsTable(trait);
   const getKind = derive(
     () => [read()],
     ({ value }) => {
       if (value === undefined || value === null) return 'nothing';
       const isPlain = getConstructorName(value) === 'Object' && countChildren(value) > 0;
-      return isPlain || ownsTable(trait) ? 'fields' : 'value';
+      return isPlain || isTable ? 'fields' : 'value';
     }
   );
   return when(getKind, (kind) => {
@@ -43,9 +44,9 @@ export function TraitValue(entity: Entity, trait: Trait): Child {
         ? Fields({
             read,
             onEdit,
-            isTuple: (key) => isTupleField(trait, key),
+            isTuple: (key) => !isTable && isTupleField(trait, key),
             // Only the app resizes a table, so its count is not to be set.
-            isLocked: ownsTable(trait),
+            isLocked: isTable,
           })
         : Field({ name: 'value', read, onEdit, defaultOpen: true })
     );

@@ -23,6 +23,10 @@
   background: var(--tone-lavender);
 }
 
+.tbl {
+  background: var(--tone-green);
+}
+
 .rel {
   background: var(--tone-pink);
 }

@@ -12,6 +12,7 @@ import {
   getTraitSource,
   getTraitStorage,
   getTraitType,
+  ownsTable,
   type TraitType,
 } from '../../../traits/trait-info';
 import { followChurn, followQueries, followTraitEntities, followTraitHooks } from '../app-data';
@@ -35,6 +36,7 @@ const TYPE_NAMES: Record<TraitType, string> = {
   tag: 'tag',
   soa: 'SoA',
   aos: 'AoS',
+  tbl: 'table',
   rel: 'relation',
   id: 'identifier',
   fsm: 'machine',
@@ -105,7 +107,7 @@ export function TraitDetail(trait: Trait): Child {
       when(
         () => getFields().length > 0,
         () =>
-          Section({ label: 'Schema' }, () =>
+          Section({ label: ownsTable(trait) ? 'Row schema' : 'Schema' }, () =>
             FieldList(() =>
               each(
                 getFields,
