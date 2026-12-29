@@ -1,11 +1,9 @@
-import { sharedRows } from '../archetype/space';
 import { assertsEnabled, warningsEnabled } from '../build-flags';
 import type { Subscriber } from '../hook/types';
 import { isIdentifier } from '../identifier/identifier';
 import { getIdentifierTarget, hasIdentifier } from '../identifier/lookup';
 import type { Identifier, IdentifierPair } from '../identifier/types';
 import {
-  $held,
   $internal,
   $movedRead,
   $movedSparse,
@@ -22,7 +20,7 @@ import type { Relation, RelationPair } from '../relation/types';
 import { resolveSharedSetValue } from '../storage/entity-access';
 import type { EntityAccess } from '../storage/types';
 import { addManyTraits, addOneTrait, attachEntityTrait, upsertTrait } from '../trait/add';
-import { getTraitTargets, hasEntityRelationPair } from '../trait/has';
+import { getTraitTargets, hasEntityRelationPair, hasSharedTrait } from '../trait/has';
 import {
   notifyChangeSubscribers,
   subscribeAdd,
@@ -159,20 +157,7 @@ export function installEntityMethods() {
     has(this: Entity, trait: Trait | RelationPair | Identifier | IdentifierPair) {
       /* @cold */ if (assertsEnabled) assertEntityAllocated(getEntityContext(this), this);
       if (typeof trait !== 'function') return hasPair(this, trait);
-      const page = (this << 8) >>> 18;
-      // A table trait holds its archetype list on $held and has no $movedSparse. Born-sparse
-      // traits have $held === undefined and a trait some world stores by entity id carries
-      // $movedSparse, so V8 constant-folds all three cases without a mutable length load.
-      const held = (trait as EntityAccess)[$held];
-      if (held !== undefined && (trait as EntityAccess)[$movedSparse] !== true) {
-        return held[sharedRows[page][(this << 22) >>> 21]] === true;
-      }
-      // An identifier reads the same mask slot as its backing trait.
-      const mask = trait[$internal].sharedMask;
-      const byEntity = (mask.table[page][(this << 22) >>> 20] & mask.bit) !== 0;
-      // An entity can hold the trait in its row only while some world keeps the trait in tables.
-      if (byEntity || held === undefined || mask.tables === 0) return byEntity;
-      return held[sharedRows[page][(this << 22) >>> 21]] === true;
+      return hasSharedTrait(this, trait as Trait);
     },
 
     destroy(this: Entity) {

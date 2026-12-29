@@ -38,9 +38,8 @@ import type { Relation } from './types';
  *
  * A call is answered in one of three ways. The slot of an exclusive relation without records is
  * written right in the function the plugin calls, when pairs change quietly and no sources are
- * listed. Any other pair of an entity is changed by its parts, so no pair is made. A receiver or
- * a target that is no entity goes to the code as it was written, and so does every call while
- * assertions are on.
+ * listed. Any other pair of an entity is changed by its parts, so no pair is made. A target that
+ * is no entity goes to the method, and so does every call while assertions are on.
  *
  * The world and what it holds for the relation are read on each call, so nothing here outlives a
  * reset or a destroyed world.
@@ -188,43 +187,33 @@ function removeEntityPair(
   return true;
 }
 
-/** Whether a value has the form of an entity. Anything else is left to the written code. */
+/** Whether a value has the form of an entity. Anything else is left to the method. */
 function isEntityNumber(value: unknown): value is Entity {
   return typeof value === 'number' && (value | 0) === value;
 }
 
 /** An add the function below does not write itself. Kept apart so that function stays small. */
-function addPairSlowly(
-  relation: Relation<Trait>,
-  written: PairCall,
-  entity: Entity,
-  target: Entity | '*'
-) {
-  const ctx = isEntityNumber(entity) ? sharedPageOwners[(entity << 8) >>> 18] : undefined;
-  if (ctx == null || !isEntityNumber(target)) return written(entity, target);
+function addPairSlowly(relation: Relation<any>, entity: Entity, target: Entity | '*') {
+  const ctx = sharedPageOwners[(entity << 8) >>> 18];
+  if (ctx == null || !isEntityNumber(target)) return entity.add(relation(target));
   addEntityPair(ctx, entity, relation, target);
 }
 
-function removePairSlowly(
-  relation: Relation<Trait>,
-  written: PairCall,
-  entity: Entity,
-  target: Entity | '*'
-) {
-  const ctx = isEntityNumber(entity) ? sharedPageOwners[(entity << 8) >>> 18] : undefined;
-  if (ctx == null || (!isEntityNumber(target) && target !== '*')) return written(entity, target);
+function removePairSlowly(relation: Relation<Trait>, entity: Entity, target: Entity | '*') {
+  const ctx = sharedPageOwners[(entity << 8) >>> 18];
+  if (ctx == null || (!isEntityNumber(target) && target !== '*'))
+    return entity.remove(relation(target));
   removeEntityPair(ctx, entity, relation, target);
 }
 
-export function createPairAdder(relation: Relation<Trait>, written: PairCall): PairCall {
+export function createPairAdder(relation: Relation<any>): PairCall {
   const def = relation[$internal];
-  if (assertsEnabled) return written;
-  const slow: PairCall = (entity, target) => addPairSlowly(relation, written, entity, target);
+  if (assertsEnabled) return (entity, target) => entity.add(relation(target));
+  const slow: PairCall = (entity, target) => addPairSlowly(relation, entity, target);
   if (!def.exclusive || def.records !== undefined) return slow;
   const traitId = def.trait.id;
   return (entity, target) => {
-    // A number is an entity to the written code too, which is a method of every number
-    if (typeof entity === 'number' && typeof target === 'number') {
+    if (typeof target === 'number') {
       const p = (entity << 8) >>> 18;
       const ctx = sharedPageOwners[p];
       if (ctx != null && ctx.deferDepth === 0 && !ctx.unsettled) {
@@ -262,38 +251,36 @@ export function createPairAdder(relation: Relation<Trait>, written: PairCall): P
 }
 
 /** The same for a removal, where the target can be the wildcard. */
-export function createPairRemover(relation: Relation<Trait>, written: PairCall): PairCall {
+export function createPairRemover(relation: Relation<Trait>): PairCall {
   const def = relation[$internal];
-  if (assertsEnabled) return written;
-  const slow: PairCall = (entity, target) => removePairSlowly(relation, written, entity, target);
+  if (assertsEnabled) return (entity, target) => entity.remove(relation(target));
+  const slow: PairCall = (entity, target) => removePairSlowly(relation, entity, target);
   if (!def.exclusive || def.records !== undefined) return slow;
   const traitId = def.trait.id;
   return (entity, target) => {
-    if (typeof entity === 'number') {
-      const p = (entity << 8) >>> 18;
-      const ctx = sharedPageOwners[p];
-      if (ctx != null && ctx.deferDepth === 0 && !ctx.unsettled) {
-        const instance = ctx.traitInstances[traitId];
-        if (
-          instance !== undefined &&
-          instance.relationSourcesByTarget === undefined &&
-          instance.marks === null &&
-          canPairsChangeQuietly(instance, def)
-        ) {
-          const page = def.sharedTargets?.[p] as Int32Array | undefined;
-          // The kind of target is told first, so a number is only compared with a number
-          const named = typeof target === 'number';
-          if (page !== undefined && (named || target === '*')) {
-            const o = entity & 1023;
-            const held = page[o];
-            if (held !== NO_TARGET && (!named || held === target)) {
-              // What dropEntityMembership does for an entity whose rows nobody marks.
-              clearTarget(instance, page, o);
-              clearMembershipBit(instance.masks[p], o, instance);
-              instance.version++;
-            }
-            return;
+    const p = (entity << 8) >>> 18;
+    const ctx = sharedPageOwners[p];
+    if (ctx != null && ctx.deferDepth === 0 && !ctx.unsettled) {
+      const instance = ctx.traitInstances[traitId];
+      if (
+        instance !== undefined &&
+        instance.relationSourcesByTarget === undefined &&
+        instance.marks === null &&
+        canPairsChangeQuietly(instance, def)
+      ) {
+        const page = def.sharedTargets?.[p] as Int32Array | undefined;
+        // The kind of target is told first, so a number is only compared with a number
+        const named = typeof target === 'number';
+        if (page !== undefined && (named || target === '*')) {
+          const o = entity & 1023;
+          const held = page[o];
+          if (held !== NO_TARGET && (!named || held === target)) {
+            // What dropEntityMembership does for an entity whose rows nobody marks.
+            clearTarget(instance, page, o);
+            clearMembershipBit(instance.masks[p], o, instance);
+            instance.version++;
           }
+          return;
         }
       }
     }

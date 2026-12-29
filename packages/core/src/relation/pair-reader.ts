@@ -5,6 +5,7 @@ import { sharedPageOwners } from '../entity/page-allocator';
 import type { Entity } from '../entity/types';
 import { $internal } from '../internal';
 import type { Trait } from '../trait/types';
+import { firstTargetInPages, hasTargetInPages } from './target-pages';
 import type { Relation } from './types';
 
 type Reader = (entity: Entity, target: Entity) => unknown;
@@ -18,10 +19,9 @@ const SCAN_LIMIT = 64;
  * element of a tuple, a record of the fields listed, or the whole record when it is left out. No
  * pair is made. It is no public API.
  *
- * It answers only for what it finds. Anything else goes to the code as it was written: a receiver
- * that is no entity, a target that is no entity, and a source without the pair. When the code
- * takes undefined for a source without the pair, that is answered here. Assertions add the check
- * of the entity that get makes.
+ * It answers only for what it finds. Anything else goes to the code as it was written: a target
+ * that is no entity and a source without the pair. When the code takes undefined for a source
+ * without the pair, that is answered here. Assertions add the check of the entity that get makes.
  *
  * The source lists its targets, and each column of the store lists the values in the same order.
  * An exclusive relation holds one target and one value in place of the lists. A record is
@@ -57,7 +57,7 @@ export function createPairReader(
     'owners',
     `// ${trait.id} ${names.join()} ${element ?? ''}
     return function (entity, target) {
-      if (typeof entity !== 'number' || typeof target !== 'number') return written(entity, target);
+      if (typeof target !== 'number') return written(entity, target);
       var p = (entity << 8) >>> 18, o = entity & 1023;
       var world = owners[p];
       ${assertsEnabled ? 'alive(world, entity);' : ''}
@@ -80,4 +80,32 @@ export function createPairReader(
       return ${optional ? 'undefined' : 'written(entity, target)'};
     };`
   )(written, assertEntityAllocated, sharedPageOwners) as Reader;
+}
+
+/**
+ * The same for entity.has(Relation(target)), where the target can be the wildcard. A relation is
+ * exclusive for good, so each kind has a function with nothing of the other in it.
+ */
+export function createPairCheck(relation: Relation<Trait>) {
+  const asMethod = (entity: Entity, target: Entity | '*') => entity.has(relation(target));
+  if (assertsEnabled) return asMethod;
+  const def = relation[$internal];
+  return def.exclusive
+    ? (entity: Entity, target: Entity | '*') =>
+        typeof target === 'number' || target === '*'
+          ? hasTargetInPages(def.sharedTargets, entity, target, true)
+          : asMethod(entity, target)
+    : (entity: Entity, target: Entity | '*') =>
+        typeof target === 'number' || target === '*'
+          ? hasTargetInPages(def.sharedTargets, entity, target, false)
+          : asMethod(entity, target);
+}
+
+/** The same for entity.targetFor(Relation). */
+export function createTargetReader(relation: Relation<Trait>) {
+  if (assertsEnabled) return (entity: Entity) => entity.targetFor(relation);
+  const def = relation[$internal];
+  return def.exclusive
+    ? (entity: Entity) => firstTargetInPages(def.sharedTargets, entity, true)
+    : (entity: Entity) => firstTargetInPages(def.sharedTargets, entity, false);
 }

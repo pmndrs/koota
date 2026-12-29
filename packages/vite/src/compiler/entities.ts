@@ -1,5 +1,6 @@
 import type { Reference, Variable } from 'eslint-scope';
 import type { Node } from 'estree';
+import type { $compiler } from '@koota/core';
 import type { ESTree } from 'vite';
 import type { Compilation, Definition, Run, Slots } from './types.ts';
 import { chained, destructuresScalars, readPosition } from './uses.ts';
@@ -348,111 +349,156 @@ function isQuery(node: ESTree.Node) {
   );
 }
 
-/** Reads of a world have a way of their own, so a reader would only be in between. */
-function isWorld({ module }: Compilation, node: ESTree.Expression) {
-  const variable = module.variables.get(node);
-  return !!variable && (module.worlds.has(variable) || variable.name === 'world');
+/** What core has in place of a method, by the kind of term the method is given. */
+const direct = {
+  'get trait': 'createEntityReader',
+  'get pair': 'createPairReader',
+  'has entity': 'hasEntity',
+  'has trait': 'createTraitCheck',
+  'has pair': 'createPairCheck',
+  'add pair': 'createPairAdder',
+  'remove pair': 'createPairRemover',
+  'targetFor relation': 'createTargetReader',
+} satisfies Record<string, keyof typeof $compiler>;
+
+type Form = { form: keyof typeof direct } & {
+  [part in 'term' | 'entity' | 'target']?: ESTree.Argument;
+};
+
+/**
+ * The form of a call, with the parts of it that are values. The term comes last, and an entity
+ * ahead of it is the one a world is asked about. A world is also asked about an entity alone.
+ */
+function formOf(c: Compilation, method: string, args: ESTree.Argument[]): Form | undefined {
+  const { known } = c.module;
+  const last = args.at(-1);
+  if (!last || args.length > 2) return;
+  const pair = pairOf(c, last);
+  const kind = pair ? 'pair' : (known(last)?.kind ?? 'entity');
+  const form = `${method} ${kind}` as Form['form'];
+  if (!Object.hasOwn(direct, form)) return;
+  const entity = kind === 'entity' ? last : args.length === 2 ? args[0] : undefined;
+  if (
+    entity &&
+    (/^(SpreadElement|SequenceExpression)$/.test(entity.type) ||
+      known(entity.type === 'CallExpression' ? entity.callee : entity))
+  )
+    return;
+  if (kind === 'entity') return args.length === 1 ? { form, entity } : undefined;
+  return { form, term: pair?.relation ?? last, entity, target: pair?.target };
+}
+
+/** Whether a statement starts with a node and goes on after it. */
+function opensStatement(node: Node, parents: Parents) {
+  let parent = outer(node, parents);
+  if (parent?.type === 'ExpressionStatement') return false;
+  while (parent && parent.range![0] === node.range![0] && parent.type !== 'ExpressionStatement')
+    parent = parents.get(parent);
+  return parent?.type === 'ExpressionStatement' && parent.range![0] === node.range![0];
 }
 
 /**
- * The callee of a call by name with one argument, where a function can take the receiver in place
- * of the call. The receiver can be anything, which that function finds out when it runs.
+ * Asks an entity directly. A method finds out on each call what it was given, and here the code
+ * shows it, so core has a function for each form that takes nothing but an entity. All that is
+ * left to find out is whether there is an entity at hand. The check of that goes in front of the
+ * call, which stays as it is written for anything else. There V8 can settle the check once, and
+ * it takes none of the room V8 has for the functions a loop calls.
+ *
+ * A world that is asked about an entity, or about itself, passes the question on to that entity
+ * while it has an entity of its own to give. A call about the entity of a row that the walk
+ * answers is left to the walk.
  */
-function calledOn(c: Compilation, call: ESTree.CallExpression) {
+export function callDirectly(c: Compilation, call: ESTree.CallExpression) {
+  const { module, emit, projected } = c;
+  const { parents, variables } = module;
+  const { output } = emit;
   const { callee } = call;
   if (
     call.optional ||
-    call.arguments.length !== 1 ||
     callee.type !== 'MemberExpression' ||
     callee.computed ||
     callee.property.type !== 'Identifier' ||
     callee.object.type === 'Super' ||
     // A parenthesized receiver starts later than the call.
     callee.object.start !== call.start ||
-    isWorld(c, callee.object) ||
     // A chain that starts in the receiver decides whether the call is made at all.
     (callee.object as { type: string }).type === 'ChainExpression' ||
-    chained(callee.object)
+    chained(callee.object) ||
+    projected.has(call as unknown as Node)
   )
     return;
-  return { name: callee.property.name, receiver: callee.object, optional: callee.optional };
-}
-
-/**
- * Reads a record of any entity through a function made for the trait or the relation and for what
- * the code uses of the record. The receiver can be anything with a get, which that function finds
- * out when it runs.
- */
-export function readEntity(c: Compilation, call: ESTree.CallExpression) {
-  const { module, emit, projected } = c;
-  const { known, parents, variables, late, readyAt } = module;
-  const { output, prefix } = emit;
-  const { arguments: args } = call;
-  const callee = calledOn(c, call);
-  if (callee?.name !== 'get' || projected.has(call as unknown as Node)) return;
-  const { receiver } = callee;
-  const pair = pairOf(c, args[0]);
-  const trait = emit.text(pair?.relation ?? args[0]);
-  const info = pair ? known(pair.relation)?.store : known(args[0]);
-  if (info?.kind !== 'trait' || info.tag || late.has(trait)) return;
-  // A ?. that skips the call skips the target too, and reading a field of nothing would throw.
-  if (pair && callee.optional && pair.target.type === 'MemberExpression') return;
-  if (module.runsEarly(call as unknown as Node)) return;
-  const use = inspectGet(call as unknown as Node, info, parents, variables);
-  const node = use?.node as unknown as ESTree.Node | undefined;
-  // A parenthesized part starts later than the read around it.
-  if (!use || !node || node.start !== call.start) return;
-  const pick = [use.pick, use.element].flatMap((part) =>
-    part === undefined ? [] : [', ' + JSON.stringify(part)]
-  );
-  // The reader falls back to the code as it is written here. Its parameters carry the prefix,
-  // so they hide no trait or relation of the module.
-  const [entity, target] = [`${prefix}Entity`, `${prefix}Target`];
-  const [before, after] = pair
-    ? [
-        output.original.slice(receiver.end, pair.target.start),
-        output.original.slice(pair.target.end, node.end),
-      ]
-    : [output.original.slice(receiver.end, node.end), ''];
-  const written = pair
-    ? `(${entity}, ${target}) => ${entity}${before}${target}${after}`
-    : `(${entity}) => ${entity}${before}`;
-  const reader = emit.lift(
-    readyAt.get(trait) ?? module.start,
-    `${emit.helper('$compiler')}.${pair ? 'createPairReader' : 'createEntityReader'}(${trait}, ${written}, ${pair ? '' : `${callee.optional}, `}${use.optional}${pick.join('')})`
-  );
-  output.appendLeft(call.start, reader + '(');
-  if (pair) {
-    output.overwrite(receiver.end, pair.target.start, ', ');
-    output.overwrite(pair.target.end, node.end, ')');
-  } else output.overwrite(receiver.end, node.end, ')');
-}
-
-/**
- * Adds or removes a pair of any entity through a function made for the relation, which takes the
- * entity and the target. A call that a ?. can skip stays as it is written.
- */
-export function changePair(c: Compilation, call: ESTree.CallExpression) {
-  const { module, emit } = c;
-  const callee = calledOn(c, call);
-  if (!callee || callee.optional || (callee.name !== 'add' && callee.name !== 'remove')) return;
-  const pair = pairOf(c, call.arguments[0]);
-  // A view takes the same call for all its entities at once, which is not for this function.
-  if (!pair || isQuery(callee.receiver)) return;
-  const { name } = pair.relation;
+  const { object: receiver, optional } = callee;
+  const { name: method } = callee.property;
+  const found = formOf(c, method, call.arguments);
+  // A view takes the same call for all its entities at once, which is not for these functions.
+  if (!found || ((method === 'add' || method === 'remove') && isQuery(receiver))) return;
+  const { form, term, entity, target } = found;
+  const world = module.worlds.has(variables.get(receiver)!);
+  // A trait or a relation shows that a call is Koota's. Without one the world has to be known.
+  if (!term && !world) return;
+  const name = term ? emit.text(term) : '';
   const ready = module.readyAt.get(name);
   const early = module.runsEarly(call as unknown as Node);
   if (module.late.has(name) || (early && ready !== undefined)) return;
-  const [entity, target] = [`${emit.prefix}Entity`, `${emit.prefix}Target`];
-  const make = callee.name === 'add' ? 'createPairAdder' : 'createPairRemover';
-  const written = `(${entity}, ${target}) => ${entity}.${callee.name}(${name}(${target}))`;
-  const change = emit.lift(
-    ready ?? module.start,
-    `${emit.helper('$compiler')}.${make}(${name}, ${written})`,
-    undefined,
-    early
+
+  // A read ends where the code is done with the record, and any other form where the call does.
+  let node = call as unknown as Node;
+  const use: unknown[] = [];
+  if (method === 'get') {
+    const info = target ? module.known(term!)?.store : module.known(term!);
+    // A ?. that skips the call skips the rest too, and reading a field of nothing would throw.
+    if (optional && (world || entity || target?.type === 'MemberExpression')) return;
+    if (early || info?.kind !== 'trait' || info.tag) return;
+    const read = inspectGet(node, info, parents, variables);
+    // A parenthesized part starts later than the read around it.
+    if (!read || read.node.range![0] !== call.start) return;
+    node = read.node;
+    use.push(read.optional, ...[read.pick, read.element].filter((part) => part !== undefined));
+  } else if (optional) return;
+
+  const end = node.range![1];
+  const written = (on: string, about: string | undefined, to: string) =>
+    `${on}${optional ? '?.' : '.'}${method}(${[about, target ? `${name}(${to})` : name].filter(Boolean).join(', ')})${output.original.slice(call.end, end)}`;
+  // The parameters carry the prefix, so they hide no trait or relation of the module.
+  const [on, about, to] = ['On', 'Entity', 'Target'].map((part) => emit.prefix + part);
+  const lift = (value: string) => emit.lift(ready ?? module.start, value, undefined, early);
+  const core = emit.helper('$compiler');
+  const made = [name];
+  // What follows a read is part of it, so a reader that finds nothing goes back to the code.
+  if (method === 'get')
+    made.push(
+      `(${target ? `${on}, ${to}` : on}) => ${written(on, undefined, to)}`,
+      ...use.map((part) => JSON.stringify(part))
+    );
+  const ask = lift(`${core}.${direct[form]}${term ? `(${made.join(', ')})` : ''}`);
+  const own = term && (entity || world) ? lift(`${core}.$entity`) : '';
+  const check = (on: string, about: string | undefined, to: string | undefined) => {
+    if (!term) return `typeof ${about} === 'number' ? ${ask}(${on}, ${about}) : `;
+    const self = own ? `${on}[${own}]` : on;
+    const given = [about ?? self, to].filter(Boolean).join(', ');
+    const tests = [about, self].filter(Boolean).map((value) => `typeof ${value} === 'number'`);
+    return `${tests.join(' && ')} ? ${ask}(${given}) : `;
+  };
+
+  const parts = [receiver, entity, target].filter((part) => part !== undefined);
+  // A bracket at the start of a line would go on with the line above where no semicolon ends it.
+  const opens = opensStatement(node, parents);
+  if (!opens && parts.every((part) => /^(Identifier|Literal)$/.test(part.type))) {
+    const [open, close] =
+      outer(node, parents)?.type === 'ExpressionStatement' ? ['', ''] : ['(', ')'];
+    const text = (part?: ESTree.Node) => part && emit.text(part);
+    output.appendLeft(call.start, open + check(text(receiver)!, text(entity), text(target)));
+    output.appendLeft(end, close);
+    return;
+  }
+  // The check names each part again, so any other part is passed to a function that makes it.
+  const params = [on, entity && about, target && to].filter(Boolean).join(', ');
+  const asked = lift(
+    `(${params}) => ${check(on, entity && about, target && to)}${written(on, entity && about, to)}`
   );
-  emit.output.appendLeft(call.start, change + '(');
-  emit.output.overwrite(callee.receiver.end, pair.target.start, ', ');
-  emit.output.overwrite(pair.target.end, call.end, ')');
+  output.appendLeft(call.start, asked + '(');
+  parts.forEach(({ end: from }, k) => {
+    const next = parts[k + 1];
+    output.overwrite(from, next?.start ?? end, next ? ', ' : ')');
+  });
 }

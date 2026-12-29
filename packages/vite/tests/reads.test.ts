@@ -26,8 +26,8 @@ it.each(['production', 'development'])('reads fields of any entity in %s', async
   `;
   for (const optimize of [false, true]) {
     const { app, code } = await compile(source, undefined, optimize);
-    // One reader for each use of a trait by entity, and none for the world's own trait.
-    expect(code.match(/createEntityReader\(/g)?.length ?? 0).toBe(optimize ? 6 : 0);
+    // One reader for each use of a trait, by entity or on the world.
+    expect(code.match(/createEntityReader\(/g)?.length ?? 0).toBe(optimize ? 7 : 0);
     const world = core.createWorld();
     world.add(app.Clock);
     const attacker = world.spawn(app.Stats({ attack: 8 }));

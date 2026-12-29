@@ -971,7 +971,7 @@ describe('optimized reads', () => {
     const world = createWorld();
     const entity = world.spawn(Position);
     // What the plugin puts in place of entity.get(Position), made before the edit.
-    const read = $compiler.createEntityReader(Position, (e: Entity) => e.get(Position), false, true);
+    const read = $compiler.createEntityReader(Position, (e: Entity) => e.get(Position), true);
     expect(read(entity)).toEqual({ x: 1 });
     load({ x: 1, y: 2 });
     expect(read(entity)).toEqual({ x: 1, y: 2 });

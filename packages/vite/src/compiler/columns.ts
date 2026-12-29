@@ -578,6 +578,7 @@ export function walkColumns(
     const traits = [...kernel.tests.values()].map(({ trait }) => emit.text(trait));
     emit.output.overwrite(callback.end, call.end, `, ${lift(`[${traits.join(', ')}]`)})`);
   }
+  for (const { node } of kernel.edits) c.projected.add(node as unknown as Node);
   c.kernels.push(kernel);
   return kernel;
 }

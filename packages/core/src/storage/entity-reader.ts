@@ -24,12 +24,11 @@ type Bound = { source?: unknown; read?: Reader; movedSource?: unknown; moved?: R
  * public API.
  *
  * It answers only for what it finds. Anything else goes to the code as it was written, which then
- * throws or answers as it would without the plugin: a receiver that is no entity, a trait no world
- * uses yet and an entity that lacks the trait. When the code takes undefined for an entity that
- * lacks the trait, that is common enough to answer here, and so is an entity that is undefined
- * where the code reads it through a chain. Every build reads this way, and
- * assertions add the check of the entity that get makes. A state of a machine has a store in each
- * world and none on the trait, so it is always read as written.
+ * throws or answers as it would without the plugin: a trait no world uses yet and an entity that
+ * lacks the trait. When the code takes undefined for an entity that lacks the trait, that is
+ * common enough to answer here. Every build reads this way, and assertions add the check of the
+ * entity that get makes. A state of a machine has a store in each world and none on the trait, so
+ * it is always read as written.
  *
  * It takes the way get takes, by the accessors a world put on the trait, and reads the columns
  * they read through a function bound to them. V8 then knows the columns, as it does in get. The
@@ -42,7 +41,6 @@ type Bound = { source?: unknown; read?: Reader; movedSource?: unknown; moved?: R
 export function createEntityReader(
   trait: Trait,
   written: Reader,
-  chained: boolean,
   optional: boolean,
   pick?: string | string[],
   element?: number
@@ -71,8 +69,6 @@ export function createEntityReader(
     `${tag}
     const [trait, $read, $movedRead, bound, bind, bindMoved, mask, written, alive, owners] = args;
     return function (entity) {
-      ${chained ? 'if (entity === undefined) return undefined;' : ''}
-      if (typeof entity !== 'number') return written(entity);
       ${assertsEnabled ? `alive(owners[(entity & ${ENTITY_ID_MASK}) >>> 10], entity);` : ''}
       const moved = trait[$movedRead];
       if (moved !== undefined) {
