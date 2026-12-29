@@ -1418,7 +1418,7 @@ function updateMovement(world) {
 }
 ```
 
-In a nested walk, create the inner callback once and keep the outer entity's values in an object for it to read. The [N-body example](examples/n-body/src/bodies/systems.ts) visits each pair once across the tables returned by the query and the table of orbiters owned by the central mass.
+In a nested walk, write the inner callback inline if you use the [Vite plugin](docs/frameworks/vite.md#nested-walks), which turns both walks into one loop. Without the plugin, create the inner callback once and keep the outer entity's values in an object for it to read. The [N-body example](examples/n-body/src/bodies/systems.ts) visits each pair once across the tables returned by the query and the table of orbiters owned by the central mass.
 
 #### Use `for...of` to break early
 

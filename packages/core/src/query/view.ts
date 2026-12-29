@@ -10,6 +10,7 @@ import { isRelationPair } from '../relation/relation';
 import { hasTargetInPages } from '../relation/target-pages';
 import { getRelationSources } from '../relation/targets';
 import type { Relation, RelationPair } from '../relation/types';
+import type { Table } from '../storage/types';
 import { hasTraitMembership } from '../trait/membership';
 import type { ConfigurableTrait, Trait } from '../trait/types';
 import { beginDefer, endDefer } from '../command/buffer';
@@ -49,7 +50,7 @@ import {
   removeTraitsFromView,
 } from './bulk';
 import { ensureSelectionLayout, layoutRuns, layoutWalk, sparseLayout } from './layout';
-import { isQuery, isSelectionModifier } from './query';
+import { createOwnQuery, isQuery, isSelectionModifier } from './query';
 import {
   ensureInlineQuery,
   ensureQueryInstance,
@@ -77,7 +78,7 @@ import {
 } from './target-sources';
 import { IsExcluded } from './terms';
 import { consumeTrackingBatch } from './tracking';
-import { getQueryTables } from './tables';
+import { getQueryTables, readWholeTables } from './tables';
 import type {
   InlineQueryNode,
   Query,
@@ -239,25 +240,49 @@ export function eachMarked(
   return walkKernel(view, callback, kernel, 'marked', tests);
 }
 
+/**
+ * The same for a kernel that walks other views at each row, which gets the tables of each last.
+ * The callback walks where one of them has no whole tables.
+ */
+export function eachNested(
+  view: View,
+  callback: Callback,
+  kernel: Callback | undefined,
+  views: View[],
+  tests?: Trait[]
+) {
+  const inner: Table[][] = [];
+  for (let i = 0; i < views.length; i++) {
+    const { query, binding } = views[i];
+    const tables = readWholeTables(query, binding);
+    if (tables === undefined) return view.each(callback);
+    inner.push(tables);
+  }
+  return walkKernel(view, callback, kernel, 'columns', tests, inner);
+}
+
 function walkKernel(
   view: View,
   callback: Callback,
   kernel: Callback | undefined,
   rows: 'columns' | 'marked',
-  tests: Trait[] | undefined
+  tests: Trait[] | undefined,
+  inner?: Table[][]
 ) {
   if (kernel !== undefined && view instanceof RowView) {
     const { ctx, binding, pool, query } = view;
     const buffers = takeIterationBuffers(pool, binding);
-    const layout = ensureSelectionLayout(query, binding);
-    const bind = buffers.iterators![rows];
-    if (bind !== undefined && layout.packed && !observesWalk(ctx, binding, buffers)) {
+    // Each is read by its own name, since V8 is slow to read by a name that changes.
+    const bound = rows === 'marked' ? buffers.marked : buffers.columns;
+    const walk = bound ?? bindKernelWalk(query, binding, buffers, rows);
+    if (walk !== undefined && !observesWalk(ctx, binding, buffers)) {
+      const layout = binding.layout!;
       if (layout.rows !== ctx.archetypes.revision) layoutRuns(query, layout);
       beginDefer(ctx);
       const runs = layout.runs;
       if (runs !== null) {
-        const walk = (buffers[rows] ??= bind(buffers, binding.stores));
         buffers.tests = tests;
+        buffers.inner = inner;
         guardWalk(walk, ctx, kernel, runs, buffers);
       }
       endRowWalk(ctx, buffers);
@@ -266,6 +291,18 @@ function walkKernel(
     pool.walkDepth--;
   }
   return view.each(callback);
+}
+
+/** The walk is bound for a layout of whole rows and goes when the layout does. */
+function bindKernelWalk(
+  query: QueryInstance,
+  binding: ViewBinding,
+  buffers: IterationBuffers,
+  rows: 'columns' | 'marked'
+) {
+  const bind = buffers.iterators![rows];
+  if (bind === undefined || !ensureSelectionLayout(query, binding).packed) return;
+  return (buffers[rows] = bind(buffers, binding.stores));
 }
 
 /**
@@ -644,6 +681,29 @@ function runInlineQuerySlow(
   const query = ensureInlineQuery(ctx, params);
   rememberInlineQuery(ctx, params, query);
   return runQueryInstance(ctx, query, params);
+}
+
+/**
+ * A query walked at one place in the code. The place keeps the view of the world and the system
+ * that ran it last, which stays the same for both. The batch of a tracking query is taken on
+ * every run, so its view is found again.
+ */
+export function createSiteQuery(...parameters: QueryParameter[]) {
+  const query = createOwnQuery(...parameters);
+  let root: InlineQueryNode | null = null;
+  let system: ViewBinding['system'] = null;
+  let kept: View;
+  return (world: World) => {
+    const ctx = world[$internal];
+    if (ctx !== undefined && root === ctx.inlineQueries && system === ctx.system) return kept;
+    const view = world.query(query) as unknown as View;
+    if (ctx !== undefined && !view.query.isTracking) {
+      root = ctx.inlineQueries;
+      system = ctx.system;
+      kept = view;
+    }
+    return view;
+  };
 }
 
 export function query(this: World, ...args: any[]) {

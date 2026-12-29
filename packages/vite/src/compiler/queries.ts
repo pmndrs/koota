@@ -35,15 +35,25 @@ export function compileQuery(
     parent.property.type === 'Identifier' &&
     parent.property.name === 'each' &&
     module.parents.get(parent)?.type === 'CallExpression';
-  const key = walked
-    ? emit.lift(
-        host.start,
-        `${emit.helper('$compiler')}.createOwnQuery(${parameters})`,
-        call.start,
-        host.lazy
-      )
-    : emit.lift(host.start, `${emit.helper('createQuery')}(${parameters})`, undefined, host.lazy);
+  if (walked) {
+    const site = siteQuery(c, host, call.start, parameters);
+    const { object } = callee as ESTree.MemberExpression;
+    emit.output.overwrite(call.start, call.end, `${site}(${emit.text(object)})`);
+    return;
+  }
+  const key = emit.lift(
+    host.start,
+    `${emit.helper('createQuery')}(${parameters})`,
+    undefined,
+    host.lazy
+  );
   emit.output.overwrite(call.start, call.end, `${emit.text(callee)}(${key})`);
+}
+
+/** A query of its own for one place in the code, which is called with the world. */
+export function siteQuery({ emit }: Compilation, host: Host, place: number, terms: string) {
+  const made = `${emit.helper('$compiler')}.createSiteQuery(${terms})`;
+  return emit.lift(host.start, made, place, host.lazy);
 }
 
 /**

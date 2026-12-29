@@ -156,6 +156,8 @@ function createSelectionLayout(query: QueryInstance, binding: ViewBinding): Sele
     list: null,
     listedAt: -1,
     tables: null,
+    whole: undefined,
+    wholeAt: -1,
     walkedAt: -1,
   };
   return (binding.layout = layout);

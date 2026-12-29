@@ -39,6 +39,8 @@ export type Definition = {
   tuples?: Map<string, number>;
   /** Typed fields whose default is not written out. Each is a number or a tuple of numbers. */
   typed?: Set<string>;
+  /** Typed fields that keep less of a number than they are given. */
+  rounded?: Set<string>;
   /** Other fields whose default is not written out. The trait knows what each holds once made. */
   open?: Set<string>;
   /** Fields that hold an object the schema writes out, each with the members that are numbers. */
@@ -213,6 +215,8 @@ export type Kernel = {
   totals: Map<Variable, string>;
   /** Whether the query filters its rows, which the kernel then takes as words of marks. */
   marked: boolean;
+  /** The views walked in the body, which the kernel goes through as loops of its own. */
+  nested: (() => string)[];
   /** The traits the callback asks its own entity for, each by the name its marks go by. */
   tests: Map<Definition, { trait: ESTree.Node; name: string }>;
   /**

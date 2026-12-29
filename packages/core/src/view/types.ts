@@ -21,7 +21,7 @@ import type {
 } from '../query/types';
 import type { QueryLayout, SelectionLayout } from '../query/types';
 import type { Relation, RelationPair, RelationTarget } from '../relation/types';
-import type { CursorSet, Store } from '../storage/types';
+import type { CursorSet, Store, Table } from '../storage/types';
 import type { SystemScope } from '../system/types';
 import type { Cursor, IsTag, ReadonlyCursor, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
@@ -421,6 +421,8 @@ export type IterationBuffers = {
   words: Int32Array;
   /** The traits a kernel asks the entity of each row for. It gets their marks in the same order. */
   tests: Trait[] | undefined;
+  /** The tables of each query a kernel walks at every row. */
+  inner: Table[][] | undefined;
   /** Projection the records and iterators were prepared for. */
   binding: ViewBinding | undefined;
   /** The cursors of each SoA trait by kind, undefined for other traits. */

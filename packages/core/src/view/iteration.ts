@@ -468,10 +468,16 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     const k = column++;
     return `kp${k}[pg]`;
   });
+  const enter = (range: string) => `kernel(${kernelArgs.filter(Boolean).join(', ')}, ${range});`;
+  // A kernel that walks other tables at each row takes a few rows at a time. V8 then enters it often
+  // enough to compile it from its start, where one long call is compiled from inside its loops.
+  const span = `var inner = buffers.inner, step = inner === undefined ? limit : 4;
+        for (var at = start; at < limit; at += step)
+          ${enter('at, at + step < limit ? at + step : limit, tested, inner')}`;
   const columns = (
     name: string,
-    rows: string,
-    given: string
+    find: string,
+    run: string
   ) => `function bind_${name}(buffers, stores) {
     var walked = buffers.binding.written;
     var tested = [];
@@ -482,9 +488,9 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
       for (var r = 0; r < runs.length; r += 3) {
         var pg = runs[r], start = runs[r + 1], end = runs[r + 2], limit = start + end - first;
         first = end;
-        ${rows}
+        ${find}
         if (tests !== undefined) readRowMarks(ctx, tests, pg, tested);
-        kernel(${kernelArgs.filter(Boolean).join(', ')}, ${given}, tested);
+        ${run}
       }
       ${finish}
       ${written}
@@ -575,8 +581,8 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   ${rowed ? dense('plain') + dense('write') : ''}
   ${rowed && swaps ? densePooled() : ''}
   ${byPage ? pages : ''}
-  ${columnar && marks === null ? columns('columns', '', 'start, limit') : ''}
-  ${columnar ? columns('marked', passing, 'words, n') : ''}
+  ${columnar && marks === null ? columns('columns', '', span) : ''}
+  ${columnar ? columns('marked', passing, enter('words, n, tested')) : ''}
   return {
     each: function each(ctx, entities, length, callback, buffers, stores) {${each}},
     track: function track(ctx, entities, length, callback, buffers, stores) {${track}},
@@ -918,6 +924,7 @@ function addIterationBuffers(pool: IterationBufferPool): IterationBuffers {
     marked: undefined,
     words: new Int32Array(0),
     tests: undefined,
+    inner: undefined,
     cursors: [],
     targetSnapshots: [],
     globals: [],

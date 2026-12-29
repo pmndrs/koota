@@ -634,7 +634,7 @@ it('gives each walk written out with its query a query of its own', async () => 
   for (const enabled of [false, true]) {
     const { app, code } = await compile(source, undefined, enabled);
     // Two walks of the same terms would share one compiled walk, which then sees two callbacks.
-    if (enabled) expect(code.match(/\.createOwnQuery\(/g)).toHaveLength(2);
+    if (enabled) expect(code.match(/\.createSiteQuery\(/g)).toHaveLength(2);
     const world = core.createWorld();
     const entity = world.spawn(app.P, app.V);
     expect(app.step(world)).toBe(entity);
@@ -1206,4 +1206,46 @@ it('turns single optimizations off by name', async () => {
   // An optimization of what queries makes goes with it.
   expect((await run({ queries: false })).code).not.toMatch(marks.reads);
   expect((await run({ queries: { reads: false } })).code).toMatch(marks.queries);
+});
+
+it('gives nested walks the results of their callbacks', async () => {
+  const { app, code } = await compile(`
+    import {f32,R,Self,system,trait} from 'koota'
+    export const Position=trait({x:0}), Velocity=trait({x:f32(0)}), Mass=trait({value:1})
+    export const pull=system(world=>{
+      const bodies=world.query(R(Position,Mass))
+      world.query(R(Position),Velocity).each((position,velocity)=>{
+        let sum=0
+        bodies.each((other,mass)=>{
+          if(other.x===position.x) return
+          sum+=(other.x-position.x)*mass.value
+        })
+        velocity.x+=sum/bodies.length
+      })
+    })
+    export const fill=system(world=>{
+      const bodies=world.query(R(Position,Mass))
+      world.query(Velocity,Self).each((velocity,self)=>{
+        bodies.each((other,mass)=>{
+          velocity.x=velocity.x+other.x*mass.value
+          if(velocity.x>10) self.set(Velocity,{x:0})
+        })
+      })
+    })
+  `);
+  // Both walks hand the view inside to the kernel.
+  expect(code.match(/\.eachNested\(/g)).toHaveLength(2);
+  const world = core.createWorld();
+  const entities = [0, 2, 6].map((x) => world.spawn(app.Position({ x }), app.Velocity, app.Mass));
+  const speeds = () => entities.map((entity) => entity.get(app.Velocity)!.x);
+  app.pull(world);
+  app.pull(world);
+  expect(speeds()).toEqual([16 / 3, 4 / 3, -20 / 3].map(Math.fround));
+  for (const entity of entities) entity.set(app.Velocity, { x: 0 });
+  app.fill(world);
+  expect(speeds()).toEqual([8, 8, 8]);
+  app.fill(world);
+  // 8 + 0 + 2 stays, and 6 more passes the limit.
+  expect(speeds()).toEqual([0, 0, 0]);
+  world.destroy();
 });

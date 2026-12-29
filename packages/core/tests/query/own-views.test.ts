@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { $compiler, createQuery, createWorld, system, trait } from '../../src';
 
-const { createOwnParameters, createOwnQuery, selectOwn } = $compiler;
+const { createOwnParameters, createSiteQuery, selectOwn } = $compiler;
 
 describe('Views of a parameter list of its own', () => {
   const Position = trait({ x: 1 });
@@ -32,10 +32,10 @@ describe('Views of a parameter list of its own', () => {
   it('keeps a walk of a query and any other view of the same terms apart', () => {
     const world = createWorld();
     world.spawn(Position);
-    const key = createOwnQuery(Position);
-    const own = world.query(key);
+    const site = createSiteQuery(Position);
+    const own = site(world);
     const shared = world.query(Position);
-    expect(world.query(key)).toBe(own);
+    expect(site(world)).toBe(own);
     expect(shared).not.toBe(own);
     expect(world.query(createQuery(Position))).toBe(shared);
     expect(own.select(Position)).toBe(shared);
