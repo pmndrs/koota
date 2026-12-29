@@ -1,7 +1,7 @@
 import { $internal, type System as AppSystem, type World } from '@koota/core';
 import { isQuery } from '@koota/core/src/query/query';
 import type { SystemWatcher } from '@koota/core/src/system/types';
-import { readQueries, readSelections, type Selection } from '../queries/queries';
+import { readAllQueries, readSelections, type Selection } from '../queries/queries';
 
 export type System = AppSystem<any[], any>;
 
@@ -170,7 +170,7 @@ export function recordSystems(world: World, measures: boolean): Recording {
   const walked = new WeakSet<Selection>();
   /** What was walked before an edit and not since. */
   const old = new WeakSet<Selection>();
-  const selections = () => readQueries(world).flatMap(readSelections);
+  const selections = () => readAllQueries(world).flatMap(readSelections);
   const isWalked = ({ walkBuffers }: Selection) => walkBuffers.length > 0;
   const markWalked = () => {
     for (const selection of selections()) {

@@ -1,8 +1,8 @@
 import type { Trait, World } from '@koota/core';
 import type { Archetype } from '../archetypes/archetypes';
 import {
-  findsNothing,
   type Query,
+  readAllQueries,
   readQueries,
   readQueryCount,
   readQueryEntities,
@@ -32,7 +32,7 @@ export function countSystems(recording: Recording | undefined): number | undefin
   if (recording === undefined) return undefined;
   const { world, systems } = recording;
   if (systems.size > 0) return systems.size;
-  const isWaiting = readQueries(world)
+  const isWaiting = readAllQueries(world)
     .flatMap(readSelections)
     .some((selection) => selection.system && recording.isInUse(selection));
   return isWaiting ? undefined : 0;
@@ -114,7 +114,7 @@ export function readQueriesInUse(recording: Recording): Query[] {
   });
 }
 
-/** The queries that the system runs. */
+/** The queries that the system runs to find entities. */
 export function readSystemQueries(recording: Recording, record: SystemRecord): Query[] {
   return readQueries(recording.world).filter(
     (query) => getSelections(recording, record, query).length > 0
@@ -139,8 +139,8 @@ export function findIdle(recording: Recording): Set<number> {
   const { world } = recording;
   const idle = new Set<number>();
   const busy = new Set<number>();
-  for (const query of readQueries(world)) {
-    const hasMatches = query.isTracking || !findsNothing(query, readQueryCount(world, query));
+  for (const query of readAllQueries(world)) {
+    const hasMatches = query.isTracking || query.ofWorld || readQueryCount(world, query) > 0;
     for (const selection of readSelections(query)) {
       if (!selection.system || !recording.isInUse(selection)) continue;
       const isBusy = hasMatches && meetsWorldTerms(world, selection);
@@ -185,7 +185,7 @@ export function readRemoves({ system }: SystemRecord): Trait[] {
 
 /** The traits that the queries of a system hand over, for writing or only for reading. */
 function readHandedOver(recording: Recording, record: SystemRecord, forWriting: boolean): Trait[] {
-  const selections = readQueries(recording.world)
+  const selections = readAllQueries(recording.world)
     .flatMap((query) => getSelections(recording, record, query))
     .filter((selection) => recording.hasHandedOver(selection));
   const types = forWriting ? ['global'] : ['read', 'globalRead'];

@@ -1,5 +1,5 @@
 import { ShowsQuery } from '../../../navigation/traits';
-import { findsNothing, getQueryName, type Query } from '../../../queries/queries';
+import { getQueryName, type Query } from '../../../queries/queries';
 import { followQueryCount } from '../app-data';
 import { getAppWorld } from '../app-world';
 import { followPicked, getNavigation } from '../navigation';
@@ -21,7 +21,7 @@ export function QueryRow({ query, amongTraits }: QueryRowProps, detail?: Child):
   const picked = followPicked(ShowsQuery);
   const getCount = followQueryCount(world, query);
   const isEmpty = createEmptyCheck<Query>();
-  const quiet = () => !detail && isEmpty(query, findsNothing(query, getCount()));
+  const quiet = () => !detail && isEmpty(query, getCount() === 0);
 
   return Row(
     { active: () => picked()?.query === query, onclick: () => openQuery(query) },

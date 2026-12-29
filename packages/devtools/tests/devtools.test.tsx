@@ -297,18 +297,20 @@ describe('Devtools', () => {
     world.query(Health);
     world.query(IsPlayer);
     world.query(Changed(Health));
+    // Finds no entities, so it is left out.
     world.query(Global(Health));
     render(world);
     openTab('Queries');
+    expect(getCount('Queries')).toBe(3);
     const [health, player] = [getTraitName(Health), getTraitName(IsPlayer)];
     const isListed = (name: string) => screen.queryByText(name) !== null;
-    const listed = () => [health, player, `Changed(${health})`, 'World terms'].map(isListed);
+    const listed = () => [health, player, `Changed(${health})`].map(isListed);
 
     fireEvent.click(screen.getByLabelText('Filter queries'));
     fireEvent.click(screen.getByRole('button', { name: /^changes/ }));
-    expect(listed()).toEqual([false, false, true, false]);
-    fireEvent.click(screen.getByRole('button', { name: /^world/ }));
-    expect(listed()).toEqual([false, false, true, true]);
+    expect(listed()).toEqual([false, false, true]);
+    fireEvent.click(screen.getByRole('button', { name: /^entities/ }));
+    expect(listed()).toEqual([true, true, true]);
 
     fireEvent.click(screen.getByText('clear'));
     fireEvent.click(screen.getByRole('button', { name: /hide empty/ }));

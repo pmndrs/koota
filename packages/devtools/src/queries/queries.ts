@@ -22,10 +22,18 @@ type Parameter = Query['parameters'][number];
 /** What a system asks of a query. Koota keeps one for each system and selection. */
 export type Selection = Query['viewBindings'][number];
 
-/** Every query of the world in the order the app first ran them. */
-export function readQueries(world: World): Query[] {
+/**
+ * Every query of the world, also the one that koota keeps for all that ask only for `Global` traits.
+ * It finds no entities, and only the systems that run it tell which traits those are.
+ */
+export function readAllQueries(world: World): Query[] {
   const { queriesHashMap, destroyed } = world[$internal];
   return destroyed ? [] : [...queriesHashMap.values()];
+}
+
+/** The queries that look for entities, in the order the app first ran them. */
+export function readQueries(world: World): Query[] {
+  return readAllQueries(world).filter((query) => !query.ofWorld);
 }
 
 /** False once a target the query names was destroyed, or the world was reset. */
@@ -56,17 +64,11 @@ export function readQueryCount(world: World, query: Query): number {
   return query.rowFilter === null ? countArchetypes(query) : countMarkedRows(query);
 }
 
-/** Whether a query with this count comes up empty. One on the world itself has no entities to find. */
-export function findsNothing(query: Query, count: number): boolean {
-  return count === 0 && !query.ofWorld;
-}
-
-export type QueryKind = 'entities' | 'changes' | 'world';
+export type QueryKind = 'entities' | 'changes';
 
 /** What a query looks for. */
 export function getQueryKind(query: Query): QueryKind {
-  if (query.isTracking) return 'changes';
-  return query.ofWorld ? 'world' : 'entities';
+  return query.isTracking ? 'changes' : 'entities';
 }
 
 /** The archetypes the query finds its entities in, with how many it finds in each. */
@@ -156,6 +158,5 @@ function formatParameters(world: World, parameters: readonly Parameter[]): strin
 
 /** The terms as they are written in code. The world keeps no name for a query. */
 export function getQueryName(world: World, query: Query): string {
-  if (query.parameters.length > 0) return formatParameters(world, query.parameters);
-  return query.ofWorld ? 'World terms' : 'No terms';
+  return formatParameters(world, query.parameters) || 'No terms';
 }

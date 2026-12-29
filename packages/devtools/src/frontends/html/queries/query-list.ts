@@ -1,5 +1,4 @@
 import {
-  findsNothing,
   getQueryKind,
   getQueryName,
   type Query,
@@ -10,7 +9,7 @@ import { followList, followQueries } from '../app-data';
 import { getAppWorld } from '../app-world';
 import { createEmptyCheck } from '../ui/empty-check';
 import { Filter } from '../ui/filter';
-import { ChangeIcon, EntityIcon, HideIcon, WorldIcon } from '../ui/icons';
+import { ChangeIcon, EntityIcon, HideIcon } from '../ui/icons';
 import { createKeptState } from '../ui/kept-state';
 import { Option } from '../ui/option';
 import { PageBody, PageHeader } from '../ui/page';
@@ -29,13 +28,13 @@ export function QueryList(queries: () => Query[]): Child {
   );
 }
 
-/** Every query the app has run, in the order it first ran them. */
+/** The queries the app has run to find entities, in the order it first ran them. */
 export function WorldQueryList(): Child {
   const world = getAppWorld();
   const queries = followQueries(world);
   const isEmpty = createEmptyCheck<Query>();
   const empty = followList(() =>
-    queries().filter((query) => isEmpty(query, findsNothing(query, readQueryCount(world, query))))
+    queries().filter((query) => isEmpty(query, readQueryCount(world, query) === 0))
   );
 
   const text = createKeptState('search', '');
@@ -76,7 +75,6 @@ export function WorldQueryList(): Child {
         () => [
           KindOption('entities', EntityIcon()),
           KindOption('changes', ChangeIcon()),
-          KindOption('world', WorldIcon()),
           RowDivider(),
           Option('hide empty', {
             icon: HideIcon(),
