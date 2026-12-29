@@ -32,4 +32,4 @@ In a race, each car is an **entity**. Two **traits** describe where it is and wh
 
 **[Actions](../../README.md#mutate-world-with-actions)**. Named operations for a world. An action to start a race can issue a command for each ready car to begin racing.
 
-**[Compiler](../../docs/frameworks/vite.md#optimizing-systems)**. A tool that makes systems and actions more efficient while preserving their behavior.
+**[Compiler](../../docs/frameworks/vite.md#optimizing-systems)**. A tool that makes systems and actions more efficient while preserving their behavior. Koota optimizes operations whose semantics it defines.
