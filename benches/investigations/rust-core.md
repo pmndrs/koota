@@ -2,7 +2,7 @@
 
 ## Application scenarios
 
-Run `pnpm bench:ecs --against <checkout>` for the [comparison with Bevy ECS and Flecs](./ecs/comparison.md). It compares Koota TS and all-Rust Koota with scalar and SIMD-enabled builds of Bevy and Flecs. The native SIMD builds allow vectorization in both the core and the systems.
+Run `pnpm bench:ecs --against <checkout>` for the [comparison with Bevy ECS and Flecs](./ecs/comparison.md). It runs every scenario in Koota TS, with and without the Vite plugin, and in Bevy and Flecs as native code and as Wasm.
 
 Use `pnpm bench:kernel --against <checkout>` for the core comparison. It runs the existing [scenarios](../scenarios/assumptions.md) with the same TypeScript systems, warmups and result checks on both cores. Unit lookup and tweens cover gameplay and UI work. Crowd stresses independent flags. Particles covers continuous spawning and destruction. The 40,000-body add/remove simulation below remains a stress test.
 

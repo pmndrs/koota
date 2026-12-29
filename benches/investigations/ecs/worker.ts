@@ -1,55 +1,36 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { warmTraits } from '../../warm-traits';
-import { warmWalks } from '../../warm-walks';
+/**
+ * Runs one bench of a scenario file as Koota. The file is loaded as it is, with a stand-in for
+ * Labs, so the frame timed here is the frame Labs times.
+ */
+import { registerHooks } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
 
-const [engine, name, ...numbers] = process.argv.slice(2);
-const [kind, count, warm, samples, batch] = numbers.map(Number);
+const [file, group, name, ...counts] = process.argv.slice(2);
+const [warm, samples, batch] = counts.map(Number);
+const stub = new URL('./labs-stub.ts', import.meta.url).href;
 
-function rust() {
-  const code = readFileSync(new URL('../../../packages/wasm/.kernel/ecs.wasm', import.meta.url));
-  const { exports } = new WebAssembly.Instance(new WebAssembly.Module(code), {
-    env: { own() {}, emit() {} },
-  });
-  const sim = exports as WebAssembly.Exports & {
-    ecs_init: (kind: number, count: number) => void;
-    ecs_frame: () => void;
-    ecs_state: () => number;
-    memory: { buffer: ArrayBuffer };
-  };
-  sim.ecs_init(kind, count);
-  return {
-    frame: sim.ecs_frame,
-    checksum: () => Array.from(new Float64Array(sim.memory.buffer, sim.ecs_state(), 4)),
-    storage: () => undefined,
-    check: () => {},
-  };
-}
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    return nextResolve(specifier === '@pmndrs/labs' ? stub : specifier, context);
+  },
+});
 
-async function typescript() {
-  const { createScenario } = await import(
-    engine === 'optimized'
-      ? join(process.cwd(), '.labs/ecs/optimized', `${name}.js`)
-      : `./scenarios/${name}.ts`
-  );
-  if (name !== 'unit-lookup') warmWalks();
-  warmTraits();
-  return createScenario(engine === 'table' ? 'table' : undefined);
-}
+const { entries } = await import(stub);
+await import(pathToFileURL(resolve(file)).href);
+const entry = entries.find((e: { group: string; name: string }) => {
+  return e.group.startsWith(group) && e.name === name;
+});
+if (!entry) throw new Error(`No bench ${name} in a group that starts with ${group}`);
 
-const { frame, checksum, check, storage } = engine === 'rust' ? rust() : await typescript();
-for (let i = 0; i < warm; i++) frame();
+// Everything up to the yield is setup, as it is under Labs.
+const { step, snapshot } = entry.run().next().value;
+for (let i = 0; i < warm; i++) step();
 const times = [];
 for (let i = 0; i < samples; i++) {
   const start = performance.now();
-  for (let j = 0; j < batch; j++) frame();
+  for (let j = 0; j < batch; j++) step();
   times.push(((performance.now() - start) * 1000) / batch);
 }
-const placement = storage();
-// Reading components can change the callbacks and queries V8 optimizes during warmup.
-const measured = checksum();
-frame();
-const next = checksum();
-// The crowd snapshot performs an extra walk, so run it after collecting the final totals.
-check();
-console.log(JSON.stringify([measured, next, times, placement]));
+// The snapshot checks the world against what the frames must have left.
+console.log(JSON.stringify([snapshot?.() ?? null, times]));

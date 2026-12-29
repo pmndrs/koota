@@ -4,39 +4,22 @@ version = "0.0.0"
 edition = "2024"
 publish = false
 
-[[bin]]
-name = "ecs"
-path = "native.rs"
-
 [dependencies]
-# The default features without flecs_safety_locks, which the binding's README says to turn off for
-# a release. The bindings it ships assume the locks are on, so they are regenerated.
+bevy_ecs = { version = "=0.20.1", default-features = false, features = ["std"] }
+# Only the parts of Flecs the scenarios use, which also build for Wasm. The safety locks are off, as
+# the binding's README says to do for a release. The bindings it ships assume the locks are on, so
+# they are regenerated.
 flecs_ecs = { version = "=0.2.2", default-features = false, features = [
   "std",
   "flecs_module",
-  "flecs_system",
-  "flecs_pipeline",
-  "flecs_timer",
-  "flecs_os_api_impl",
-  "flecs_script",
-  "flecs_stats",
-  "flecs_metrics",
-  "flecs_alerts",
-  "flecs_meta",
-  "flecs_units",
-  "flecs_json",
-  "flecs_doc",
-  "flecs_log",
-  "flecs_app",
-  "flecs_http",
-  "flecs_rest",
   "flecs_query_rust_traits",
   "flecs_regenerate_binding",
 ] }
-bevy_ecs = { version = "=0.20.1", default-features = false, features = ["std"] }
+# A cube root that agrees with V8's on the values the scenarios take it of.
+libm = "0.2"
 
 [profile.release]
-lto = "off"
+lto = "fat"
 codegen-units = 1
 panic = "abort"
 
@@ -44,4 +27,4 @@ panic = "abort"
 
 # Regenerating the bindings writes into the crate, so build.ts copies it into the build output.
 [patch.crates-io]
-flecs_ecs_sys = { path = "../../.labs/ecs/vendor/flecs_ecs_sys" }
+flecs_ecs_sys = { path = "../../.labs/ecs/native/flecs_ecs_sys" }

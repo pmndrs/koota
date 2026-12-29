@@ -6,16 +6,12 @@
 
 extern crate alloc;
 
-#[cfg(feature = "ecs-bench")]
-#[path = "../../../../../benches/investigations/ecs/kernel.rs"]
-mod ecs_bench;
 mod heap;
 mod list;
 mod ops;
 mod query;
 #[path = "sim-world.rs"]
 mod sim_world;
-#[cfg(not(feature = "ecs-bench"))]
 mod sims;
 mod table;
 mod world;

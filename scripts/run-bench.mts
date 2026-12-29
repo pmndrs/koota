@@ -73,11 +73,11 @@ checkout still runs its own Koota build. Use file names to load only compatible 
   pnpm bench:kernel --against ../koota-base
   pnpm bench --kernel control unit-lookup tweens crowd particles --filter frame
 
-Compare Koota TypeScript and all-Rust Koota with Bevy ECS and Flecs Rust.
-Bevy and Flecs run twice, with SIMD disabled or enabled for both the core and systems.
-Use --against to pick the checkout of the TypeScript engine and Vite plugin. All four scenarios run unless named.
+Compare Koota with Bevy ECS and Flecs, both built for this machine and for Wasm. Koota runs the
+scenario files with and without its Vite plugin. Use --against to pick the checkout of the engine
+and the plugin. Every scenario runs unless some are named.
 
-  pnpm bench:ecs --against ../koota-base [unit-lookup tweens crowd particles] [--blocks 16]
+  pnpm bench:ecs --against ../koota-base [crowd squads] [--blocks 5]
 
 For add-trait and sparse React comparisons, keep a baseline with the same bench definitions
 before changing Koota. These commands run 12 fresh processes per side.
@@ -177,7 +177,6 @@ if (args[0] === '--ecs') {
   const root = compileSide('--against');
   if (root) args.splice(args.indexOf('--against'), 2);
   else compile(repoDir);
-  run(['--filter', '@koota/wasm', 'kernel', '--ecs']);
   run(['exec', 'node', 'investigations/ecs/run.ts', ...args], {
     ...process.env,
     KOOTA_BENCH_KERNEL: undefined,
