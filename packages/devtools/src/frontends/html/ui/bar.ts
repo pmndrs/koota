@@ -38,13 +38,13 @@ export type TablePart = 'used' | 'spare' | 'marks';
 
 interface TableBarProps extends BarProps {
   /** Where along the rows in use an entity has something outside of the table. See `Marks`. */
-  shares: () => number[];
+  shares?: () => number[];
   /** The parts to light up. */
   lit: () => TablePart[];
 }
 
 /** How full a table is, over a thin line along the same rows with the marks. */
-export function TableBar({ shares, lit, ...bar }: TableBarProps): HTMLElement {
+export function TableBar({ shares = () => [], lit, ...bar }: TableBarProps): HTMLElement {
   const isLit = (part: TablePart) => () => lit().includes(part);
 
   return h(

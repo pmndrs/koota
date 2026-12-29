@@ -730,17 +730,17 @@ describe('Devtools', () => {
     expect(screen.getByText(`${getTraitName(IsPicked)}, 1 of 6 rows`)).toBeTruthy();
 
     fireEvent.click(box);
-    expect(screen.getByText('amount, max')).toBeTruthy();
-    // Two numbers of about 8 bytes in each of the 8 rows.
     expect(within(getFact('rows')).getByText('6')).toBeTruthy();
     expect(within(getFact('size')).getByText('~130 B')).toBeTruthy();
     const table = screen.getByLabelText('6 of 8 rows in use');
+    // Two numbers of about 8 bytes in each of the 8 rows.
     fireEvent.mouseMove(table.querySelector('[data-part=used]')!);
     expect(screen.getByText('6 of 8 rows in use, ~96 B')).toBeTruthy();
     fireEvent.mouseMove(table.querySelector('[data-part=spare]')!);
     expect(screen.getByText('2 spare rows, ~32 B')).toBeTruthy();
-    fireEvent.mouseMove(table.querySelector('[data-part=marks]')!);
-    expect(screen.getByText(`${getTraitName(IsPicked)}, 1 of 6 rows`)).toBeTruthy();
+    // A sparse trait is no part of an archetype, so its page leaves it out.
+    expect(table.querySelector('[data-part=marks]')).toBeNull();
+    expect(screen.queryByText('Sparse')).toBeNull();
     expect(screen.queryByText('World traits')).toBeNull();
   });
 
@@ -997,8 +997,7 @@ describe('Devtools', () => {
     fireEvent.click(screen.getAllByTitle('4 of 5 rows')[0]);
 
     expect(within(getFact('rows')).getByText('5')).toBeTruthy();
-    expect(screen.getByTitle('4 of 5 rows')).toBeTruthy();
-    fireEvent.click(screen.getByText(getTraitName(IsPicked)));
+    fireEvent.click(screen.getByLabelText(`Back to ${getTraitName(IsPicked)}`));
     expect(within(getFact('storage')).getByText('sparse')).toBeTruthy();
   });
 

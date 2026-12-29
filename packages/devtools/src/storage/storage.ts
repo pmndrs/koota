@@ -140,7 +140,7 @@ export function findHolders(
 export function readSparseHolders(
   world: World,
   entities: readonly Entity[],
-  width = 1
+  width: number
 ): [Trait, Holders][] {
   const holders = new Map<Trait, Holders>();
   const slices = cutEntities(entities, width);

@@ -1,30 +1,17 @@
 import type { Archetype } from '../../../archetypes/archetypes';
 import { readRowSize } from '../../../storage/memory';
-import { findHolders } from '../../../storage/storage';
-import { followRows } from '../app-data';
-import { getAppWorld } from '../app-world';
-import { describeSparse } from '../traits/sparse';
 import { TableBar, type TablePart } from '../ui/bar';
 import { h } from '../ui/element';
 import { formatAmount, formatCount } from '../ui/format-count';
 import { withSize } from '../ui/format-size';
-import { createState, derive } from '../ui/refresh';
+import { createState } from '../ui/refresh';
 import { Tooltip } from '../ui/tooltip';
 import { type Child, when } from '../ui/view';
 
-/**
- * How full the table of an archetype is, and which of its rows have sparse traits. Each part tells
- * what it is as soon as the mouse is on it.
- */
+/** How full the table of an archetype is. Each part tells what it is as soon as the mouse is on it. */
 export function ArchetypeTable(archetype: Archetype): HTMLElement {
-  const world = getAppWorld();
   const used = () => archetype.entities.length;
   const capacity = () => archetype.capacity;
-  const getRows = followRows(world, () => [archetype]);
-  const holders = derive(
-    () => [getRows()],
-    () => findHolders(world, archetype.entities, used() / capacity())
-  );
 
   const pointed = createState<TablePart | null>(null);
   const point = (e: MouseEvent) => {
@@ -42,7 +29,7 @@ export function ArchetypeTable(archetype: Archetype): HTMLElement {
     const spare = capacity() - used();
     if (part === 'used' && used() > 0) return describeRows(getUse(), used());
     if (part === 'spare' && spare > 0) return describeRows(formatAmount(spare, 'spare row'), spare);
-    return part === 'marks' && holders().count > 0 ? describeSparse(world, archetype.entities) : '';
+    return '';
   };
   const getLabel = () => describe(pointed());
 
@@ -57,7 +44,6 @@ export function ArchetypeTable(archetype: Archetype): HTMLElement {
     TableBar({
       used,
       capacity,
-      shares: () => holders().shares,
       lit: () => (getLabel() ? [pointed()!] : []),
     }),
     when(
