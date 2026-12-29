@@ -50,9 +50,14 @@ export function createTraitAdder(
     'hold',
     'attach',
     `${binds}
+    function method(${params}) { ${add} }
+    function other(${params}) {
+      var value = { ${value} };
+      attach(entity, trait, value, [trait, value]);
+    }
     return function (${params}) {
       var eid = entity & ${ENTITY_ID_MASK}, id = eid >>> 10, row = eid & 1023, ctx = owners[id], instance, store;
-      if (ctx == null || context.kind !== 'trait') { ${add} return; }
+      if (ctx == null || context.kind !== 'trait') return method(${params});
       if (
         ctx.deferDepth === 0 && !ctx.unsettled${plain} &&
         (instance = ctx.traitInstances[${trait.id}]) !== undefined && instance.quiet && !instance.splits
@@ -67,8 +72,7 @@ export function createTraitAdder(
           return;
         }
       }
-      var value = { ${value} };
-      attach(entity, trait, value, [trait, value]);
+      other(${params});
     };`
   )(sharedPageOwners, schema, trait, context, holdEntityMembership, attachEntityTrait);
 }
