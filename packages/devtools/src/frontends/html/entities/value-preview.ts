@@ -47,26 +47,35 @@ function previewScalar(value: unknown, max: number): string {
   return truncate(String(value), max);
 }
 
-/**
- * A one line summary of the first couple of children, shown while a value is
- * collapsed so the shape is visible without expanding it.
- */
-function previewChildren(value: unknown): string {
-  const shown = getChildEntries(value, 0, 2).map(([key, child]) =>
-    isList(value) ? previewScalar(child, 20) : `${key}: ${previewScalar(child, 15)}`
-  );
-
-  const text = shown.join(', ') + (countChildren(value) > 2 ? ', …' : '');
-  return truncate(text, 60);
+/** The first parts of a value, whole and as many as there is room for. There is always one. */
+function previewChildren(value: unknown, room: number): string {
+  const count = countChildren(value);
+  let text = '';
+  let shown = 0;
+  // Each takes up three characters or more.
+  for (const [key, child] of getChildEntries(value, 0, Math.max(1, Math.ceil(room / 3)))) {
+    const part = isList(value) ? previewScalar(child, 20) : `${key}: ${previewScalar(child, 15)}`;
+    const next = shown === 0 ? part : `${text}, ${part}`;
+    if (shown > 0 && next.length + (shown + 1 < count ? 3 : 0) > room) break;
+    text = next;
+    shown++;
+  }
+  return shown < count ? `${text}, …` : text;
 }
 
-/** One line for any value, with the class of an object that has one. */
-export function previewValue(value: unknown): string {
-  if (typeof value === 'function') return `ƒ ${value.name || 'anonymous'}()`;
-  if (typeof value === 'string') return `"${truncate(value, 50)}"`;
-  if (typeof value !== 'object' || value === null) return truncate(String(value), 50);
+/**
+ * One line for any value: what it is, and the first of its parts if it has any. The room is how many
+ * characters fit.
+ */
+export function previewValue(value: unknown, room: number): [text: string, parts: string] {
+  if (typeof value === 'function') return [`ƒ ${value.name || 'anonymous'}()`, ''];
+  if (typeof value === 'string') return [`"${truncate(value, 50)}"`, ''];
+  if (typeof value !== 'object' || value === null) return [truncate(String(value), 50), ''];
 
   const name = getConstructorName(value);
-  if (isList(value)) return `${name}(${value.length}) [${previewChildren(value)}]`;
-  return `${name === 'Object' ? '' : `${name} `}{${previewChildren(value)}}`;
+  const text = isList(value) ? `${name}(${value.length})` : name === 'Object' ? '' : name;
+  const space = text && ' ';
+  // Less the brackets.
+  const parts = previewChildren(value, room - text.length - space.length - 2);
+  return [text, space + (isList(value) ? `[${parts}]` : `{${parts}}`)];
 }

@@ -37,7 +37,7 @@ export function TraitValue(entity: Entity, trait: Trait): Child {
   );
   return when(getKind, (kind) => {
     if (kind === 'nothing') return Empty('No data');
-    return FieldList(
+    return FieldList(() =>
       kind === 'fields'
         ? Fields({ read, onEdit, isTuple: (key) => isTupleField(trait, key) })
         : Field({ name: 'value', read, onEdit, defaultOpen: true })

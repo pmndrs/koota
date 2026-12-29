@@ -1,11 +1,14 @@
 import type { ValuePath } from '../../../entities/edits';
 import { CutText } from '../ui/cut-text';
+import { cx } from '../ui/cx';
 import { h } from '../ui/element';
 import { Fold } from '../ui/fold';
+import { Chevron } from '../ui/icons';
+import { observeSize } from '../ui/observe-size';
 import { createState, derive } from '../ui/refresh';
-import { Row, RowIcon } from '../ui/row';
+import { Row, RowChildren, RowIcon } from '../ui/row';
 import { ValueInput } from '../ui/value-input';
-import { type Child, each, when } from '../ui/view';
+import { append, type Child, createContext, each, when } from '../ui/view';
 import styles from './fields.module.css';
 import { countChildren, getChildEntries, previewValue, roundNumber, truncate } from './value-preview';
 
@@ -40,9 +43,29 @@ export interface Reading {
   value: unknown;
 }
 
+/** How wide the column of the values is. It starts as in a panel of the default size. */
+const ColumnWidth = createContext<() => number>(() => 147);
+
+/** How many characters fit in a width, at 6px for each. */
+const countCharacters = (width: number) => Math.floor(width / 6.05);
+
+/** How many characters of text fit in the column of the values. */
+export function followTextRoom(): () => number {
+  const getColumn = ColumnWidth.get();
+  return () => countCharacters(getColumn() - 2);
+}
+
 /** Fields, which are closer together than rows that lead somewhere. */
-export function FieldList(...fields: Child[]): HTMLElement {
-  return h('div', { class: styles.fields }, ...fields);
+export function FieldList(build: () => Child): HTMLElement {
+  const list = h('div', { class: styles.fields });
+  const column = createState(147);
+  observeSize([list], () => {
+    // The same as in the styles.
+    const width = list.clientWidth;
+    column.set(width - 8 - Math.min(0.43 * width - 8, 140));
+  });
+  ColumnWidth.give(column, () => append(list, build()));
+  return list;
 }
 
 /** The parts of a field that is only text. */
@@ -129,10 +152,11 @@ interface FieldProps extends Pick<FieldsProps, 'read' | 'path' | 'onEdit'> {
 
 /**
  * One named value. What can be edited has the color of its type and is edited in place. Everything
- * else is grey, and opens if there is something in it.
+ * else is grey. It opens if there is something in it, and then no longer has that on its own line.
  */
 export function Field(props: FieldProps): Child {
   const { name, read, path = [], onEdit, editable, inline, defaultOpen } = props;
+  const getTextRoom = followTextRoom();
 
   // What the value is can change with a write, and then the field is another one.
   const getKind = derive(
@@ -151,10 +175,11 @@ export function Field(props: FieldProps): Child {
 
   return when(getKind, (kind) => {
     if (kind === 'open' || kind === 'closed') {
-      const text = derive(
-        () => [read()],
-        ({ value }) => previewValue(value)
+      const getPreview = derive(
+        () => [read(), getTextRoom()],
+        ({ value }, room) => previewValue(value, room)
       );
+      const text = [() => getPreview()[0], h('span', { class: styles.parts }, () => getPreview()[1])];
       return Fold({ canOpen: kind === 'open', defaultOpen, row: FieldText(name, text) }, () =>
         Fields({ read, path, onEdit })
       );
@@ -168,7 +193,7 @@ export function Field(props: FieldProps): Child {
       path: [...path, key],
       read: () => (read().value as Record<string, number>)[key],
     }));
-    return EditableField(name, parts, onEdit);
+    return EditableField(name, parts, onEdit, () => Fields({ read, path, onEdit }));
   });
 }
 
@@ -179,24 +204,29 @@ interface FieldPart {
 }
 
 /**
- * The numbers of a tuple, or else the one value there is. A click anywhere on the row turns its
- * values into inputs in place. A boolean only flips.
+ * The numbers of a tuple, or else the one value there is. A click turns the values into inputs in
+ * place, anywhere on the row unless that opens to a line for each of them. A boolean only flips.
  */
 function EditableField(
   name: string,
   parts: FieldPart[],
-  onEdit: (path: ValuePath, value: Primitive) => void
+  onEdit: (path: ValuePath, value: Primitive) => void,
+  inside?: () => Child
 ): Child {
   /** The part that was clicked, while the row is being edited. */
   const edited = createState<number | null>(null);
   const [{ path, read }] = parts;
   const isBoolean = typeof read() === 'boolean';
-  /** How many characters of a number there is room for. */
-  const size = parts.length > 3 ? 5 : parts.length > 1 ? 6 : 12;
-  const format = (value: Primitive) =>
-    typeof value === 'number' ? fitNumber(value, size) : truncate(String(value), 200);
+  const isOpen = createState(false);
+  const getColumn = ColumnWidth.get();
+  // A number of a tuple has a fourth of the column, less the gaps and the 2px on its sides.
+  const getRoom = () => (inside ? countCharacters(Math.min(48, (getColumn() - 9) / 4) - 4) : 12);
+  const format = (value: Primitive, room: number) =>
+    typeof value === 'number' ? fitNumber(value, room) : truncate(String(value), 200);
+  const values = cx(styles.values, inside && styles.tuple);
 
   const start = (e: MouseEvent) => {
+    e.stopPropagation();
     if (isBoolean) return onEdit(path, !read());
     const part = (e.target as Element).closest<HTMLElement>('[data-part]');
     edited.set(Number(part?.dataset.part ?? 0));
@@ -204,14 +234,19 @@ function EditableField(
   const finish = (e: FocusEvent & { currentTarget: HTMLElement }) => {
     if (!e.currentTarget.contains(e.relatedTarget as Node | null)) edited.set(null);
   };
-  const label = () => [RowIcon(), CutText(name, { class: styles.name })];
+  const label = () => [
+    RowIcon(inside && Chevron({ nested: true, open: isOpen })),
+    CutText(name, { class: styles.name }),
+  ];
 
-  return when(
+  const row = when(
     () => edited() === null,
     () =>
       Row(
         {
-          onclick: start,
+          onclick: inside ? () => isOpen.set(!isOpen()) : start,
+          lightsUp: true,
+          ...(inside && { 'aria-expanded': isOpen }),
           ...(isBoolean && {
             role: 'checkbox',
             'aria-checked': () => read() as boolean,
@@ -219,7 +254,17 @@ function EditableField(
           }),
         },
         label(),
-        h('span', { class: styles.values }, ...parts.map(({ read }, i) => Value(i, read, format)))
+        h(
+          'span',
+          { class: values, onclick: start },
+          ...parts.map(({ read }, i) =>
+            Value(
+              i,
+              read,
+              derive(() => [read(), getRoom()], format)
+            )
+          )
+        )
       ),
     () =>
       Row(
@@ -227,12 +272,12 @@ function EditableField(
         label(),
         h(
           'span',
-          { class: styles.values, onfocusout: finish },
+          { class: values, onfocusout: finish },
           ...parts.map(({ label, path, read }, i) =>
             ValueInput({
               label,
               value: () => String(read()),
-              short: () => format(read()),
+              short: () => format(read(), getRoom()),
               autoFocus: i === edited(),
               onEdit: (text) => {
                 const next = parseAs(read(), text);
@@ -243,16 +288,12 @@ function EditableField(
         )
       )
   );
+  return [row, inside && when(isOpen, () => RowChildren(inside))];
 }
 
 /** One value on the row. All of it shows once the mouse rests on it, if there is no room for that. */
-function Value(
-  part: number,
-  read: () => Primitive,
-  format: (value: Primitive) => string
-): HTMLElement {
+function Value(part: number, read: () => Primitive, getText: () => string): HTMLElement {
   const type = typeof read() as 'number' | 'string' | 'boolean';
-  const getText = derive(() => [read()], format);
   const getWhole = derive(
     () => [read()],
     (value) => truncate(String(value), 1000)

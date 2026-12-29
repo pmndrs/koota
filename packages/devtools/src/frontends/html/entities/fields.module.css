@@ -1,11 +1,21 @@
-/* Closer together than rows that lead somewhere */
+/*
+ * Closer together than rows that lead somewhere. Values are in one column, however deep a field is.
+ * It keeps near the names in a wide page, to be read across.
+ */
 .fields {
   --row-height: 18px;
+  --column: calc(100cqw - var(--edge) - min(43cqw - var(--edge), 140px));
 }
 
-/* A row that turns into an input */
-.fields [role='button']:not([aria-expanded]) {
+/* What turns into an input */
+.fields [role='button']:not([aria-expanded]),
+.fields [role='button'] .values {
   cursor: text;
+}
+
+/* The rows inside of it say the same */
+.fields [aria-expanded='true'] :is(.values, .parts) {
+  display: none;
 }
 
 .name,
@@ -14,9 +24,8 @@
   color: var(--text-secondary);
 }
 
-/* One column with a share of the page, however deep a field is */
 .preview {
-  flex: 0 0 calc(57cqw - 2px);
+  flex: 0 0 calc(var(--column) - 2px);
   margin-left: auto;
   -webkit-user-select: text;
   user-select: text;
@@ -28,12 +37,17 @@
  */
 .values {
   display: flex;
-  flex: 0 0 57cqw;
+  flex: 0 0 var(--column);
   gap: 3px;
   min-width: 0;
   margin-left: auto;
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
+}
+
+/* Four columns for any tuple, so the same axis is in line from row to row */
+.tuple > :is(span, input) {
+  flex: 0 0 min(48px, (100% - 9px) / 4);
 }
 
 .value {

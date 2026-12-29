@@ -62,7 +62,7 @@ export function EntityTraitRow(entity: Entity, trait: Trait, onRemove: () => voi
       if (!relation) return EntityList({ entities: getLinked, isField: true });
       return RelationTargets({ entity, relation, targets: getLinked, onRemove });
     }
-    return FieldList(
+    return FieldList(() =>
       Field({
         name: 'key',
         read: derive(

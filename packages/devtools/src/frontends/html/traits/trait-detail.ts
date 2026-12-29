@@ -17,7 +17,7 @@ import { followChurn, followQueries, followTraitEntities, followTraitHooks } fro
 import { getAppWorld } from '../app-world';
 import { ArchetypeList } from '../archetypes/archetype-list';
 import { EntityList } from '../entities/entity-list';
-import { FieldList, FieldText } from '../entities/fields';
+import { FieldList, FieldText, followTextRoom } from '../entities/fields';
 import { previewValue } from '../entities/value-preview';
 import { HookSection } from '../hooks/hook-section';
 import { PageTitle } from '../page-title';
@@ -41,10 +41,10 @@ const TYPE_NAMES: Record<TraitType, string> = {
 };
 
 /** A field is declared by its default, by a function that makes one, or by a descriptor of its kind. */
-function formatDefault(value: unknown): string {
+function formatDefault(value: unknown, room: number): string {
   // The stand-in for the default of a required field is a function that says so.
   if (typeof value === 'function') return 'required' in value ? 'required' : 'fn()';
-  return previewValue(value);
+  return previewValue(value, room).join('');
 }
 
 export function TraitDetail(trait: Trait): Child {
@@ -96,18 +96,16 @@ export function TraitDetail(trait: Trait): Child {
         () => getFields().length > 0,
         () =>
           Section({ label: 'Schema' }, () =>
-            FieldList(
+            FieldList(() =>
               each(
                 getFields,
                 (key) => key,
-                (key) =>
-                  Row(
-                    {},
-                    RowIcon(),
-                    FieldText(key, () =>
-                      formatDefault((trait.schema as Record<string, unknown>)[key])
-                    )
-                  )
+                (key) => {
+                  const getRoom = followTextRoom();
+                  const getDefault = () => (trait.schema as Record<string, unknown>)[key];
+                  const text = () => formatDefault(getDefault(), getRoom());
+                  return Row({}, RowIcon(), FieldText(key, text));
+                }
               )
             )
           )

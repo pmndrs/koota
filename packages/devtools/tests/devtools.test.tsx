@@ -299,8 +299,11 @@ describe('Devtools', () => {
     edit(row('speed'), 'speed', '9', 'Escape');
     edit(row('speed'), 'speed', 'fast', 'Enter');
     edit(within(row('position')).getByText('2'), 'position 1', '-4', 'Enter');
+    // It opens to a line for each value.
+    fireEvent.click(screen.getByText('position'));
+    edit(screen.getByText('2', { selector: '[class*=fields] *' }), '2', '8.123456', 'Enter');
     fireEvent.click(screen.getByRole('checkbox', { name: 'isFiring' }));
-    expect(ship.get(Ship)).toEqual({ speed: 2.5, isFiring: true, position: [1, -4, 3] });
+    expect(ship.get(Ship)).toEqual({ speed: 2.5, isFiring: true, position: [1, -4, 8.123456] });
 
     // Follows the app.
     ship.set(Ship, { speed: 7 });
