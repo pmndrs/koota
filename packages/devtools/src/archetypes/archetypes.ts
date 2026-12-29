@@ -56,3 +56,8 @@ export function getArchetypeName({ id }: Archetype): string {
 export function getArchetypeTraits(archetype: Archetype): Trait[] {
   return archetype.instances.map((instance) => instance.trait).sort(compareTraitNames);
 }
+
+/** Another number once a row of any of them has come or gone. */
+export function readRowsVersion(archetypes: readonly Archetype[]): number {
+  return archetypes.reduce((sum, { version }) => sum + version, archetypes.length);
+}

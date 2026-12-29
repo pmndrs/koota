@@ -41,7 +41,7 @@ The devtools are a Koota app that keeps its state in an isolated world of its ow
 | `entities`         | What an entity of the app holds, who holds a trait, and every edit to them.                                                 |
 | `queries`          | What the queries of the app find.                                                                                           |
 | `systems`          | What the systems of the app do: their order, how long they take, and what they read and write.                              |
-| `relations`        | The graph and the trees that relations form.                                                                                |
+| `relations`        | The graph and the trees that relations form, and how many targets a source has.                                             |
 | `storage`          | How a world lays out its entities, and the memory that takes.                                                               |
 | `hooks`            | The hooks of the app, on the world, its traits and its queries, and who they follow.                                        |
 | `graph`            | A graph of any kind on the panel: its nodes and links, where they go and what is in view.                                   |
@@ -49,7 +49,7 @@ The devtools are a Koota app that keeps its state in an isolated world of its ow
 | `highlight`        | The entity that is hovered and the one that is selected, in the panel and in the app.                                       |
 | `frontends/html`   | Draws the devtools and passes on what the user does. It has a folder for each kind of page, and the primitives are in `ui`. |
 | `frontends/react`  | The component that mounts the panel for a React app.                                                                        |
-| `frontends/webgpu` | Draws the graph on a canvas that the page has for it, and lets it be moved with the mouse.                                  |
+| `frontends/webgpu` | Draws the graph on a canvas of the page and lets the mouse move it. It only knows circles and cards of text.                |
 
 `world.ts` puts the domains together, `schedule.ts` orders their systems, and `headless.ts` runs them without a frontend. A frontend starts the devtools with `startDevtools` and runs their schedule itself. On a server `createDevtools` runs them headless, since there is no page for a panel.
 

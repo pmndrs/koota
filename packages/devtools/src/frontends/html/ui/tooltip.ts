@@ -2,7 +2,7 @@ import { cx } from './cx';
 import { h } from './element';
 import { getScale } from './get-scale';
 import { observeSize } from './observe-size';
-import { PanelContext } from './panel';
+import { PanelContext } from './panel-context';
 import styles from './tooltip.module.css';
 import { type Child, place } from './view';
 

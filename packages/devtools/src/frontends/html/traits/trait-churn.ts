@@ -1,5 +1,4 @@
-import type { ChurnSign } from '@koota/core/src/trait/churn';
-import type { Churn } from '../../../traits/churn';
+import type { Churn, ChurnSign } from '../../../traits/churn';
 import { Level } from '../ui/bar';
 import { formatCount } from '../ui/format-count';
 import { Info, InfoNote, InfoTerm, InfoText } from '../ui/info';

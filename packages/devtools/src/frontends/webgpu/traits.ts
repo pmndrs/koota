@@ -1,6 +1,5 @@
 import { type Entity, f32, f64, trait } from '@koota/core';
-import type { Archetype } from '../../archetypes/archetypes';
-import type { measureCard } from './cards';
+import type { measureCard } from './measure-card';
 import type { GraphRenderer } from './renderer';
 
 /** On a graph that is drawn. */
@@ -32,17 +31,20 @@ export const Circle = trait(() => ({
   isPinned: false,
 }));
 
-/** A node that is a table, with a row for each trait it names. */
+/** A node that is a card, with a row for each thing it names. */
 export const Card = trait(() => ({
-  archetype: null as unknown as Archetype,
-  /** Rows in use and total room, both relative to the largest table. */
+  /** How much of its bar is filled and how long the bar is, both relative to the longest one. */
   used: 0,
   room: 0,
   label: '',
   capacityLabel: '',
+  /** What it says without any rows. */
+  emptyLabel: '',
   /** What is told of it while the mouse rests on it. */
   title: '',
   rows: [] as ReturnType<typeof measureCard>['rows'],
   full: null as ReturnType<typeof measureCard>['full'],
   more: null as ReturnType<typeof measureCard>['more'],
+  /** What is told of the button that unfolds it. */
+  moreTitle: '',
 }));

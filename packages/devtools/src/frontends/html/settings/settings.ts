@@ -3,7 +3,6 @@ import { getPanel } from '../../../panel/panel';
 import { Scale } from '../../../panel/traits';
 import { recordingActions } from '../../../systems/actions';
 import { RecordsSystems } from '../../../systems/traits';
-import { keptSettings } from '../kept';
 import { PageTitle } from '../page-title';
 import { getDevtools } from '../panel';
 import { getEditorChoice } from '../source/editor-choice';
@@ -31,10 +30,7 @@ export function Settings(): Child {
         value: () => world.get(panel, Scale)!.value,
         min: 0.5,
         max: 3,
-        onEdit: (scale) => {
-          setScale(scale);
-          keptSettings.keep({ scale });
-        },
+        onEdit: setScale,
       }),
       SwitchSetting({
         label: 'Record systems',
@@ -46,10 +42,7 @@ export function Settings(): Child {
           )
         ),
         on: () => world.has(RecordsSystems),
-        onSwitch: (recordsSystems) => {
-          setRecording(recordsSystems);
-          keptSettings.keep({ recordsSystems });
-        },
+        onSwitch: setRecording,
       }),
     ]),
   ];

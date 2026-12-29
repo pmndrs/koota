@@ -1,6 +1,5 @@
 import { system } from '@koota/core';
-import { layOut } from '../../graph/layout';
-import { dimOthers, fitView, settle } from '../../graph/systems';
+import { arrangeGraph } from '../../graph/systems';
 import { drawCards } from './cards';
 import { drawCircles } from './circles';
 import {
@@ -15,10 +14,7 @@ import {
 
 /** Prepares what the next frames draw, after the graph has changed. */
 export const updateGraph = system((world, now: number, density: number) => {
-  layOut(world);
-  settle(world);
-  fitView(world);
-  dimOthers(world);
+  arrangeGraph(world);
   slideNodes(world, now);
   slideView(world, now);
   fitCanvas(world, density);

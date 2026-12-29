@@ -1,5 +1,6 @@
 import { R, Self, system } from '@koota/core';
 import { placeLabels } from './labels';
+import { layOut } from './layout';
 import {
   Emphasis,
   Graph,
@@ -106,4 +107,12 @@ export const dimOthers = system((world) => {
         : from === hovered || to === hovered;
     emphasis.value = !isLit ? 0.18 : world.has(link, IsGone) ? 0.3 : 1;
   });
+});
+
+/** Brings where everything is and how much it stands out in line with the graph, after a change. */
+export const arrangeGraph = system((world) => {
+  layOut(world);
+  settle(world);
+  fitView(world);
+  dimOthers(world);
 });

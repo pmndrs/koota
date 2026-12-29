@@ -1,7 +1,7 @@
 import { h, listen } from './element';
 import { getScale } from './get-scale';
 import { listenToEscape } from './hotkeys';
-import { PanelContext } from './panel';
+import { PanelContext } from './panel-context';
 import styles from './popover.module.css';
 import { onShown } from './refresh';
 import { type Child, place } from './view';

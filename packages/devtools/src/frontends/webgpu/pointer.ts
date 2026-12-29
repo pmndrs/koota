@@ -91,7 +91,7 @@ export function attachPointer(
     else hover(node);
     canvas.style.cursor = node ? 'pointer' : '';
     const card = node && world.get(node, Card);
-    const title = (hit?.part === 'more' ? card?.more?.title : card?.title) ?? '';
+    const title = (hit?.part === 'more' ? card?.moreTitle : card?.title) ?? '';
     if (canvas.title !== title) canvas.title = title;
     return hit;
   };

@@ -48,6 +48,7 @@ vi.mock('../src/frontends/webgpu/main', () => ({
           label,
           capacityLabel = '',
           more,
+          moreTitle = '',
         } = { ...world.get(node, Circle), ...world.get(node, Card) };
         const rows = world.has(node, Card) ? cardBox(world, node).rows : [];
         const button = nodes.appendChild(document.createElement('button'));
@@ -59,11 +60,11 @@ vi.mock('../src/frontends/webgpu/main', () => ({
           preview();
         };
         button.onmouseleave = () => hover();
-        for (const text of [label + capacityLabel, ...rows.map(({ trait }) => getTraitName(trait))])
+        for (const text of [label + capacityLabel, ...rows.map(({ name }) => name)])
           button.appendChild(document.createElement('span')).textContent = text;
         if (more) {
           const toggle = nodes.appendChild(document.createElement('button'));
-          toggle.setAttribute('aria-label', more.title);
+          toggle.setAttribute('aria-label', moreTitle);
           toggle.onclick = () => onPick(node, 'more');
         }
       }

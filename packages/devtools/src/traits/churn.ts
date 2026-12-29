@@ -7,6 +7,8 @@ import {
 } from '@koota/core/src/trait/churn';
 import { isMovable } from '@koota/core/src/trait/trait';
 
+export type { ChurnSign };
+
 export interface Churn {
   trait: Trait;
   removals: ChurnSign;

@@ -2,14 +2,12 @@ import { cx } from './cx';
 import { h } from './element';
 import { CornerIcon } from './icons';
 import { PaneContext } from './pane';
+import { PanelContext } from './panel-context';
 import styles from './panel.module.css';
 import theme from './theme.module.css';
 import { Tooltips } from './tooltips';
 import { trackDrag } from './track-drag';
-import { append, type Child, createContext, map, when } from './view';
-
-/** The element of the panel, for what can lie anywhere over it. */
-export const PanelContext = createContext<HTMLElement | null>(null);
+import { append, type Child, map, when } from './view';
 
 /** Keeps what is typed in the panel from the app, which may steer by the same keys. */
 function keepTyping(e: KeyboardEvent) {

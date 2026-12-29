@@ -1,8 +1,7 @@
 import { trait } from '@koota/core';
 import { describe, expect, it } from 'vitest';
 import { graphActions } from '../src/graph/actions';
-import { layOut } from '../src/graph/layout';
-import { settle } from '../src/graph/systems';
+import { arrangeGraph } from '../src/graph/systems';
 import { Node, NodeId, Place } from '../src/graph/traits';
 import { createWorld } from '../src/world';
 
@@ -29,10 +28,7 @@ function createColumn() {
     draw(nodes, links);
     settleAll();
   };
-  const settleAll = () => {
-    layOut(world);
-    settle(world);
-  };
+  const settleAll = () => arrangeGraph(world);
   const find = (id: string) => world.lookup(NodeId(id))!;
   const getTops = () =>
     ['root', 'a', 'b', 'c'].map(

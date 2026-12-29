@@ -17,6 +17,25 @@ export interface LinkedArchetype {
   links: ArchetypeLink[];
 }
 
+/** A trait of a table, by how the table compares with those that lead to it. */
+export interface ComparedTrait {
+  trait: Trait;
+  kind: 'own' | 'added' | 'removed' | 'shared';
+}
+
+/** What sets a table apart comes first. Without a table that leads to it, that is all of its traits. */
+export function compareTraits({ traits, links }: LinkedArchetype): ComparedTrait[] {
+  if (links.length === 0) return traits.map((trait) => ({ trait, kind: 'own' }));
+  const added = new Set(links.flatMap((link) => link.added));
+  const removed = new Set(links.flatMap((link) => link.removed));
+  const shared = traits.filter((trait) => !added.has(trait) && !removed.has(trait));
+  return [
+    ...[...removed].map((trait): ComparedTrait => ({ trait, kind: 'removed' })),
+    ...[...added].map((trait): ComparedTrait => ({ trait, kind: 'added' })),
+    ...shared.map((trait): ComparedTrait => ({ trait, kind: 'shared' })),
+  ];
+}
+
 /** Whether what two archetypes differ in says more than a list of all their traits. */
 function isNear(a: Archetype, b: Archetype): boolean {
   return isExcluded(a) === isExcluded(b) && compareArchetypes(a, b) >= 0;

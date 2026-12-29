@@ -1,7 +1,8 @@
 import type { Trait } from '@koota/core';
 import { readArchetypes } from '../../../archetypes/archetypes';
 import { readSparseSize } from '../../../storage/memory';
-import { countEntities, hasManyTargets } from '../../../storage/storage';
+import { hasManyTargets } from '../../../relations/targets';
+import { countEntities } from '../../../storage/storage';
 import { compareTraitNames, getTraitStorage } from '../../../traits/trait-info';
 import { followLinkCount, followTraitCounts } from '../app-data';
 import { getAppWorld } from '../app-world';

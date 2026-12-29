@@ -1,7 +1,6 @@
 import { sourceActions } from '../../../source/actions';
 import { type Editor, editors } from '../../../source/editors';
 import { DetectedEditor, OpensIn } from '../../../source/traits';
-import { keptSettings } from '../kept';
 import { getDevtools } from '../panel';
 import { Info, InfoText } from '../ui/info';
 import type { Choice } from '../ui/option-picker';
@@ -31,10 +30,7 @@ export function getEditorChoice() {
         meta: editor === getDetected() ? 'detected' : undefined,
       })),
     picked: () => getPinned() ?? getDetected(),
-    onPick: (editor) => {
-      pickEditor(editor);
-      keptSettings.keep({ editor });
-    },
+    onPick: pickEditor,
   };
 
   return {

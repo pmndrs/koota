@@ -6,6 +6,7 @@ import { runSchedule } from '../../schedule';
 import type { Editor } from '../../source/editors';
 import { onTick } from './clock';
 import { Inspector } from './inspector';
+import { keepSettings } from './keep-settings';
 import { keptPanel, keptSettings } from './kept';
 import { DevtoolsContext } from './panel';
 import { act, invalidate } from './ui/refresh';
@@ -38,6 +39,7 @@ export function createDevtools(
   const { world, update, stop } = startDevtools(input, options);
 
   const stops = [
+    ...keepSettings(world),
     onTick(() => runSchedule(world)),
     // The app and the graph change these at any time.
     world.onTransition(Pointer, invalidate),

@@ -1,6 +1,5 @@
 import type { Entity, Trait, World } from '@koota/core';
-import { stampArchetypes } from '@koota/core/src/query/archetypes';
-import { readArchetypes } from '../../archetypes/archetypes';
+import { readArchetypes, readRowsVersion } from '../../archetypes/archetypes';
 import {
   churnRevision,
   linkRevision,
@@ -19,9 +18,9 @@ import {
   readTraitHooks,
 } from '../../hooks/hooks';
 import { type Query, readQueries, readQueryCount } from '../../queries/queries';
+import { readLinkCount } from '../../relations/targets';
 import {
   getEntities,
-  readLinkCount,
   readSparseShares,
   readStorageSizes,
   readStorageStrip,
@@ -107,7 +106,7 @@ export function followSparseShares(
   const getSparse = followVersion(world, sparseRevision);
   // Rises when rows of the tables come or go, or when an entity gains or loses a sparse trait. A
   // table that nothing happens in is so read only once.
-  const getRows = () => stampArchetypes(getBox().tables) + Number(getSparse());
+  const getRows = () => readRowsVersion(getBox().tables) + Number(getSparse());
   const readShares = derive(
     () => [getBox(), getRoom(), getRows()],
     ({ tables }, room) => {

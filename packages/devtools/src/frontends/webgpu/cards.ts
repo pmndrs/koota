@@ -1,5 +1,4 @@
-import { type Entity, R, system, type Trait, type World } from '@koota/core';
-import type { LinkedArchetype } from '../../archetypes/archetype-links';
+import { type Entity, R, system, type World } from '@koota/core';
 import {
   Graph,
   HasHoveredButton,
@@ -15,81 +14,8 @@ import {
   Room,
   View,
 } from '../../graph/traits';
-import { getTraitName } from '../../traits/trait-info';
 import { readRows } from './rows';
 import { Card, Renderer } from './traits';
-
-interface CardRow {
-  trait: Trait;
-  kind: 'own' | 'added' | 'removed' | 'shared';
-}
-
-/** All traits of a table that no other leads to, and of the next ones only what differs. */
-function listRows({ traits, links }: LinkedArchetype): CardRow[] {
-  if (links.length === 0) return traits.map((trait) => ({ trait, kind: 'own' }));
-  const added = new Set(links.flatMap((link) => link.added));
-  const removed = new Set(links.flatMap((link) => link.removed));
-  return [
-    ...[...removed].map((trait): CardRow => ({ trait, kind: 'removed' })),
-    ...[...added].map((trait): CardRow => ({ trait, kind: 'added' })),
-  ];
-}
-
-/** Prefer to keep each word of a trait name together. */
-function wrapName(name: string) {
-  const lines: string[] = [];
-  while (name.length > 17) {
-    let end = 17;
-    while (end > 0 && !/[A-Z_]/.test(name[end])) end--;
-    if (!end) end = 17;
-    lines.push(name.slice(0, end));
-    name = name.slice(end);
-  }
-  return [...lines, name];
-}
-
-function measureRows(visible: CardRow[], truncated = false) {
-  let width = 90;
-  let top = 29;
-  const rows = visible.map((row, i) => {
-    const lines = wrapName(getTraitName(row.trait));
-    if (truncated && i === visible.length - 1) lines[lines.length - 1] += '...';
-    const x = row.kind === 'own' ? 8 : 17;
-    for (const line of lines) width = Math.max(width, x + line.length * 5.45 + 8);
-    const y = top + 6.5;
-    top += lines.length * 13;
-    return { ...row, lines, x, y };
-  });
-  if (rows.length === 0) {
-    width = 98;
-    top += 13;
-  }
-  return { width, height: top + 5, rows };
-}
-
-/**
- * A preview and expansion show the same traits. Only expansion makes room in the graph, next to the room
- * of the folded card that it hangs from.
- */
-export function measureCard(table: LinkedArchetype, expanded: boolean) {
-  const primary = listRows(table);
-  const preview = primary.slice(0, 3);
-  const shared = table.links.length
-    ? table.traits.filter((trait) => !primary.some((row) => row.trait === trait))
-    : [];
-  const count = primary.length - preview.length + shared.length;
-  const folded = measureRows(preview, primary.length > preview.length);
-  if (!count) return { ...folded, folded, full: null, more: null };
-
-  const full = measureRows([
-    ...primary,
-    ...shared.map((trait): CardRow => ({ trait, kind: 'shared' })),
-  ]);
-  const title = expanded ? 'Show fewer traits' : `Show ${count} more trait${count === 1 ? '' : 's'}`;
-  const more = { expanded, title, size: 12, inset: 3 };
-  if (!expanded) return { ...folded, folded, full, more };
-  return { ...full, width: Math.max(folded.width, full.width), folded, full: null, more };
-}
 
 /** Where the card is drawn and can be picked, relative to the middle of its node. */
 export function cardBox(world: World, node: Entity) {
@@ -157,7 +83,7 @@ export const drawCards = system((world) => {
   });
 
   const draw = (node: Entity) => {
-    const { more, used, room, label, capacityLabel } = world.get(node, Card)!;
+    const { more, used, room, label, capacityLabel, emptyLabel } = world.get(node, Card)!;
     const { left, top, width, height, rows } = cardBox(world, node);
     const anchor = { row: nodeRows.get(node)! };
     const addBox = ([x, y]: Corner, [w, h]: Corner, style: Parameters<typeof renderer.addBox>[2]) =>
@@ -180,7 +106,7 @@ export const drawCards = system((world) => {
     if (used > 0)
       addBox([8, 18], [Math.max(1.5, used * 74), 3.5], { fill: 'var(--accent)', radius: 1 });
 
-    if (!rows.length) addText([8, 35.5], 'No table traits', 'var(--text-soft)');
+    if (!rows.length) addText([8, 35.5], emptyLabel, 'var(--text-soft)');
     rows.forEach(({ kind, lines, x, y }, i) => {
       if (kind === 'added' || kind === 'removed') {
         const color = kind === 'added' ? '--added' : '--removed';
