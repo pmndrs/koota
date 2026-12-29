@@ -1,6 +1,7 @@
 /**
- * Draws the links as curves, and everything else as boxes and letters. The nodes slide and fade
- * here, by the time of the frame, so nothing but that time is sent while they do.
+ * Draws the dots behind the graph, the links as curves, and everything else as boxes and letters.
+ * The nodes slide and fade here, by the time of the frame, so nothing but that time is sent while
+ * they do.
  */
 export const shader = /* wgsl */ `
 struct Frame {
@@ -15,6 +16,7 @@ struct Frame {
   leadsDown: f32,
   // Pixels of the atlas in a pixel of the graph.
   texels: f32,
+  dotColor: u32,
 }
 
 struct Link {
@@ -74,6 +76,34 @@ fn opacityOf(times: vec4f) -> f32 {
 fn project(point: vec2f) -> vec4f {
   let part = (point * frame.scale + frame.view) / frame.room;
   return vec4f(part.x * 2 - 1, 1 - part.y * 2, 0, 1);
+}
+
+// Over all of the room.
+@vertex
+fn dotVertex(@builtin(vertex_index) corner: u32) -> @builtin(position) vec4f {
+  return vec4f(f32(corner % 2) * 2 - 1, f32(corner / 2) * 2 - 1, 0, 1);
+}
+
+// How much of a pixel the dots cover that are this far apart, as seen from one of them.
+fn coverOf(at: vec2f, gap: f32, radius: f32) -> f32 {
+  let toDot = at - round(at / gap) * gap;
+  return saturate((radius - length(toDot)) * frame.density + 0.5);
+}
+
+// Every fourth dot is one of a higher order, which is larger. Zoomed in four times, each dot has
+// grown to the next order and new ones have come up between them, so it looks the same again.
+@fragment
+fn dotFragment(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  let at = position.xy / frame.density - frame.view;
+  let grown = fract(log2(frame.scale) / 2);
+  let gap = 14 * pow(4, grown);
+  let cover = max(
+    coverOf(at, gap / 4, 1) * smoothstep(0.4, 1, grown),
+    max(coverOf(at, gap, mix(1, 1.6, grown)), coverOf(at, gap * 4, 1.6)),
+  );
+  let color = unpack4x8unorm(frame.dotColor);
+  let alpha = color.a * cover;
+  return vec4f(color.rgb * alpha, alpha);
 }
 
 struct Way { a: vec2f, b: vec2f, c: vec2f, d: vec2f }

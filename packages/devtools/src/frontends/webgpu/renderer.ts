@@ -74,7 +74,9 @@ async function prepare(canvas: HTMLCanvasElement, device: GPUDevice) {
       },
       primitive: { topology: 'triangle-strip' },
     });
-  const [linkPipeline, quadPipeline] = await Promise.all(['link', 'quad'].map(createPipeline));
+  const [dotPipeline, linkPipeline, quadPipeline] = await Promise.all(
+    ['dot', 'link', 'quad'].map(createPipeline)
+  );
 
   const { UNIFORM, STORAGE, COPY_DST } = GPUBufferUsage;
   const frame = device.createBuffer({ size: 48, usage: UNIFORM | COPY_DST });
@@ -208,7 +210,10 @@ async function prepare(canvas: HTMLCanvasElement, device: GPUDevice) {
     },
 
     draw(values: number[]) {
-      device.queue.writeBuffer(frame, 0, new Float32Array(values));
+      const data = new Float32Array(12);
+      data.set(values);
+      new Uint32Array(data.buffer)[10] = getColor('var(--surface-1)');
+      device.queue.writeBuffer(frame, 0, data);
       const encoder = device.createCommandEncoder();
       const pass = encoder.beginRenderPass({
         colorAttachments: [
@@ -217,6 +222,8 @@ async function prepare(canvas: HTMLCanvasElement, device: GPUDevice) {
       });
       bindGroup ??= bind();
       pass.setBindGroup(0, bindGroup);
+      pass.setPipeline(dotPipeline);
+      pass.draw(4);
       if (links.count > 0) {
         pass.setPipeline(linkPipeline);
         pass.draw(50, links.count);

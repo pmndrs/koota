@@ -5,8 +5,6 @@
   min-height: 0;
   overflow: hidden;
   background-color: var(--bg-panel);
-  background-image: radial-gradient(var(--surface-1) 1px, transparent 1px);
-  background-size: 14px 14px;
 }
 
 .canvas {
