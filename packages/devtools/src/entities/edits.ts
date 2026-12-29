@@ -4,6 +4,7 @@ import {
   type Entity,
   type IdentifierKey,
   type Machine,
+  type Relation,
   type Trait,
   type World,
 } from '@koota/core';
@@ -28,6 +29,43 @@ export function removeTrait(world: World, entity: Entity, trait: Trait) {
   const { relation, identifier } = trait[$internal];
   if (relation !== null) world.remove(entity, relation('*'));
   else world.remove(entity, identifier ?? trait);
+}
+
+/** Takes one target off a relation, which leaves the entity with the last of them. */
+export function removeTarget(world: World, entity: Entity, relation: Relation, target: Entity) {
+  if (world.has(entity)) world.remove(entity, relation(target));
+}
+
+/** Points a relation at another entity in place of one of its targets. The pair keeps its data. */
+export function replaceTarget(
+  world: World,
+  entity: Entity,
+  relation: Relation,
+  target: Entity,
+  next: Entity
+) {
+  const pair = relation(target);
+  if (!world.has(entity) || !world.has(entity, pair) || !world.has(next)) return;
+  // Added first, so the entity has the relation all along.
+  world.add(entity, relation(next, world.get(entity, pair) as never));
+  world.remove(entity, pair);
+}
+
+/** Whether a key that is unique under each target belongs to another entity there. */
+export function isKeyTakenUnder(
+  world: World,
+  entity: Entity,
+  relation: Relation,
+  target: Entity
+): boolean {
+  const { scopedIdentifiers = [] } = relation[$internal];
+  if (scopedIdentifiers.length === 0 || !world.has(entity)) return false;
+  return scopedIdentifiers.some((identifier) => {
+    const key = identifier[$internal].exclusive && world.targetFor(entity, identifier);
+    if (key === false || key === undefined) return false;
+    const owner = world.lookup(target, identifier(key));
+    return owner !== undefined && owner !== entity;
+  });
 }
 
 /** Whether a trait is a state that the machine of the entity cannot go to from the one it is in. */

@@ -184,8 +184,10 @@
   transition: opacity 0.15s;
 }
 
+/* They stay for as long as something is open at one of them */
 .row:hover .actions,
-.actions:focus-within {
+.actions:focus-within,
+.actions:has([aria-expanded='true']) {
   opacity: 1;
 }
 

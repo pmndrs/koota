@@ -15,25 +15,24 @@ import { derive } from '../ui/refresh';
 import { TextInput } from '../ui/text-input';
 import { bind, type Child, when } from '../ui/view';
 import { VirtualList } from '../ui/virtual-list';
-import { EntityRow } from './entity-row';
+import { EntityRow, type EntityRowProps } from './entity-row';
 
-interface EntityListProps {
+interface EntityListProps extends EntityRowProps {
   entities: () => readonly Entity[];
-  /** Opens the entity when it is left out. */
-  onSelect?: (entity: Entity) => void;
   /** The entity to bring into view. */
   active?: () => Entity | undefined;
 }
 
-export function EntityList({ entities, onSelect, active }: EntityListProps): Child {
+export function EntityList({ entities, active, ...row }: EntityListProps): Child {
   return VirtualList(
     {
       items: entities,
       keyOf: (entity) => entity,
       emptyMessage: 'No entities',
       activeKey: active,
+      rowHeight: row.isField ? 18 : undefined,
     },
-    (entity) => EntityRow(entity, onSelect)
+    (entity) => EntityRow(entity, row)
   );
 }
 

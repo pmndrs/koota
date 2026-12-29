@@ -5,6 +5,7 @@ import { readKey, readLinkedEntities, readTerm } from '../../../entities/entity-
 import { formatSourceTitle } from '../../../source/source';
 import {
   getTraitName,
+  getTraitRelation,
   getTraitSource,
   getTraitType,
   hasInspectableData,
@@ -25,6 +26,7 @@ import { type Child, when } from '../ui/view';
 import { EntityList } from './entity-list';
 import { Field, FieldList } from './fields';
 import { readLast } from './lingering-traits';
+import { RelationTargets } from './relation-targets';
 import { TraitValue } from './trait-value';
 
 /**
@@ -55,7 +57,11 @@ export function EntityTraitRow(entity: Entity, trait: Trait, onRemove: () => voi
   };
   const Content = (content: string): Child => {
     if (content === 'value') return TraitValue(entity, trait);
-    if (content === 'entities') return EntityList({ entities: getLinked });
+    if (content === 'entities') {
+      const relation = getTraitRelation(trait);
+      if (!relation) return EntityList({ entities: getLinked, isField: true });
+      return RelationTargets({ entity, relation, targets: getLinked, onRemove });
+    }
     return FieldList(
       Field({
         name: 'key',

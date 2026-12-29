@@ -2,7 +2,7 @@ import { h, listen } from './element';
 import { observeSize } from './observe-size';
 import { createState, derive, onShown } from './refresh';
 import { Empty } from './row';
-import { createUnevenRows, evenRows } from './row-layout';
+import { createEvenRows, createUnevenRows } from './row-layout';
 import { Viewport } from './scroll-area';
 import { bind, type Child, each, type Live, when } from './view';
 
@@ -24,6 +24,8 @@ interface VirtualListProps<T> {
   emptyMessage: Live<string>;
   /** Whether the rows are not all as tall, so each has to be measured. */
   isUneven?: boolean;
+  /** For rows that are all as tall, and not as tall as in the theme. */
+  rowHeight?: number;
   /** The item to bring into view, each time it is another one. */
   activeKey?: () => unknown;
 }
@@ -45,7 +47,7 @@ export function VirtualList<T>(
 }
 
 function Rows<T>(
-  { items, keyOf, isUneven, activeKey }: VirtualListProps<T>,
+  { items, keyOf, isUneven, rowHeight, activeKey }: VirtualListProps<T>,
   buildRow: (item: T, live: () => T) => Child
 ): HTMLElement {
   const viewport = Viewport.get()!;
@@ -53,7 +55,7 @@ function Rows<T>(
     () => [items()],
     (items) => items.map(keyOf)
   );
-  const layout = isUneven ? createUnevenRows(viewport, getKeys) : evenRows;
+  const layout = isUneven ? createUnevenRows(viewport, getKeys) : createEvenRows(rowHeight);
 
   // The rows on the page, with a few out of view on each side. There are none until there is room.
   const first = createState(0);
@@ -77,6 +79,7 @@ function Rows<T>(
     'div',
     {
       style: {
+        ...(rowHeight && { '--row-height': `${rowHeight}px` }),
         'overflow-anchor': 'none',
         'padding-top': () => `${startOf(first())}px`,
         'padding-bottom': () => `${startOf(items().length) - startOf(end())}px`,

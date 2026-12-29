@@ -340,6 +340,45 @@ describe('Devtools', () => {
     expect(getName()).toBeNull();
   });
 
+  it('replaces and removes the targets of a relation, which goes with the last one', () => {
+    const world = createWorld();
+    const ChildOf = relation({ exclusive: true });
+    const Label = identifier({ scope: ChildOf });
+    const Holds = relation({ store: { amount: 0 } });
+    const [gold, wood, iron] = ['gold', 'wood', 'iron'].map((name) => world.spawn(Name(name)));
+    const chest = world.spawn(Label('chest'), ChildOf(gold), IsDevtoolsSelected);
+    chest.add(Holds(gold, { amount: 5 }), Holds(wood));
+    world.spawn(Label('chest'), ChildOf(iron));
+    render(world);
+    const open = (trait: Trait) =>
+      fireEvent.click(screen.getByText(getTraitName(trait), { selector: '[aria-expanded] *' }));
+    const press = (name: string, action: string) =>
+      fireEvent.click(within(row(name)).getByLabelText(action));
+
+    // Another entity that is not a target yet takes over the data.
+    open(Holds[$internal].trait);
+    press('gold', 'Replace target');
+    expect(screen.getAllByText('wood')).toHaveLength(1);
+    fireEvent.click(screen.getByText('iron'));
+    refresh();
+    expect(chest.targetsFor(Holds)).toEqual([iron, wood]);
+    expect(chest.get(Holds(iron))).toEqual({ amount: 5 });
+
+    press('iron', 'Remove target');
+    refresh();
+    expect(screen.queryByText('iron')).toBeNull();
+    press('wood', 'Remove target');
+    expect(chest.has(Holds('*'))).toBe(false);
+    expect(screen.queryByText(getTraitName(Holds[$internal].trait))).toBeNull();
+
+    // There is another chest under the iron.
+    open(ChildOf[$internal].trait);
+    press('gold', 'Replace target');
+    expect(screen.queryByText('iron')).toBeNull();
+    fireEvent.click(screen.getByText('wood'));
+    expect(chest.targetFor(ChildOf)).toBe(wood);
+  });
+
   it('opens a large array a hundred values at a time', () => {
     const world = createWorld();
     const Heights = trait(() => new Float32Array(16_000).fill(1));

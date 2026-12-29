@@ -116,6 +116,10 @@ export const ClearIcon = createIcon(drawLines('M4 4l8 8M12 4l-8 8'));
 export const DestroyIcon = createIcon(
   drawLines('M2.5 4.5h11M6 4.5V2.8h4v1.7M4 4.5l.6 8.7h6.8l.6-8.7M6.7 7.2v3.5M9.3 7.2v3.5')
 );
+/** One thing takes the place of another. */
+export const ReplaceIcon = createIcon(
+  drawLines('M3 5.5h10M10.5 3L13 5.5 10.5 8M13 10.5H3M5.5 8L3 10.5 5.5 13')
+);
 export const OpenIcon = createIcon(drawLines('M3 8h10M9 4l4 4-4 4'));
 export const BackIcon = createIcon(drawLines('M10 3L5 8l5 5'));
 /** The corner that the panel is resized by. */

@@ -14,10 +14,12 @@ export interface RowLayout {
 /** The height of a row in the theme. */
 const ROW = 23;
 
-export const evenRows: RowLayout = {
-  startOf: (index) => index * ROW,
-  indexAt: (y) => Math.floor(y / ROW),
-};
+export function createEvenRows(height = ROW): RowLayout {
+  return {
+    startOf: (index) => index * height,
+    indexAt: (y) => Math.floor(y / height),
+  };
+}
 
 /** For rows that are not all as tall. A screen has one such list. */
 export function createUnevenRows(viewport: HTMLElement, getKeys: () => unknown[]): RowLayout {

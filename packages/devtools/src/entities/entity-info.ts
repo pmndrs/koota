@@ -6,8 +6,6 @@ export interface EntityInfo {
   generation: number;
   worldId: number;
   isWorld: boolean;
-  /** What an identifier calls it. */
-  name: string | undefined;
   label: string;
 }
 
@@ -33,15 +31,13 @@ function getEntityName(world: World, entity: Entity): string | undefined {
 export function getEntityInfo(world: World, entity: Entity): EntityInfo {
   const { entityId, generation } = unpackEntity(entity);
   const isWorld = entity === getWorldEntity(world);
-  const name = getEntityName(world, entity);
 
   return {
     id: entityId,
     generation,
     worldId: world.id,
     isWorld,
-    name,
-    label: isWorld ? getWorldName(world) : (name ?? `Entity ${entityId}`),
+    label: isWorld ? getWorldName(world) : (getEntityName(world, entity) ?? `Entity ${entityId}`),
   };
 }
 
