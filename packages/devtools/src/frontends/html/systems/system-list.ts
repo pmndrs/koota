@@ -1,6 +1,7 @@
 import type { Recording, Step, System, SystemRecord } from '../../../systems/recording';
 import {
   findHot,
+  findIdle,
   getAverageTime,
   getSystemName,
   listSteps,
@@ -29,13 +30,17 @@ interface Item {
   step?: Step;
 }
 
-const readSchedule = ({ systems, steps, measures }: Recording) => ({
-  systems,
-  steps,
-  measures,
-  hot: findHot(steps),
-  isRunning: listSteps(steps).some(({ step }) => step.calls.perSecond > 0),
-});
+const readSchedule = (recording: Recording) => {
+  const { systems, steps, measures } = recording;
+  return {
+    systems,
+    steps,
+    measures,
+    hot: findHot(steps),
+    idle: findIdle(recording),
+    isRunning: listSteps(steps).some(({ step }) => step.calls.perSecond > 0),
+  };
+};
 
 function listItems(
   schedule: ReturnType<typeof readSchedule> | undefined,
@@ -82,13 +87,17 @@ export function SystemList(): Child {
       const { step } = item();
       return step ? countRepeats(step) : 0;
     };
-    const hasStopped = () => !!getSchedule()?.isRunning && item().step?.calls.perSecond === 0;
+    const tellIdle = () => {
+      const schedule = getSchedule();
+      if (schedule?.isRunning && item().step?.calls.perSecond === 0) return 'Not running';
+      return schedule?.idle.has(record.id) ? 'Its queries find nothing' : undefined;
+    };
 
     return SystemRow(
       {
         record,
         depth,
-        quiet: hasStopped,
+        idle: tellIdle,
         toggle:
           step &&
           step.steps.length > 0 &&

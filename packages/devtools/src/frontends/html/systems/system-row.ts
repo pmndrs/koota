@@ -7,20 +7,20 @@ import { followPicked, getNavigation } from '../navigation';
 import { formatTime } from '../ui/format-time';
 import { SystemIcon } from '../ui/icons';
 import { Row, RowCount, RowIcon, RowName } from '../ui/row';
-import { type Child, type Live, when } from '../ui/view';
+import { type Child, when } from '../ui/view';
 
 interface SystemRowProps {
   record: SystemRecord;
   depth?: number;
-  /** For a system that has stopped running. */
-  quiet?: Live<boolean>;
+  /** Why it does nothing right now, which greys it out. */
+  idle?: () => string | undefined;
   /** The arrow of a system with others below it, in place of its icon. */
   toggle?: Child;
 }
 
 /** A system, with what the list has to say about it after its name. */
 export function SystemRow(
-  { record, depth, quiet, toggle }: SystemRowProps,
+  { record, depth, idle, toggle }: SystemRowProps,
   ...children: Child[]
 ): HTMLElement {
   const { system } = record;
@@ -37,7 +37,7 @@ export function SystemRow(
       title: source && formatSourceTitle(source),
     },
     toggle || RowIcon(SystemIcon()),
-    RowName(getSystemName(record), { quiet }),
+    RowName(getSystemName(record), { quiet: () => !!idle?.(), title: idle }),
     ...children,
     when(
       () => typeof getTime() === 'number',

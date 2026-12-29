@@ -3,6 +3,7 @@ import type { Archetype } from '../archetypes/archetypes';
 import {
   type Query,
   readQueries,
+  readQueryCount,
   readQueryEntities,
   readSelections,
   type Selection,
@@ -117,6 +118,36 @@ export function readSystemQueries(recording: Recording, record: SystemRecord): Q
   return readQueries(recording.world).filter(
     (query) => getSelections(recording, record, query).length > 0
   );
+}
+
+/** Whether the world has the traits that a query asks of it. A walk visits nothing until it does. */
+function meetsWorldTerms(world: World, { projection }: Selection): boolean {
+  return projection.every((part) => {
+    if (typeof part === 'function' || !('instance' in part)) return true;
+    const isRequired = part.type === 'global' || part.type === 'globalRead';
+    if (!isRequired && part.type !== 'globalAbsent') return true;
+    return world.has(part.instance.trait) === isRequired;
+  });
+}
+
+/**
+ * The systems with queries that find nothing, by id. A query on changes is empty most of the time,
+ * so a system that runs one only counts while the world lacks what it asks for.
+ */
+export function findIdle(recording: Recording): Set<number> {
+  const { world } = recording;
+  const idle = new Set<number>();
+  const busy = new Set<number>();
+  for (const query of readQueries(world)) {
+    const hasMatches = query.isTracking || query.ofWorld || readQueryCount(world, query) > 0;
+    for (const selection of readSelections(query)) {
+      if (!selection.system || !recording.isInUse(selection)) continue;
+      const isBusy = hasMatches && meetsWorldTerms(world, selection);
+      (isBusy ? busy : idle).add(selection.system.id);
+    }
+  }
+  for (const id of busy) idle.delete(id);
+  return idle;
 }
 
 /** How many entities the queries find together. */
