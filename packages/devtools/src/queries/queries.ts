@@ -76,6 +76,11 @@ export function readQueryArchetypes(world: World, query: Query): Archetype[] {
   return [...new Set(entities.map((entity) => getEntityArchetype(world, entity)))];
 }
 
+/** Whether the query looks through the archetype, also while nothing is in there. */
+export function visitsArchetype(world: World, query: Query, archetype: Archetype): boolean {
+  return (query.nodes ?? readQueryArchetypes(world, query)).includes(archetype);
+}
+
 /* Terms --------------------------------------------------------------------------------------- */
 
 /** One trait that a query names. */

@@ -23,8 +23,8 @@ function nameTables(world: World, tables: Archetype[]) {
   if (tables.length === 1) return joinNames(sortArchetypeTraits(world, tables[0]));
   if (tables.every(({ entities }) => entities.length === 0)) return `${tables.length} empty tables`;
 
-  const { stored } = readArchetypeGroups(world);
-  const group = stored.find(({ archetypes }) => archetypes.includes(tables[0]));
+  const groups = readArchetypeGroups(world);
+  const group = groups.find(({ archetypes }) => archetypes.includes(tables[0]));
   const isOneKind = group && tables.every((table) => group.archetypes.includes(table));
   return `${isOneKind ? `${joinNames(group.shared)}, ` : ''}${tables.length} smaller tables`;
 }

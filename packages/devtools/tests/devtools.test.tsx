@@ -755,6 +755,7 @@ describe('Devtools', () => {
     world.spawn(IsPlayer, Health);
     // It leaves a table behind that nothing is in.
     world.spawn(IsEnemy, Health).destroy();
+    world.spawn(IsPlayer, Health, Position).destroy();
     render(world);
 
     fireEvent.click(screen.getByText('Tables'));
@@ -763,19 +764,24 @@ describe('Devtools', () => {
     );
     const listed = () => screen.getAllByRole('button').map((row) => row.textContent);
     // The first table lists its traits and the others what they add to the one above.
-    const added = [`${loot}2`, `${shield}1`];
-    expect(listed()).toEqual(expect.arrayContaining([`${enemy} ${health} ${position}3`, ...added]));
+    expect(listed()).toEqual(
+      expect.arrayContaining([`${enemy} ${health}0`, `${position}3`, `${loot}2`, `${shield}1`])
+    );
     expect(listed()).toContain(`${getTraitName(IsPlayer)} ${health}1`);
     // The world's own entity is in an archetype like any other.
     expect(listed()).toContain('IsExcluded1');
     expect(screen.getByLabelText(`${enemy}, ${health}, ${position}, 3 rows, 1 spare`)).toBeTruthy();
+    // Koota steps through the enemies' first trait to spawn them, but none was ever just that.
+    expect(listed()).not.toContain(`${enemy}0`);
 
-    fireEvent.click(screen.getByText('show empty'));
+    // No entity is ever found in a table that they leave at once for the next.
+    world.spawn(IsEnemy, Health).add(Position);
+    // At the end of a path there is no next.
+    world.spawn(IsPlayer, Health, Position).destroy();
+    refresh();
     expect(listed()).toEqual(
-      expect.arrayContaining([`${enemy} ${health} ${position}3`, ...added, `${enemy} ${health}0`])
+      expect.arrayContaining([`${enemy} ${health}passthru`, `${position}4`, `${position}0`])
     );
-    fireEvent.click(screen.getByText('hide empty'));
-    expect(listed()).not.toContain(`${enemy} ${health}0`);
 
     fireEvent.click(screen.getByText(shield));
     expect(screen.getByText(/^Archetype \d+$/)).toBeTruthy();

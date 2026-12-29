@@ -29,6 +29,10 @@
   stroke: var(--dot);
 }
 
+.branch .passthrough {
+  stroke: var(--accent);
+}
+
 .branch .sparse {
   --dot: var(--sparse);
 }

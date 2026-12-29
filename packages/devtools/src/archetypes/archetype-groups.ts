@@ -142,33 +142,25 @@ function compareGroups(a: ArchetypeGroup, b: ArchetypeGroup): number {
   return isLast(a) - isLast(b) || roomB - roomA || a.id - b.id;
 }
 
-interface ArchetypeGroups {
-  /** The kinds the world has had entities of, with the tables that entities have left. */
-  stored: ArchetypeGroup[];
-  /** Archetypes that never held an entity, so they have no table. */
-  unused: ArchetypeGroup[];
-}
-
 /** A reset replaces the graph, so groups are kept with the graph they were read from. */
-const cache = new WeakMap<object, ArchetypeGroups & { key: string }>();
+const cache = new WeakMap<object, { key: string; groups: ArchetypeGroup[] }>();
 
-/** Every archetype in its group. The groups are the same objects until one of them changes. */
-export function readArchetypeGroups(world: World): ArchetypeGroups {
+/**
+ * The kinds the world has had entities of, with the tables that entities have left. They are the same
+ * objects until one of them changes.
+ */
+export function readArchetypeGroups(world: World): ArchetypeGroup[] {
   const graph = world[$internal].archetypes;
   const key = graph.nodes.map(({ id, capacity }) => `${id}:${capacity}`).join();
 
-  let groups = cache.get(graph);
-  if (groups === undefined || groups.key !== key) {
-    const archetypes = readArchetypes(world);
-    const stored = splitByKind(archetypes.filter(({ capacity }) => capacity > 0));
-    const unused = splitByKind(archetypes.filter(({ capacity }) => capacity === 0));
-    const uses = countUses(stored);
-    const group = (kinds: Archetype[][]) =>
-      kinds.map((kind) => toGroup(kind, uses)).sort(compareGroups);
-    groups = { key, stored: group(stored), unused: group(unused) };
-    cache.set(graph, groups);
+  let cached = cache.get(graph);
+  if (cached === undefined || cached.key !== key) {
+    const kinds = splitByKind(readArchetypes(world));
+    const uses = countUses(kinds);
+    cached = { key, groups: kinds.map((kind) => toGroup(kind, uses)).sort(compareGroups) };
+    cache.set(graph, cached);
   }
-  return groups;
+  return cached.groups;
 }
 
 /** The groups the archetypes are in, each with only the ones that were asked for. */
@@ -182,24 +174,36 @@ export function pickArchetypeGroups(
     .filter((group) => group.archetypes.length > 0);
 }
 
+/** The one of the archetypes that has the most of its traits and no others. */
+function findParent(archetype: Archetype, archetypes: Archetype[]): Archetype | undefined {
+  let parent: Archetype | undefined;
+  for (const other of archetypes) {
+    if (parent && other.instances.length <= parent.instances.length) continue;
+    if (extendsArchetype(archetype, other)) parent = other;
+  }
+  return parent;
+}
+
+/** Whether no other archetype of its kind hangs under it. */
+export function isLeaf(groups: ArchetypeGroup[], archetype: Archetype): boolean {
+  const group = groups.find(({ archetypes }) => archetypes.includes(archetype));
+  return !group?.archetypes.some(
+    (other) => extendsArchetype(other, archetype) && findParent(other, group.archetypes) === archetype
+  );
+}
+
 /**
- * Hangs each archetype of a group under the one that has the most of its traits and no others, so
- * a step down names the traits it adds. An archetype with nothing above it starts a path. What
- * sets a path apart from the others of its group comes first.
+ * Hangs each archetype of a group under its parent, so a step down names the traits it adds. An
+ * archetype with nothing above it starts a path. What sets a path apart from the others of its
+ * group comes first.
  */
 export function nestArchetypes(group: Omit<ArchetypeGroup, 'id'>): ArchetypeNode[] {
   const { tag, shared, archetypes } = group;
   const nodes = new Map<Archetype, ArchetypeNode>();
   const parents = new Map<Archetype, Archetype>();
 
-  // Whatever an archetype can hang under holds fewer traits, so it is placed first.
-  const byTraits = [...archetypes].sort((a, b) => a.instances.length - b.instances.length);
-  for (const archetype of byTraits) {
-    let parent: Archetype | undefined;
-    for (const other of nodes.keys()) {
-      if (parent && other.instances.length <= parent.instances.length) continue;
-      if (extendsArchetype(archetype, other)) parent = other;
-    }
+  for (const archetype of archetypes) {
+    const parent = findParent(archetype, archetypes);
     if (parent) parents.set(archetype, parent);
     nodes.set(archetype, { archetype, names: [], children: [] });
   }
@@ -231,8 +235,8 @@ export function nestArchetypes(group: Omit<ArchetypeGroup, 'id'>): ArchetypeNode
  * hold, or else what sets it apart from the others of its kind.
  */
 export function sortArchetypeTraits(world: World, archetype: Archetype): Trait[] {
-  const { stored, unused } = readArchetypeGroups(world);
-  const group = [...stored, ...unused].find(({ archetypes }) => archetypes.includes(archetype));
+  const groups = readArchetypeGroups(world);
+  const group = groups.find(({ archetypes }) => archetypes.includes(archetype));
   const { tag = null, shared = [] } = group ?? {};
   const added = getTraits(archetype).filter((trait) => !shared.includes(trait));
   return tag ? [tag, ...shared.filter((trait) => trait !== tag), ...added] : [...added, ...shared];

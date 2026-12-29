@@ -1,5 +1,5 @@
 import { type Archetype, getArchetypeName, getArchetypeTraits } from '../../../archetypes/archetypes';
-import { readQueryArchetypes } from '../../../queries/queries';
+import { visitsArchetype } from '../../../queries/queries';
 import { hasObjects, readRowSize, readTableSize } from '../../../storage/memory';
 import { followQueries } from '../app-data';
 import { getAppWorld } from '../app-world';
@@ -21,7 +21,7 @@ export function ArchetypeDetail(archetype: Archetype): Child {
   const traits = getArchetypeTraits(archetype);
   const queries = followQueries(world);
   const getQueries = once(() =>
-    queries().filter((query) => readQueryArchetypes(world, query).includes(archetype))
+    queries().filter((query) => visitsArchetype(world, query, archetype))
   );
   const countRows = () => archetype.entities.length;
   const getEntities = derive(
@@ -43,10 +43,7 @@ export function ArchetypeDetail(archetype: Archetype): Child {
           () => Fact('size', getSize, { title: describeRow })
         )
       ),
-      when(
-        () => archetype.capacity > 0,
-        () => PageFacts(Fact('table', ArchetypeTable(archetype), { plain: true }))
-      ),
+      PageFacts(Fact('table', ArchetypeTable(archetype), { plain: true })),
 
       Section({ label: 'Traits', meta: traits.length }, () =>
         traits.length === 0 ? Empty('No table traits') : traits.map((trait) => TraitRow({ trait }))

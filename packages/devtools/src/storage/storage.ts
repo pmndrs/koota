@@ -14,13 +14,11 @@ import { getTraitStorage, readTraits } from '../traits/trait-info';
  */
 
 /**
- * The archetypes with a table, the largest first. A table reserves rows ahead of its entities and
+ * The archetypes by the room of their tables, the largest first. A table reserves rows ahead of its entities and
  * keeps them when they leave, so the order holds while entities come and go.
  */
 export function readTables(world: World): Archetype[] {
-  return readArchetypes(world)
-    .filter(({ capacity }) => capacity > 0)
-    .sort((a, b) => b.capacity - a.capacity || a.id - b.id);
+  return readArchetypes(world).sort((a, b) => b.capacity - a.capacity || a.id - b.id);
 }
 
 /** The traits that are kept outside of the tables, by entity id. */
@@ -76,8 +74,8 @@ export function readStorageStrip(world: World): StorageBox[][] {
   const isLarge = (table: Archetype) => large.has(table);
 
   const inUse = tables.filter(({ entities }) => entities.length > 0);
-  const { stored } = readArchetypeGroups(world);
-  const groups = pickArchetypeGroups(stored, inUse).map(({ archetypes }) => archetypes);
+  const kinds = readArchetypeGroups(world);
+  const groups = pickArchetypeGroups(kinds, inUse).map(({ archetypes }) => archetypes);
   const small = groups.filter((group) => !group.some(isLarge)).flat();
   const empty = tables.filter(({ entities }) => entities.length === 0);
 

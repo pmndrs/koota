@@ -4,16 +4,25 @@ import { compareTraitNames } from '../traits/trait-info';
 /** The entities that hold the same table traits, in rows that sit next to each other. */
 export type Archetype = World[typeof $internal]['archetypes']['nodes'][number];
 
-/** Every archetype of the world, the fullest first. */
+/**
+ * The archetypes that have held an entity, the fullest first. Koota also has some without a table. It
+ * reaches a new archetype one trait at a time, and these are the steps on the way.
+ */
 export function readArchetypes(world: World): Archetype[] {
   const { archetypes, destroyed } = world[$internal];
   if (destroyed) return [];
-  return [...archetypes.nodes].sort((a, b) => b.entities.length - a.entities.length);
+  return archetypes.nodes
+    .filter(({ capacity }) => capacity > 0)
+    .sort((a, b) => b.entities.length - a.entities.length);
 }
 
+/** How many of them there are, which the tab reads all the time. */
 export function readArchetypeCount(world: World): number {
   const { archetypes, destroyed } = world[$internal];
-  return destroyed ? 0 : archetypes.nodes.length;
+  if (destroyed) return 0;
+  let count = 0;
+  for (const { capacity } of archetypes.nodes) if (capacity > 0) count++;
+  return count;
 }
 
 /** False once the archetype was emptied and dropped, or the world was reset. */

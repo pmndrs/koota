@@ -2,18 +2,22 @@
   display: grid;
   flex: 1;
   min-width: 0;
-  grid-template: 'names meter count' auto / minmax(0, 1fr) 30cqw 26px;
-  column-gap: 8px;
+  grid-template-columns: minmax(0, 1fr) max(32px, 15cqw) calc(var(--digits) * 1ch);
+  column-gap: 6px;
   align-items: start;
+  font-size: var(--text-sm);
+}
+
+/* The word takes the room of the bar and the count, and what more it needs */
+.table.isPassthrough {
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 
 .names {
-  grid-area: names;
   display: flex;
   min-width: 0;
-  padding-block: 8px;
+  padding-block: 3px;
   color: var(--text-soft);
-  font-size: var(--text-sm);
   line-height: 17px;
 }
 
@@ -74,45 +78,45 @@
   color: var(--text);
 }
 
+/* Beside the count and in line with the first of the names. A short bar stays next to its count */
 .meter {
-  grid-area: meter;
   display: flex;
+  justify-content: flex-end;
   height: 4px;
-  margin-top: 9.5px;
   box-sizing: content-box;
-  padding-block: 5px;
+  padding-block: 9.5px;
 }
 
-.count {
-  grid-area: count;
+.count,
+.passthrough {
   display: flex;
   align-items: center;
-  height: 33px;
+  height: var(--row-height);
+}
+
+.passthrough {
+  color: var(--text-muted);
 }
 
 /* The scroll area measures the tree both on its own and beside a page. */
-@container (width < 386px) {
+@container (width < 220px) {
   .table {
-    grid-template:
-      'names count' auto
-      'meter meter' auto / minmax(0, 1fr) 20px;
-    column-gap: 4px;
+    grid-template-columns: minmax(0, 1fr) 0 auto;
+    column-gap: 3px;
   }
 
   .meter {
-    width: min(100%, 100cqw - 82px);
-    margin-top: -8px;
-    padding-bottom: 7px;
+    display: none;
+  }
+
+  .count {
+    grid-column: 3;
   }
 }
 
 @container (width < 168px) {
-  .table {
-    grid-template-columns: minmax(0, 1fr) 0;
-    column-gap: 0;
-  }
-
-  .count {
+  .count,
+  .passthrough {
     display: none;
   }
 }
