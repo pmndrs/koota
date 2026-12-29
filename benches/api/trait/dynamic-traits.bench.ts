@@ -90,6 +90,34 @@ function benchDynamicTraits(declared: boolean) {
     world.destroy();
   });
 
+  for (const followed of [false, true]) {
+    const listeners = followed ? 'hooks on the data traits' : 'no hooks';
+    bench(`3 traits at once, add + remove, ${listeners}`, function* () {
+      warmArchetypes();
+      const Burn = stored(trait({ damage: 1, left: 8 }));
+      const Slow = stored(trait({ factor: 0.5 }));
+      const Stunned = stored(trait());
+      const { world, entities } = populate();
+      let events = 0;
+      if (followed)
+        for (const Data of [Position, Velocity, Health]) world.onAdd(Data, () => events++);
+
+      yield {
+        step: () => {
+          for (let i = 0; i < COUNT; i++) {
+            entities[i].add(Burn({ damage: 2, left: 4 }), Slow, Stunned);
+          }
+          for (let i = 0; i < COUNT; i++) entities[i].remove(Burn, Slow, Stunned);
+        },
+        snapshot: () => {
+          assert.equal(events, 0);
+          return world.query(Burn).length;
+        },
+      };
+      world.destroy();
+    });
+  }
+
   bench('spawn with a tag, then destroy', function* () {
     warmArchetypes();
     const Tag = stored(trait());

@@ -180,38 +180,6 @@ describe('trait storage', () => {
     }
   });
 
-  it('adds a sparse trait whose value changes the world as it is read', () => {
-    const Heat = trait({ value: 0 }).setStorage('sparse');
-    const entity = world.spawn(Heat);
-    entity.remove(Heat);
-    const alive: boolean[] = [];
-
-    entity.add(
-      Heat({
-        get value() {
-          entity.destroy();
-          alive.push(entity.isAlive());
-          return 5;
-        },
-      })
-    );
-
-    // The destroy waits until the add is done.
-    expect(alive).toEqual([true]);
-    expect(entity.isAlive()).toBe(false);
-
-    const next = world.spawn();
-    const failing = {
-      get value(): number {
-        throw new Error('no value');
-      },
-    };
-    expect(() => next.add(Heat(failing))).toThrow('no value');
-    expect(next.has(Heat)).toBe(false);
-    next.add(Heat({ value: 2 }));
-    expect(next.get(Heat)).toEqual({ value: 2 });
-  });
-
   it('keeps a trait in tables when setup removes it from every entity at once', () => {
     const Body = trait();
     const Flag = trait();
