@@ -141,6 +141,23 @@ actions(world).spawnPlayer()
 - `tables()` is the one read that can change storage and row order. Code that must not affect the simulation, such as a renderer, reads with `each()` or requests only traits the simulation already keeps in tables.
 - Set the storage before any world sees the trait and Koota never moves it. `trait().setStorage('sparse')` suits a flag that toggles every few frames, and `setStorage('table')` keeps a trait in tables.
 
+**V8 and typed array loops**
+
+- For a table stored as a record, `each` visits the owner once. You write the loop over its rows. If profiling shows that neighbor lookups in a large, fixed grid are slow, try capturing both the typed arrays and the row count. V8 can specialize the loop for those arrays. The gain can disappear across multiple grids, so benchmark with your app’s usual workload.
+
+```ts
+const Cells = trait([{ heat: f32(0), left: i32(0), next: f32(0) }])
+
+function makeStep({ count, columns }: TraitRecord<typeof Cells>) {
+  const { heat, left, next } = columns
+  return () => {
+    for (let i = 0; i < count; i++) next[i] = heat[left[i]]
+  }
+}
+```
+
+- After sizing the grid, bind the loop once with `const step = makeStep(grid.get(Cells)!)`. Call `step()` each frame and `grid.changed(Cells)` to notify subscribers. Recreate the closure if the count changes or any captured array is replaced. Keep columns from `query.tables()` local to the walk.
+
 **Relations**
 
 - The source owns the pair, `child.add(ChildOf(parent))`. Do not store a parent entity or an array of children in a trait.
