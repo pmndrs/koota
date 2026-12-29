@@ -40,7 +40,7 @@ import { compareTraitNames, getTraitName } from '../src/traits/trait-info';
 vi.mock('../src/frontends/webgpu/main', () => ({
   mountGraph: ((world, { canvas, onPick }) => {
     const nodes = canvas.parentElement!.appendChild(document.createElement('div'));
-    const { hover, moveNode, dropNode } = graphActions(world);
+    const { hover, preview, moveNode, dropNode } = graphActions(world);
     const draw = () => {
       nodes.replaceChildren();
       for (const node of world.query(Node).toArray()) {
@@ -54,7 +54,10 @@ vi.mock('../src/frontends/webgpu/main', () => ({
         button.onclick = () => onPick(node);
         button.ondrag = ({ clientX: x, clientY: y }) => moveNode(node, { x, y });
         button.ondragend = dropNode;
-        button.onmouseenter = () => hover(node);
+        button.onmouseenter = () => {
+          hover(node);
+          preview();
+        };
         button.onmouseleave = () => hover();
         for (const text of [label + capacityLabel, ...rows.map(({ trait }) => getTraitName(trait))])
           button.appendChild(document.createElement('span')).textContent = text;

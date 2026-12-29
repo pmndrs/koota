@@ -10,6 +10,7 @@ import {
   IsHovered,
   IsPicked,
   IsPointed,
+  IsPreviewed,
   IsQuiet,
   Label,
   LeadsFrom,
@@ -166,13 +167,20 @@ export const graphActions = createActions((world) => {
       const previousButton = world.queryFirst(HasHoveredButton);
       if (previous === node && previousButton === button) return;
       if (previous !== node) {
-        if (previous !== undefined) world.remove(previous, IsHovered);
+        if (previous !== undefined) world.remove(previous, IsHovered, IsPreviewed);
         if (node !== undefined) world.add(node, IsHovered);
       }
       if (previousButton !== button) {
         if (previousButton !== undefined) world.remove(previousButton, HasHoveredButton);
         if (button !== undefined) world.add(button, HasHoveredButton);
       }
+      change();
+    },
+    /** Opens the node that is hovered, until it no longer is. */
+    preview: () => {
+      const node = world.queryFirst(IsHovered);
+      if (node === undefined || world.has(node, IsPreviewed)) return;
+      world.add(node, IsPreviewed);
       change();
     },
 

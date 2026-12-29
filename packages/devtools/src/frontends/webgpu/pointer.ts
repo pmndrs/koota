@@ -1,6 +1,6 @@
 import type { Entity, World } from '@koota/core';
 import { graphActions } from '../../graph/actions';
-import { Graph, IsFitted, IsHovered, Node } from '../../graph/traits';
+import { Graph, IsFitted, IsHovered, IsPreviewed, Node } from '../../graph/traits';
 import { cardBox } from './cards';
 import { getPlace, getView } from './motion';
 import { Card, Circle, HoldHeader, Slide } from './traits';
@@ -17,11 +17,11 @@ function findNode(world: World, left: number, top: number) {
   const { x, y } = toGraph(world, left, top);
   // A node that has only just come is not drawn yet. One drawn later lies over those before it.
   const nodes = world.query(Node, Slide).toArray().reverse();
-  // The hovered card can cover another one.
-  const hovered = world.queryFirst(IsHovered, Card);
-  if (hovered !== undefined) {
-    const index = nodes.indexOf(hovered);
-    if (index > 0) [nodes[0], nodes[index]] = [hovered, nodes[0]];
+  // A preview can cover another card.
+  const previewed = world.queryFirst(IsPreviewed, Card);
+  if (previewed !== undefined) {
+    const index = nodes.indexOf(previewed);
+    if (index > 0) [nodes[0], nodes[index]] = [previewed, nodes[0]];
   }
   for (const node of nodes) {
     const place = getPlace(world, node, now);
@@ -68,7 +68,7 @@ export function attachPointer(
   canvas: HTMLCanvasElement,
   onPick: (node: Entity, part?: 'more') => void
 ): () => void {
-  const { hover, moveView, moveNode, dropNode } = graphActions(world);
+  const { hover, preview, moveView, moveNode, dropNode } = graphActions(world);
   const controller = new AbortController();
   const listen = <T extends Event>(type: string, listener: (event: T) => void) =>
     canvas.addEventListener(type, listener as EventListener, {
@@ -96,6 +96,19 @@ export function attachPointer(
     return hit;
   };
 
+  let rest: ReturnType<typeof setTimeout> | undefined;
+  /** Opens a card once the mouse has rested on it. One that is on its way to a drag stays shut. */
+  const awaitRest = (event: MouseEvent) => {
+    clearTimeout(rest);
+    const hit = point(event);
+    if (!hit || hit.part === 'more') return;
+    rest = setTimeout(() => {
+      // The graph can have moved under the mouse.
+      const { x, y } = locate(event);
+      if (findNode(world, x, y)?.node === hit.node) preview();
+    }, 300);
+  };
+
   interface Drag {
     x: number;
     y: number;
@@ -115,6 +128,7 @@ export function attachPointer(
     return { node, dx: limit(at.x - place.x, width / 2), dy: limit(at.y - place.y, height / 2) };
   };
   listen('pointerdown', (event: PointerEvent) => {
+    clearTimeout(rest);
     if (event.button !== 0) return;
     canvas.setPointerCapture(event.pointerId);
     const at = locate(event);
@@ -123,7 +137,7 @@ export function attachPointer(
     drag = { ...at, view, held: node && hold(node, at), hasMoved: false };
   });
   listen('pointermove', (event: PointerEvent) => {
-    if (!drag) return void point(event);
+    if (!drag) return awaitRest(event);
     const { x, y } = locate(event);
     const [dx, dy] = [x - drag.x, y - drag.y];
     if (!drag.hasMoved && Math.hypot(dx, dy) < 3) return;
@@ -158,6 +172,7 @@ export function attachPointer(
     hover();
   });
   listen('pointerleave', () => {
+    clearTimeout(rest);
     if (!drag) hover();
   });
 
@@ -201,5 +216,8 @@ export function attachPointer(
     zoom(startScale * event.scale, event);
   });
 
-  return () => controller.abort();
+  return () => {
+    clearTimeout(rest);
+    controller.abort();
+  };
 }

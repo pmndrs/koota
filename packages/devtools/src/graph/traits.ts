@@ -65,6 +65,8 @@ export const IsGone = trait({ until: 0 }).setStorage('sparse');
 export const IsDragged = trait().setStorage('sparse');
 /** The mouse is on it. */
 export const IsHovered = trait().setStorage('sparse');
+/** The mouse has rested on it, so it shows all there is of it. */
+export const IsPreviewed = trait().setStorage('sparse');
 /** The pointer is over the node's button, which can be reached without opening its preview. */
 export const HasHoveredButton = trait().setStorage('sparse');
 /** Something outside of the graph points at it, while the mouse is on no node. */

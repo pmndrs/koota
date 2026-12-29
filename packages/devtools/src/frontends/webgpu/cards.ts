@@ -6,6 +6,7 @@ import {
   IsDragged,
   IsHovered,
   IsPicked,
+  IsPreviewed,
   LeadsFrom,
   LeadsTo,
   Link,
@@ -67,7 +68,7 @@ function measureRows(visible: CardRow[], truncated = false) {
 }
 
 /**
- * Hover and expansion show the same traits. Only expansion makes room in the graph, next to the room
+ * A preview and expansion show the same traits. Only expansion makes room in the graph, next to the room
  * of the folded card that it hangs from.
  */
 export function measureCard(table: LinkedArchetype, expanded: boolean) {
@@ -95,7 +96,7 @@ export function cardBox(world: World, node: Entity) {
   const { width, height } = world.get(node, Node)!;
   const { rows, full } = world.get(node, Card)!;
   const box = { left: -width / 2, top: -height / 2, width, height, rows };
-  if (!full || !world.has(node, IsHovered)) return box;
+  if (!full || !world.has(node, IsPreviewed)) return box;
 
   // Grow from the button, shifting only as far as the edges of the canvas require.
   const graph = world.queryFirst(Graph)!;
