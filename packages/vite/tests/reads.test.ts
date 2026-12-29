@@ -184,6 +184,33 @@ it.each(['production', 'development'])('reads what the code uses in %s', async (
   written.world.destroy();
 });
 
+it('throws for a missing record in a variable where the code reads it', async () => {
+  vi.stubEnv('NODE_ENV', 'production');
+  vi.resetModules();
+  const core = await import('@koota/core');
+  const source = `
+    import {trait} from 'koota'
+    export const Spot=trait({x:3, y:4})
+    export const sum=(entity)=>{ const spot = entity.get(Spot); return spot.x + spot.y }
+    export const gap=(entity, other)=>{ const a = entity.get(Spot), b = other.get(Spot); return a.x - b.y }
+    export const guarded=(entity)=>{ const spot = entity.get(Spot); if (!entity.has(Spot)) return 0; return spot.x }
+    export const noted=(entity, note)=>{ const spot = entity.get(Spot); note(); return spot.x }
+  `;
+  for (const optimize of [false, true]) {
+    const { app } = await compileWith(core)(source, undefined, optimize);
+    const world = core.createWorld();
+    const [entity, empty] = [world.spawn(app.Spot), world.spawn()];
+    expect([app.sum(entity), app.gap(entity, entity), app.guarded(entity)]).toEqual([7, -1, 3]);
+    expect(() => app.sum(empty)).toThrow(TypeError);
+    expect(() => app.gap(entity, empty)).toThrow(TypeError);
+    expect(app.guarded(empty)).toBe(0);
+    const note = vi.fn();
+    expect(() => app.noted(empty, note)).toThrow(TypeError);
+    expect(note).toHaveBeenCalledOnce();
+    world.destroy();
+  }
+});
+
 it('reads the state of a machine', async () => {
   const core = await import('@koota/core');
   const source = `

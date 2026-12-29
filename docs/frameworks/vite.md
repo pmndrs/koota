@@ -292,6 +292,8 @@ entity.get(Stats)!.attack // reads one number and creates no record
 entity.get(Shield)?.block // the same, or undefined without the trait
 entity.get(Position)!.value[0] // reads one element and copies no tuple
 const { x, y } = entity.get(Position)! // reads two fields
+const position = entity.get(Position)!
+position.x + position.y // the same
 inventory.get(Contains(gold))!.amount // reads relation data without making the pair
 world.get(Time)!.delta // reads one number of the world's own trait
 ```
