@@ -188,7 +188,7 @@ function SystemPage(record: SystemRecord): Child {
       when(
         () => read().queries.length > 0,
         () =>
-          Section({ label: 'Queries', meta: () => read().queries.length, defaultOpen: false }, () =>
+          Section({ label: 'Queries', meta: () => read().queries.length }, () =>
             QueryList(() => read().queries)
           )
       ),
