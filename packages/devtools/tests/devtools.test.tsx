@@ -40,7 +40,7 @@ import { compareTraitNames, getTraitName } from '../src/traits/trait-info';
 vi.mock('../src/frontends/webgpu/main', () => ({
   mountGraph: ((world, { canvas, onPick }) => {
     const nodes = canvas.parentElement!.appendChild(document.createElement('div'));
-    const { hover } = graphActions(world);
+    const { hover, moveNode, dropNode } = graphActions(world);
     const draw = () => {
       nodes.replaceChildren();
       for (const node of world.query(Node).toArray()) {
@@ -52,6 +52,8 @@ vi.mock('../src/frontends/webgpu/main', () => ({
         const rows = world.has(node, Card) ? cardBox(world, node).rows : [];
         const button = nodes.appendChild(document.createElement('button'));
         button.onclick = () => onPick(node);
+        button.ondrag = ({ clientX: x, clientY: y }) => moveNode(node, { x, y });
+        button.ondragend = dropNode;
         button.onmouseenter = () => hover(node);
         button.onmouseleave = () => hover();
         for (const text of [label + capacityLabel, ...rows.map(({ trait }) => getTraitName(trait))])
@@ -731,9 +733,9 @@ describe('Devtools', () => {
 
     fireEvent.click(box);
     expect(within(getFact('rows')).getByText('6')).toBeTruthy();
+    // Two numbers of about 8 bytes in each of the 8 rows.
     expect(within(getFact('size')).getByText('~130 B')).toBeTruthy();
     const table = screen.getByLabelText('6 of 8 rows in use');
-    // Two numbers of about 8 bytes in each of the 8 rows.
     fireEvent.mouseMove(table.querySelector('[data-part=used]')!);
     expect(screen.getByText('6 of 8 rows in use, ~96 B')).toBeTruthy();
     fireEvent.mouseMove(table.querySelector('[data-part=spare]')!);
@@ -839,6 +841,26 @@ describe('Devtools', () => {
     expect(screen.queryByLabelText('Divider')).toBeNull();
     expect(screen.queryByLabelText('Close details')).toBeNull();
     expect(screen.getByLabelText('The graph')).toBe(graph);
+  });
+
+  it('keeps a node of the graph where it was moved to until the layout is reset', () => {
+    const world = createWorld();
+    world.spawn(Health);
+    render(world);
+    openTab('Archetypes');
+    expect(screen.queryByLabelText('Reset layout')).toBeNull();
+
+    const getCard = () => screen.getByText(getTraitName(Health));
+    fireEvent.drag(getCard(), { clientX: 80, clientY: 40 });
+    fireEvent.dragEnd(getCard());
+    refresh();
+    expect(screen.getByLabelText('Reset layout')).toBeTruthy();
+
+    fireEvent.click(getCard());
+    fireEvent.click(screen.getByLabelText('Back to Archetypes'));
+    refresh();
+    fireEvent.click(screen.getByLabelText('Reset layout'));
+    expect(screen.queryByLabelText('Reset layout')).toBeNull();
   });
 
   it('unfolds long trait lists in place on the graph and in the tree', () => {

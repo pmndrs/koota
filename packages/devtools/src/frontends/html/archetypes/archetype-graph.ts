@@ -76,7 +76,7 @@ export function ArchetypeGraph({ archetypes, matches }: ArchetypeGraphProps): Ch
     () => [getTables(), getLinks(), matches(), picked()?.archetype, getVersion()],
     (tables, links, matches, picked): GraphDraft => {
       const largest = Math.max(1, ...tables.map(({ archetype }) => archetype.capacity));
-      const nodes = tables.map(({ archetype, rows, full, more, width, height }): NodeDraft => {
+      const nodes = tables.map(({ archetype, rows, full, more, ...size }): NodeDraft => {
         const { entities, capacity } = archetype;
         const about = Card({
           archetype,
@@ -91,7 +91,8 @@ export function ArchetypeGraph({ archetypes, matches }: ArchetypeGraphProps): Ch
         });
         const isQuiet = !matches.includes(archetype);
         const isPicked = archetype === picked;
-        return { id: String(archetype.id), width, height, about, isQuiet, isPicked };
+        const { width, height, folded } = size;
+        return { id: String(archetype.id), width, height, folded, about, isQuiet, isPicked };
       });
       return { nodes, links };
     }

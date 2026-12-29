@@ -84,7 +84,8 @@ fn trace(link: Link) -> Way {
   if (frame.leadsDown == 0) {
     let a = start + link.start;
     let d = end + link.end;
-    let middle = (a.x + d.x) / 2;
+    // Around the right of both when they are on the same side, or else in between.
+    let middle = select((a.x + d.x) / 2, max(a.x, d.x) + link.bend, link.bend > 0);
     return Way(a, vec2f(middle, a.y), vec2f(middle, d.y), d);
   }
   if (link.ends.x == link.ends.y) {

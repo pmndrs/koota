@@ -1,10 +1,10 @@
 import { createActions, type Entity, type Trait } from '@koota/core';
 import {
   Emphasis,
-  Extent,
   Graph,
   HasHoveredButton,
   InGraph,
+  IsDragged,
   IsFitted,
   IsGone,
   IsHovered,
@@ -17,7 +17,9 @@ import {
   Lingers,
   Link,
   LinkId,
+  MovedPlaces,
   NeedsLayout,
+  NeedsPlaces,
   Node,
   NodeId,
   Part,
@@ -25,6 +27,7 @@ import {
   Rank,
   Revision,
   Room,
+  Slot,
   View,
 } from './traits';
 
@@ -33,6 +36,8 @@ export interface NodeDraft {
   id: string;
   width: number;
   height: number;
+  /** How large it is while folded, if it can unfold. */
+  folded?: { width: number; height: number };
   /** What it stands for, as a trait with its value. */
   about: readonly [Trait, any];
   /** For what comes and goes all the time, so that the graph holds still. */
@@ -87,10 +92,11 @@ export const graphActions = createActions((world) => {
   };
 
   return {
-    /** Starts an empty graph. */
+    /** Starts an empty graph. The user can have moved some of its nodes before. */
     open: (
-      options: Partial<{ leads: 'down' | 'right'; gap: number; rankGap: number; margin: number }>
-    ) => world.spawn(Graph(options), Extent, Room, View, IsFitted, Revision),
+      options: Partial<{ leads: 'down' | 'right'; gap: number; rankGap: number; margin: number }>,
+      moved: Map<string, { x: number; y: number }>
+    ) => world.spawn(Graph(options), MovedPlaces(moved), Room, View, IsFitted, Revision),
     close: () => world.query(Graph).destroyAll(),
 
     /** Brings the graph to these nodes and links. Those it has already stay where they are. */
@@ -99,16 +105,21 @@ export const graphActions = createActions((world) => {
       if (graph === undefined) return;
       const kept = new Set<Entity>();
       let isOther = false;
+      let isResized = false;
 
       nodes.forEach(({ id, width, height, about: [trait, value], ...draft }, order) => {
         let node = world.lookup(NodeId(id));
         if (node === undefined) {
-          node = world.spawn(NodeId(id), Node, Place, Part, Rank, Emphasis, InGraph(graph));
+          node = world.spawn(NodeId(id), Node, Slot, Place, Part, Rank, Emphasis, InGraph(graph));
           isOther = true;
         }
         const last = world.get(node, Node)!;
-        if (last.width !== width || last.height !== height) isOther = true;
+        if (last.width !== width || last.height !== height) isResized = true;
         world.set(node, Node, { width, height, order });
+        const slot = world.get(node, Slot)!;
+        const folded = draft.folded ?? { width, height };
+        if (slot.width !== folded.width || slot.height !== folded.height) isOther = true;
+        world.set(node, Slot, { width: folded.width, height: folded.height });
         world.upsert(node, trait, value);
         world.remove(node, IsGone);
         mark(node, Lingers, draft.lingers);
@@ -138,6 +149,7 @@ export const graphActions = createActions((world) => {
         dropOver(performance.now()),
       ].includes(true);
       if (isOther || isLess) world.add(graph, NeedsLayout);
+      if (isResized) world.add(graph, NeedsPlaces);
       change();
     },
 
@@ -191,6 +203,41 @@ export const graphActions = createActions((world) => {
     },
     fit: () => {
       world.query(Graph).add(IsFitted);
+      change();
+    },
+
+    /** Moves a node by hand, which then stays there when the graph is laid out again. */
+    moveNode: (node: Entity, place: { x: number; y: number }) => {
+      const graph = world.queryFirst(Graph);
+      if (graph === undefined || !world.has(node)) return;
+      world.remove(graph, IsFitted);
+      const { width, height } = world.get(node, Node)!;
+      const slot = world.get(node, Slot)!;
+      world.get(graph, MovedPlaces)!.set(world.targetFor(node, NodeId)!, {
+        x: place.x + (width - slot.width) / 2,
+        y: place.y - (height - slot.height) / 2,
+      });
+      world.set(node, Place, place);
+      world.add(node, IsDragged);
+      change();
+    },
+    dropNode: () => {
+      world.query(IsDragged).remove(IsDragged);
+      world.query(Graph).add(NeedsPlaces);
+      change();
+    },
+    hasMovedNodes: () => {
+      const graph = world.queryFirst(Graph);
+      if (graph === undefined) return false;
+      const ids = [...world.get(graph, MovedPlaces)!.keys()];
+      return ids.some((id) => world.lookup(NodeId(id)) !== undefined);
+    },
+    /** Puts all nodes back where the layout has them. */
+    resetNodes: () => {
+      const graph = world.queryFirst(Graph);
+      if (graph === undefined) return;
+      world.get(graph, MovedPlaces)!.clear();
+      world.add(graph, NeedsPlaces);
       change();
     },
   };

@@ -3,6 +3,7 @@ import type { LinkedArchetype } from '../../archetypes/archetype-links';
 import {
   Graph,
   HasHoveredButton,
+  IsDragged,
   IsHovered,
   IsPicked,
   LeadsFrom,
@@ -65,7 +66,10 @@ function measureRows(visible: CardRow[], truncated = false) {
   return { width, height: top + 5, rows };
 }
 
-/** Hover and expansion show the same traits. Only expansion makes room in the graph. */
+/**
+ * Hover and expansion show the same traits. Only expansion makes room in the graph, next to the room
+ * of the folded card that it hangs from.
+ */
 export function measureCard(table: LinkedArchetype, expanded: boolean) {
   const primary = listRows(table);
   const preview = primary.slice(0, 3);
@@ -73,7 +77,8 @@ export function measureCard(table: LinkedArchetype, expanded: boolean) {
     ? table.traits.filter((trait) => !primary.some((row) => row.trait === trait))
     : [];
   const count = primary.length - preview.length + shared.length;
-  if (!count) return { ...measureRows(primary), full: null, more: null };
+  const folded = measureRows(preview, primary.length > preview.length);
+  if (!count) return { ...folded, folded, full: null, more: null };
 
   const full = measureRows([
     ...primary,
@@ -81,8 +86,8 @@ export function measureCard(table: LinkedArchetype, expanded: boolean) {
   ]);
   const title = expanded ? 'Show fewer traits' : `Show ${count} more trait${count === 1 ? '' : 's'}`;
   const more = { expanded, title, size: 12, inset: 3 };
-  if (expanded) return { ...full, full: null, more };
-  return { ...measureRows(preview, primary.length > preview.length), full, more };
+  if (!expanded) return { ...folded, folded, full, more };
+  return { ...full, width: Math.max(folded.width, full.width), folded, full: null, more };
 }
 
 /** Where the card is drawn and can be picked, relative to the middle of its node. */
@@ -117,24 +122,36 @@ type Corner = readonly [x: number, y: number];
 const tint = (color: string, part: number, base = 'transparent') =>
   `color-mix(in srgb, var(${color}) ${part}%, ${base})`;
 
-/** The hovered card lies over its neighbors without moving them. */
+/**
+ * Which sides of two cards face each other, the left one as 0 and the right one as 1. A link between
+ * cards that are above each other runs around the right of both.
+ */
+function findSides(world: World, from: Entity, to: Entity): [from: number, to: number] {
+  const distance = world.get(to, Place)!.x - world.get(from, Place)!.x;
+  const apart = (world.get(from, Node)!.width + world.get(to, Node)!.width) / 2;
+  return distance >= apart ? [1, 0] : distance <= -apart ? [0, 1] : [1, 1];
+}
+
+/** The card that is hovered or dragged lies over its neighbors without moving them. */
 export const drawCards = system((world) => {
   const cards = world.query(R(Card));
   if (cards.length === 0) return;
   const renderer = world.get(world.queryFirst(Renderer)!, Renderer)!;
   const nodeRows = readRows(world, Card);
-  const hovered = world.queryFirst(IsHovered, Card);
+  const active = world.queryFirst(IsDragged, Card) ?? world.queryFirst(IsHovered, Card);
 
   world.query(R(Link), LeadsFrom('*'), LeadsTo('*')).each(({ end }, from, to) => {
     const start = cardBox(world, from);
     const into = cardBox(world, to);
-    const isLit = from === hovered || to === hovered;
+    const isLit = from === active || to === active;
+    const [startSide, endSide] = findSides(world, from, to);
     renderer.addLink({
       ends: [nodeRows.get(from)!, nodeRows.get(to)!],
-      start: [start.left + start.width, start.top + 12.5],
-      end: [into.left, into.top + Math.min(end, into.height - 11.5)],
+      start: [start.left + startSide * start.width, start.top + 12.5],
+      end: [into.left + endSide * into.width, into.top + Math.min(end, into.height - 11.5)],
       color: isLit ? 'var(--text)' : tint('--text', 32),
       width: 1.1,
+      bend: startSide === endSide ? 20 : 0,
     });
   });
 
@@ -152,7 +169,7 @@ export const drawCards = system((world) => {
       });
 
     addBox([0, 0], [width, height], {
-      fill: tint('--text', node === hovered ? 9 : 4, 'var(--bg-panel)'),
+      fill: tint('--text', node === active ? 9 : 4, 'var(--bg-panel)'),
     });
     addBox([0, 0], [width, 25], { fill: 'var(--surface-1)', round: 3 });
     const end = addText([8, 9], label, used > 0 ? 'var(--text)' : 'var(--text-soft)', 600);
@@ -181,18 +198,18 @@ export const drawCards = system((world) => {
     });
     if (more) {
       const { size, inset, expanded } = more;
-      const active = world.has(node, HasHoveredButton);
+      const isLit = world.has(node, HasHoveredButton);
       const x = width - inset - size;
-      if (active) addBox([x, inset], [size, size], { fill: 'var(--surface-2)', radius: 2 });
+      if (isLit) addBox([x, inset], [size, size], { fill: 'var(--surface-2)', radius: 2 });
       renderer.addGlyph(
         anchor,
         [left + x, top + inset],
         renderer.atlas.getChevron(size, expanded),
-        active ? 'var(--text)' : 'var(--text-secondary)'
+        isLit ? 'var(--text)' : 'var(--text-secondary)'
       );
     }
     if (world.has(node, IsPicked)) addBox([0, 0], [width, height], { stroke: 'var(--text)' });
   };
-  for (const node of cards) if (node !== hovered) draw(node);
-  if (hovered !== undefined) draw(hovered);
+  for (const node of cards) if (node !== active) draw(node);
+  if (active !== undefined) draw(active);
 });

@@ -5,13 +5,18 @@ import { cardBox } from './cards';
 import { getPlace, getView } from './motion';
 import { Card, Circle, HoldHeader, Slide } from './traits';
 
+/** What place of the graph is at a place on the canvas. */
+function toGraph(world: World, left: number, top: number) {
+  const { x, y, scale } = getView(world, performance.now());
+  return { x: (left - x) / scale, y: (top - y) / scale };
+}
+
 /** The node at a place on the canvas. */
 function findNode(world: World, left: number, top: number) {
   const now = performance.now();
-  const view = getView(world, now);
-  const [x, y] = [(left - view.x) / view.scale, (top - view.y) / view.scale];
-  // A node that has only just come is not drawn yet.
-  const nodes = world.query(Node, Slide).toArray();
+  const { x, y } = toGraph(world, left, top);
+  // A node that has only just come is not drawn yet. One drawn later lies over those before it.
+  const nodes = world.query(Node, Slide).toArray().reverse();
   // The hovered card can cover another one.
   const hovered = world.queryFirst(IsHovered, Card);
   if (hovered !== undefined) {
@@ -54,15 +59,16 @@ function isMouseWheel(event: WheelEvent & { wheelDeltaY?: number }): boolean {
 }
 
 /**
- * Moves the graph with a drag or two fingers, and zooms it with a pinch or the wheel of a mouse.
- * Any wheel zooms it with the control or command key. What a drag ends on is not picked.
+ * Moves a node with a drag, or all of the graph when there is none below. Two fingers move the graph
+ * too, and a pinch or the wheel of a mouse zooms it. Any wheel zooms it with the control or command
+ * key. What a drag ends on is not picked.
  */
 export function attachPointer(
   world: World,
   canvas: HTMLCanvasElement,
   onPick: (node: Entity, part?: 'more') => void
 ): () => void {
-  const { hover, moveView } = graphActions(world);
+  const { hover, moveView, moveNode, dropNode } = graphActions(world);
   const controller = new AbortController();
   const listen = <T extends Event>(type: string, listener: (event: T) => void) =>
     canvas.addEventListener(type, listener as EventListener, {
@@ -90,12 +96,31 @@ export function attachPointer(
     return hit;
   };
 
-  let drag: { x: number; y: number; view: ReturnType<typeof getView>; hasMoved: boolean } | null =
-    null;
+  interface Drag {
+    x: number;
+    y: number;
+    view: ReturnType<typeof getView>;
+    /** The node that is moved, by how far from its middle it was taken. */
+    held?: { node: Entity; dx: number; dy: number };
+    hasMoved: boolean;
+  }
+
+  let drag: Drag | null = null;
+  const hold = (node: Entity, { x, y }: { x: number; y: number }) => {
+    const place = getPlace(world, node, performance.now());
+    const at = toGraph(world, x, y);
+    const { width, height } = world.get(node, Node)!;
+    // A card shrinks once it is dragged, and stays below the pointer.
+    const limit = (value: number, most: number) => Math.max(-most, Math.min(value, most));
+    return { node, dx: limit(at.x - place.x, width / 2), dy: limit(at.y - place.y, height / 2) };
+  };
   listen('pointerdown', (event: PointerEvent) => {
     if (event.button !== 0) return;
     canvas.setPointerCapture(event.pointerId);
-    drag = { ...locate(event), view: getView(world, performance.now()), hasMoved: false };
+    const at = locate(event);
+    const node = findNode(world, at.x, at.y)?.node;
+    const view = getView(world, performance.now());
+    drag = { ...at, view, held: node && hold(node, at), hasMoved: false };
   });
   listen('pointermove', (event: PointerEvent) => {
     if (!drag) return void point(event);
@@ -105,11 +130,19 @@ export function attachPointer(
     if (!drag.hasMoved) hover();
     drag.hasMoved = true;
     canvas.style.cursor = 'grabbing';
+    if (drag.held) {
+      const at = toGraph(world, x, y);
+      return moveNode(drag.held.node, { x: at.x - drag.held.dx, y: at.y - drag.held.dy });
+    }
     moveView({ x: drag.view.x + dx, y: drag.view.y + dy, scale: drag.view.scale });
   });
+  const endDrag = () => {
+    if (drag?.held && drag.hasMoved) dropNode();
+    drag = null;
+  };
   listen('pointerup', (event: PointerEvent) => {
     const isClick = drag !== null && !drag.hasMoved;
-    drag = null;
+    endDrag();
     const hit = point(event);
     if (!isClick || !hit) return;
     if (hit.part === 'more') {
@@ -121,7 +154,7 @@ export function attachPointer(
     if (hit.part === 'more') point(event);
   });
   listen('pointercancel', () => {
-    drag = null;
+    endDrag();
     hover();
   });
   listen('pointerleave', () => {

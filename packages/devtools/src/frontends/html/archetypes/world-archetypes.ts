@@ -1,12 +1,11 @@
 import { getArchetypeTraits } from '../../../archetypes/archetypes';
-import { graphActions } from '../../../graph/actions';
 import { matchesTraitFilter } from '../../../traits/trait-info';
 import { followArchetypes } from '../app-data';
 import { getAppWorld } from '../app-world';
+import { GraphButtons } from '../graph/graph-buttons';
 import { getNavigation } from '../navigation';
-import { getDevtools } from '../panel';
 import { Button } from '../ui/button';
-import { FitIcon, GraphIcon, ListIcon } from '../ui/icons';
+import { GraphIcon, ListIcon } from '../ui/icons';
 import { createKeptState } from '../ui/kept-state';
 import { PageBody, PageHeader, PageView } from '../ui/page';
 import { derive } from '../ui/refresh';
@@ -18,7 +17,6 @@ import { ArchetypeList } from './archetype-list';
 /** What the world is made of, as a graph of the tables in use or as a list of every archetype. */
 export function WorldArchetypes(isGraph: () => boolean): Child {
   const { showGraph } = getNavigation();
-  const { fit } = graphActions(getDevtools());
   const archetypes = followArchetypes(getAppWorld());
   const text = createKeptState('search', '');
   const matches = derive(
@@ -48,9 +46,7 @@ export function WorldArchetypes(isGraph: () => boolean): Child {
         ListIcon()
       ),
       TextInput({ text, placeholder: 'Search by trait' }),
-      when(isGraph, () =>
-        Button({ icon: true, tooltip: 'Fit to view', onclick: () => fit() }, FitIcon())
-      )
+      when(isGraph, GraphButtons)
     ),
     when(
       isGraph,

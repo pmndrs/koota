@@ -5,6 +5,7 @@ import { mountGraph } from '../../webgpu/main';
 import { onTick } from '../clock';
 import { getDevtools } from '../panel';
 import { h } from '../ui/element';
+import { createKeptState } from '../ui/kept-state';
 import { act, createState, onShown } from '../ui/refresh';
 import { Empty } from '../ui/row';
 import { bind, type Child, onLeave, when } from '../ui/view';
@@ -33,7 +34,7 @@ export function GraphView(props: GraphViewProps, empty: () => Child): HTMLElemen
   const { open, close, draw, dropGone } = graphActions(world);
   const isMissing = createState(false);
 
-  open(layout);
+  open(layout, createKeptState('moved nodes', new Map<string, { x: number; y: number }>())());
   onLeave(close);
   bind(draft, ({ nodes, links }) => draw(nodes, links));
   onLeave(onTick(dropGone));

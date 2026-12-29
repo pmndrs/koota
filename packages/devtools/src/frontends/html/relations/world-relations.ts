@@ -1,13 +1,12 @@
 import type { Entity } from '@koota/core';
-import { graphActions } from '../../../graph/actions';
 import { type RelationRecord, resolveRelations } from '../../../relations/relation-graph';
 import { followTraits } from '../app-data';
 import { getAppWorld } from '../app-world';
+import { GraphButtons } from '../graph/graph-buttons';
 import { getNavigation } from '../navigation';
-import { getDevtools } from '../panel';
 import { Button } from '../ui/button';
 import { Filter } from '../ui/filter';
-import { FitIcon, GraphIcon, GroupIcon, TreeIcon } from '../ui/icons';
+import { GraphIcon, GroupIcon, TreeIcon } from '../ui/icons';
 import { createKeptState } from '../ui/kept-state';
 import { PageHeader, PageView } from '../ui/page';
 import { PickOption, type Picks } from '../ui/pick-option';
@@ -27,7 +26,6 @@ import { RelationTree } from './relation-tree';
 export function WorldRelations(isGraph: () => boolean): Child {
   const world = getAppWorld();
   const { showGraph } = getNavigation();
-  const { fit } = graphActions(getDevtools());
   const traits = followTraits(world);
   const getRelations = derive(() => [traits()], resolveRelations);
 
@@ -70,7 +68,7 @@ export function WorldRelations(isGraph: () => boolean): Child {
                 GroupIcon()
               )
           ),
-          Button({ icon: true, tooltip: 'Fit to view', onclick: () => fit() }, FitIcon()),
+          GraphButtons(),
           RelationFilter(getRelations, names),
         ],
         () =>

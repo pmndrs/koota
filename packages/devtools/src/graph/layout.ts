@@ -1,16 +1,15 @@
 import { type Entity, R, Self, system, type World } from '@koota/core';
-import { placeLabels } from './labels';
 import {
-  Extent,
   Graph,
   LeadsFrom,
   LeadsTo,
   Link,
   NeedsLayout,
+  NeedsPlaces,
   Node,
   Part,
-  Place,
   Rank,
+  Slot,
 } from './traits';
 
 /**
@@ -114,10 +113,9 @@ export const placeNodes = system((world) => {
   const { leads, gap, rankGap } = world.get(world.queryFirst(Graph)!, Graph)!;
   const [width, height] =
     leads === 'down' ? (['width', 'height'] as const) : (['height', 'width'] as const);
-  const nodes = world.query(R(Node));
   const parts = world.query(R(Part));
   const ranks = world.query(R(Rank));
-  const places = world.query(Place);
+  const slots = world.query(Slot);
 
   /** The rows of each rank, one for each part, so that a part comes out as if it were alone. */
   const rows: Map<number, Entity[]>[] = [];
@@ -129,8 +127,8 @@ export const placeNodes = system((world) => {
   }
 
   const setRow = (row: Entity[], goals: number[]) => {
-    const sizes = row.map((node) => nodes.get(node)[width]);
-    separate(goals, sizes, gap).forEach((x, i) => (places.get(row[i]).x = x));
+    const sizes = row.map((node) => slots.get(node)[width]);
+    separate(goals, sizes, gap).forEach((x, i) => (slots.get(row[i]).x = x));
   };
   for (const rank of rows) for (const row of rank.values()) setRow(row, Array(row.length).fill(0));
 
@@ -140,7 +138,7 @@ export const placeNodes = system((world) => {
     const add = (node: Entity, other: Entity) => {
       if (ranks.get(node).value !== rank) return;
       const { sum, count } = goals.get(node) ?? { sum: 0, count: 0 };
-      goals.set(node, { sum: sum + places.get(other).x, count: count + 1 });
+      goals.set(node, { sum: sum + slots.get(other).x, count: count + 1 });
     };
     links.each((from, to) => {
       if (by !== 'after') add(to, from);
@@ -149,7 +147,7 @@ export const placeNodes = system((world) => {
     for (const row of rows[rank].values()) {
       const pulled = row.map((node) => {
         const goal = goals.get(node);
-        return { node, x: goal ? goal.sum / goal.count : places.get(node).x };
+        return { node, x: goal ? goal.sum / goal.count : slots.get(node).x };
       });
       if (by !== 'both') pulled.sort((a, b) => a.x - b.x);
       pulled.forEach(({ node }, i) => (row[i] = node));
@@ -172,14 +170,14 @@ export const placeNodes = system((world) => {
   for (const rank of rows) {
     for (const [part, row] of rank) {
       const start = depths.get(part) ?? 0;
-      const size = Math.max(...row.map((node) => nodes.get(node)[height]));
-      for (const node of row) places.get(node).y = start + size / 2;
+      const size = Math.max(...row.map((node) => slots.get(node)[height]));
+      for (const node of row) slots.get(node).y = start + size / 2;
       depths.set(part, start + size + rankGap);
     }
   }
   if (leads === 'down') return;
-  places.each((place) => {
-    [place.x, place.y] = [place.y, place.x];
+  slots.each((slot) => {
+    [slot.x, slot.y] = [slot.y, slot.x];
   });
 });
 
@@ -212,9 +210,9 @@ function setInRows(boxes: Box[], limit: number, gap: number) {
  * panel instead of one long line.
  */
 export const packParts = system((world) => {
-  const { gap, margin } = world.get(world.queryFirst(Graph)!, Graph)!;
+  const { gap } = world.get(world.queryFirst(Graph)!, Graph)!;
   const boxes = new Map<number, Box>();
-  world.query(R(Part, Place, Node)).each(({ value: part }, { x, y }, { width, height }) => {
+  world.query(R(Part, Slot)).each(({ value: part }, { x, y, width, height }) => {
     const box = boxes.get(part) ?? {
       left: Infinity,
       top: Infinity,
@@ -240,13 +238,9 @@ export const packParts = system((world) => {
   }
 
   const corners = new Map(parts.map((part, i) => [part, best.corners[i]]));
-  world.query(R(Part), Place).each(({ value: part }, place) => {
-    place.x += margin + corners.get(part)!.x - boxes.get(part)!.left;
-    place.y += margin + corners.get(part)!.y - boxes.get(part)!.top;
-  });
-  world.query(Extent).each((extent) => {
-    extent.width = best.width + 2 * margin;
-    extent.height = best.height + 2 * margin;
+  world.query(R(Part), Slot).each(({ value: part }, slot) => {
+    slot.x += corners.get(part)!.x - boxes.get(part)!.left;
+    slot.y += corners.get(part)!.y - boxes.get(part)!.top;
   });
 });
 
@@ -262,11 +256,12 @@ export const spreadLinks = system((world) => {
   }
 });
 
-const steps = [findParts, rankNodes, placeNodes, packParts, spreadLinks, placeLabels];
+const steps = [findParts, rankNodes, placeNodes, packParts, spreadLinks];
 
 /** Lays the graph out if nodes or links came or went. The same ones always come out the same. */
 export const layOut = system((world) => {
   if (!world.queryFirst(Graph, NeedsLayout)) return;
   world.query(NeedsLayout).remove(NeedsLayout);
   for (const step of steps) step(world);
+  world.query(Graph).add(NeedsPlaces);
 });

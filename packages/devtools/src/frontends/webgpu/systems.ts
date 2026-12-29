@@ -2,6 +2,7 @@ import { type Entity, Not, R, Self, system } from '@koota/core';
 import {
   Emphasis,
   Graph,
+  IsDragged,
   IsFitted,
   IsHovered,
   IsPointed,
@@ -14,7 +15,10 @@ import {
 import { getPlace, getView, slideTime } from './motion';
 import { Circle, HoldHeader, LastRoom, Marker, Renderer, Slide, Timing, ViewSlide } from './traits';
 
-/** Sends the nodes to their places from where they show now. A new one is there at once. */
+/**
+ * Sends the nodes to their places from where they show now. A new one is there at once, and so is
+ * one that is dragged.
+ */
 export const slideNodes = system((world, now: number) => {
   for (const node of world.query(Place, Not(Timing)).toArray()) {
     const { x, y } = world.get(node, Place)!;
@@ -22,7 +26,8 @@ export const slideNodes = system((world, now: number) => {
   }
   world.query(Link, Not(Timing)).add(Timing);
 
-  // Pan by the change in the card's top right corner. Other nodes start their
+  // The preview of a card at the edge is shifted into sight. Pan by as much once it
+  // unfolds, so that its corner stays under the pointer. Other nodes start their
   // slides in the same place on screen, relative to the new view.
   const held = world.queryFirst(HoldHeader);
   let dx = 0;
@@ -46,7 +51,7 @@ export const slideNodes = system((world, now: number) => {
 
   const renderer = world.get(world.queryFirst(Renderer)!, Renderer)!;
   world.query(Self, R(Place), Slide, Timing).each((node, { x, y }, { path }, { value }) => {
-    if (node === held) return path.write([x, y, x, y]);
+    if (node === held || world.has(node, IsDragged)) return path.write([x, y, x, y]);
     if (!dx && !dy && path.$2 === Math.fround(x) && path.$3 === Math.fround(y)) return;
     const from = getPlace(world, node, now);
     path.write([from.x + dx, from.y + dy, x, y]);

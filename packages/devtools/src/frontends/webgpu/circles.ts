@@ -2,6 +2,7 @@ import { R, Self, system } from '@koota/core';
 import { measureLabel } from '../../graph/labels';
 import type { LinkDraft, NodeDraft } from '../../graph/actions';
 import {
+  IsDragged,
   IsGone,
   IsHovered,
   IsPicked,
@@ -70,7 +71,7 @@ export const drawCircles = system((world) => {
   world.query(Self, R(Circle)).each((node, { radius, label, entity, isPinned }) => {
     const anchor = { row: nodeRows.get(node)! };
     const isGone = world.has(node, IsGone);
-    const isLit = [IsHovered, IsPointed, IsPicked].some((tag) => world.has(node, tag));
+    const isLit = [IsDragged, IsHovered, IsPointed, IsPicked].some((tag) => world.has(node, tag));
     const isGroup = entity === undefined;
     const color = isGroup ? '--text-secondary' : '--accent';
     const around = (radius: number) => [-radius, -radius, 2 * radius, 2 * radius] as const;
