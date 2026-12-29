@@ -382,6 +382,20 @@ describe('Devtools', () => {
     expect(within(row('speed')).getByText('7')).toBeTruthy();
   });
 
+  it('shows what the fields of a trait start as, which cannot be edited', () => {
+    const Ship = trait({ speed: f32(1.5), position: [1, 2, 3], crew: () => [] });
+    const world = createWorld();
+    world.spawn(Ship);
+    render(world);
+    openTab('Traits');
+    fireEvent.click(screen.getByText(getTraitName(Ship)));
+
+    expect(row('position').textContent).toBe('position123');
+    expect(row('crew').textContent).toBe('crewfn()');
+    fireEvent.click(within(row('speed')).getByText('1.5'));
+    expect(screen.queryByLabelText('speed')).toBeNull();
+  });
+
   it('keeps the place of a trait that comes and goes', () => {
     const world = createWorld();
     const Shield = trait({ strength: 5 });

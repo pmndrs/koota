@@ -89,11 +89,16 @@ export function getSchemaKeys(trait: Trait): string[] {
   return Object.keys(trait.schema);
 }
 
-/** Whether a field always holds the same few values, such as a position. */
-export function isTupleField(trait: Trait, key: string): boolean {
+/** What a field starts as, or the function that makes it. */
+export function getFieldDefault(trait: Trait, key: string): unknown {
   const field = (trait.schema as Record<string, unknown>)[key];
   // A typed field holds its default. Its class is not published, so the panel cannot ask for it.
-  const value = (field as { value?: unknown } | null | undefined)?.value ?? field;
+  return (field as { value?: unknown } | null | undefined)?.value ?? field;
+}
+
+/** Whether a field always holds the same few values, such as a position. */
+export function isTupleField(trait: Trait, key: string): boolean {
+  const value = getFieldDefault(trait, key);
   return Array.isArray(value) && value.length > 0;
 }
 

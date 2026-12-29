@@ -5,6 +5,7 @@ import { getQueryTerms } from '../../../queries/queries';
 import { formatSourceTitle } from '../../../source/source';
 import type { Churn } from '../../../traits/churn';
 import {
+  getFieldDefault,
   getSchemaKeys,
   getTraitName,
   getTraitRelation,
@@ -17,8 +18,7 @@ import { followChurn, followQueries, followTraitEntities, followTraitHooks } fro
 import { getAppWorld } from '../app-world';
 import { ArchetypeList } from '../archetypes/archetype-list';
 import { EntityList } from '../entities/entity-list';
-import { FieldList, FieldText, followTextRoom } from '../entities/fields';
-import { previewValue } from '../entities/value-preview';
+import { Field, FieldList, FieldText } from '../entities/fields';
 import { HookSection } from '../hooks/hook-section';
 import { PageTitle } from '../page-title';
 import { QueryList } from '../queries/query-list';
@@ -40,11 +40,21 @@ const TYPE_NAMES: Record<TraitType, string> = {
   fsm: 'machine',
 };
 
-/** A field is declared by its default, by a function that makes one, or by a descriptor of its kind. */
-function formatDefault(value: unknown, room: number): string {
-  // The stand-in for the default of a required field is a function that says so.
-  if (typeof value === 'function') return 'required' in value ? 'required' : 'fn()';
-  return previewValue(value, room).join('');
+/** A field and what it starts as, which looks like the value of an entity but is only there to read. */
+function SchemaField(trait: Trait, name: string): Child {
+  const read = derive(
+    () => [getFieldDefault(trait, name)],
+    (value) => ({ value })
+  );
+  const getKind = () => {
+    const { value } = read();
+    if (typeof value !== 'function') return 'value';
+    // The stand-in for the default of a required field is a function that says so.
+    return 'required' in value ? 'required' : 'fn()';
+  };
+  return when(getKind, (kind) =>
+    kind === 'value' ? Field({ name, read, inline: true }) : Row({}, RowIcon(), FieldText(name, kind))
+  );
 }
 
 export function TraitDetail(trait: Trait): Child {
@@ -100,12 +110,7 @@ export function TraitDetail(trait: Trait): Child {
               each(
                 getFields,
                 (key) => key,
-                (key) => {
-                  const getRoom = followTextRoom();
-                  const getDefault = () => (trait.schema as Record<string, unknown>)[key];
-                  const text = () => formatDefault(getDefault(), getRoom());
-                  return Row({}, RowIcon(), FieldText(key, text));
-                }
+                (key) => SchemaField(trait, key)
               )
             )
           )

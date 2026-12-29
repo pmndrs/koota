@@ -50,7 +50,7 @@ const ColumnWidth = createContext<() => number>(() => 147);
 const countCharacters = (width: number) => Math.floor(width / 6.05);
 
 /** How many characters of text fit in the column of the values. */
-export function followTextRoom(): () => number {
+function followTextRoom(): () => number {
   const getColumn = ColumnWidth.get();
   return () => countCharacters(getColumn() - 2);
 }
@@ -77,7 +77,8 @@ interface FieldsProps {
   read: () => Reading;
   /** Path from the root value to this one, used to address edits. */
   path?: ValuePath;
-  onEdit: (path: ValuePath, value: unknown) => void;
+  /** Without it the values are only there to be read. */
+  onEdit?: (path: ValuePath, value: unknown) => void;
   /** Whether what is under a key always has the same length, so it can go on the line. */
   isTuple?: (key: string) => boolean;
   /** The part of the value to show, without which it is all of it. */
@@ -152,7 +153,8 @@ interface FieldProps extends Pick<FieldsProps, 'read' | 'path' | 'onEdit'> {
 
 /**
  * One named value. What can be edited has the color of its type and is edited in place. Everything
- * else is grey. It opens if there is something in it, and then no longer has that on its own line.
+ * else is grey, or the color of text if nothing around it can be edited either. It opens if there is
+ * something in it, and then no longer has that on its own line.
  */
 export function Field(props: FieldProps): Child {
   const { name, read, path = [], onEdit, editable, inline, defaultOpen } = props;
@@ -168,7 +170,7 @@ export function Field(props: FieldProps): Child {
         if (entries.every(([, n]) => typeof n === 'number'))
           return `tuple ${entries.map(([key]) => key).join()}`;
       }
-      if (editable?.() && isPrimitive(value)) return typeof value;
+      if ((!onEdit || editable?.()) && isPrimitive(value)) return typeof value;
       return count > 0 ? 'open' : 'closed';
     }
   );
@@ -186,14 +188,14 @@ export function Field(props: FieldProps): Child {
     }
     if (!kind.startsWith('tuple')) {
       const part = { label: name, path, read: () => read().value as Primitive };
-      return EditableField(name, [part], onEdit);
+      return ValueField(name, [part], onEdit);
     }
     const parts = getChildEntries(read().value, 0, 4).map(([key]) => ({
       label: `${name} ${key}`,
       path: [...path, key],
       read: () => (read().value as Record<string, number>)[key],
     }));
-    return EditableField(name, parts, onEdit, () => Fields({ read, path, onEdit }));
+    return ValueField(name, parts, onEdit, () => Fields({ read, path, onEdit }));
   });
 }
 
@@ -204,13 +206,14 @@ interface FieldPart {
 }
 
 /**
- * The numbers of a tuple, or else the one value there is. A click turns the values into inputs in
- * place, anywhere on the row unless that opens to a line for each of them. A boolean only flips.
+ * The numbers of a tuple, or else the one value there is. If they can be edited, a click turns them
+ * into inputs in place, anywhere on the row unless that opens to a line for each of them. A boolean
+ * only flips.
  */
-function EditableField(
+function ValueField(
   name: string,
   parts: FieldPart[],
-  onEdit: (path: ValuePath, value: Primitive) => void,
+  onEdit: FieldsProps['onEdit'],
   inside?: () => Child
 ): Child {
   /** The part that was clicked, while the row is being edited. */
@@ -224,6 +227,23 @@ function EditableField(
   const format = (value: Primitive, room: number) =>
     typeof value === 'number' ? fitNumber(value, room) : truncate(String(value), 200);
   const values = cx(styles.values, inside && styles.tuple);
+  const texts = () =>
+    parts.map(({ read }, i) =>
+      Value(
+        i,
+        read,
+        derive(() => [read(), getRoom()], format),
+        !!onEdit
+      )
+    );
+  if (!onEdit) {
+    return Row(
+      {},
+      RowIcon(),
+      CutText(name, { class: styles.name }),
+      h('span', { class: values }, ...texts())
+    );
+  }
 
   const start = (e: MouseEvent) => {
     e.stopPropagation();
@@ -254,17 +274,7 @@ function EditableField(
           }),
         },
         label(),
-        h(
-          'span',
-          { class: values, onclick: start },
-          ...parts.map(({ read }, i) =>
-            Value(
-              i,
-              read,
-              derive(() => [read(), getRoom()], format)
-            )
-          )
-        )
+        h('span', { class: values, onclick: start }, ...texts())
       ),
     () =>
       Row(
@@ -292,7 +302,12 @@ function EditableField(
 }
 
 /** One value on the row. All of it shows once the mouse rests on it, if there is no room for that. */
-function Value(part: number, read: () => Primitive, getText: () => string): HTMLElement {
+function Value(
+  part: number,
+  read: () => Primitive,
+  getText: () => string,
+  isEditable: boolean
+): HTMLElement {
   const type = typeof read() as 'number' | 'string' | 'boolean';
   const getWhole = derive(
     () => [read()],
@@ -301,7 +316,7 @@ function Value(part: number, read: () => Primitive, getText: () => string): HTML
   return h(
     'span',
     {
-      class: `${styles.value} ${styles[type]}`,
+      class: cx(styles.value, isEditable && styles[type]),
       'data-part': part,
       'data-cut': getWhole,
       'data-tooltip': () => (getText() === getWhole() ? undefined : getWhole()),
