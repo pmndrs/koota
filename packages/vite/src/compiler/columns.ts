@@ -1,8 +1,9 @@
-import type { Reference, Variable } from 'eslint-scope';
+import type { Variable } from 'eslint-scope';
 import type { Node } from 'estree';
 import type { ESTree } from 'vite';
 import type { Compilation, Definition, Host, Kernel, Module } from './types.ts';
 import { destructuresScalars, method, readPosition } from './uses.ts';
+import { siteQuery } from './queries.ts';
 import { filters, recordTerms, viewOf } from './views.ts';
 
 /**
@@ -49,11 +50,8 @@ function readKernel(
   terms: ESTree.Argument[],
   /** Whether a term of the query filters its rows. */
   marked: boolean,
-  /** Whether the walks in the body can be loops of the kernel. */
-  nests: boolean,
   /** What the names of the kernel start with. A walk inside another has names of its own. */
-  prefix = c.emit.prefix,
-  inside = false
+  prefix = c.emit.prefix
 ): Kernel | undefined {
   const { module, emit, projected } = c;
   // A body that is one expression ends where other rewrites write, so it has no text of its own
@@ -103,11 +101,11 @@ function readKernel(
     tests: new Map(),
     nested: [],
   };
-  const inner = nests ? readNested(c, host, callback) : [];
-  /** The callbacks whose code runs in the kernel, each with the names it keeps in locals. */
-  const bodies = new Map<unknown, Map<string, Kept> | undefined>([[callback, undefined]]);
-  for (const { callback, pure } of inner) bodies.set(callback, pure ? new Map() : undefined);
-  const traits = new Set<Definition>(inner.flatMap(({ traits }) => traits));
+  const inside = prefix !== emit.prefix;
+  const inner = inside || marked ? [] : readNested(c, host, callback);
+  /** The callbacks whose code runs in the kernel. */
+  const bodies = new Set<unknown>([callback, ...inner.map(({ callback }) => callback)]);
+  const loops = new Map<unknown, Nested>(inner.map((walk) => [walk.callback, walk]));
   const row = `${prefix}row`;
   let self: Variable | undefined;
   /** The ways to read the record in a place as its columns. */
@@ -350,71 +348,52 @@ function readKernel(
       if (only && written(field, parents)) return;
       const text = value(name);
       if (!text) return;
-      // A loop inside keeps a value of the outer row in a local. No walk inside reads the trait
-      // and nothing in the loop calls out, so nothing sees the column in between. A column that
-      // rounds what it stores is left to round each step.
-      const locals = bodies.get(ref.from.variableScope.block);
-      const writes = written(field, parents);
-      const rounds = (info.numeric?.get(name) ?? 'f64') !== 'f64' || info.open?.has(name);
-      if (
-        locals &&
-        !traits.has(info) &&
-        !(rounds && variable.references.some((other) => writesField(other, name, parents)))
-      ) {
+      // A loop inside keeps a value of the outer row in a local, where nothing looks at the
+      // column in between. A column that rounds what it stores has to round each step.
+      const loop = loops.get(ref.from.variableScope.block);
+      if (loop?.pure && !loop.traits.has(info) && !info.rounded?.has(name) && !info.open?.has(name)) {
         const local = `${prefix}l${place}_${name}`;
-        const kept = locals.get(local);
-        locals.set(local, { text, writes: writes || !!kept?.writes });
+        const writes = written(field, parents) || !!loop.held.get(local)?.writes;
+        loop.held.set(local, { text, writes });
         kernel.edits.push({ node: field, text: local });
       } else kernel.edits.push({ node: field, text });
     }
   }
 
-  for (const { callback: body, statement, query, view, terms: inputs } of inner) {
-    const index = kernel.nested.length;
-    const p = `${prefix}i${index}`;
-    const found = readKernel(c, host, body, inputs, false, false, p, true);
-    if (!found || found.tests.size || found.copies.size || found.leaves) return;
+  for (const { callback: body, statement, view, terms: inputs, held } of inner) {
+    const p = `${prefix}i${kernel.nested.length}`;
+    const found = readKernel(c, host, body, inputs, false, p);
+    if (!found || found.tests.size || found.copies.size) return;
+    if (!found.taken.every((take) => typeof take === 'string')) return;
     for (const [name, length] of found.lengths) kernel.lengths.set(name, length);
-    const locals = [...(bodies.get(body) ?? [])];
-    const row = `${p}row`;
-    const count = found.takes.length;
-    const hoists = [
-      ...found.takes.map((take, i) => `${take} = ${p}runs[${p}r + ${i}]`),
-      `${p}from = ${p}runs[${p}r + ${count}]`,
-      `${p}to = ${p}runs[${p}r + ${count + 1}]`,
-      ...[...found.columns].map(
-        ([name, { place, field }]) => `${name} = ${found.takes[place]}.${field}`
-      ),
-    ];
-    const reach = [...found.columns].map(([name, { size }]) =>
-      size === 1 ? `${name}.length` : `${name}.length / ${size}`
+    // One trait has the columns to itself, as in the tables that tables() hands out.
+    const columns = [...found.columns].map(
+      ([name, { place, field }]) =>
+        `${name} = ${p}table.columns${inputs.length > 1 ? `[${place}]` : ''}.${field}`
     );
-    const taken = found.taken as string[];
-    if (taken.some((take) => typeof take !== 'string')) return;
+    const taken = found.taken.length ? `let ${found.taken.join(', ')};` : '';
+    const take = [...held].map(([local, { text }]) => `let ${local} = ${text}; `).join('');
+    const give = [...held].map(([local, { text, writes }]) => (writes ? ` ${text} = ${local};` : ''));
     kernel.edits.push(
       {
         node: { start: statement.start, end: body.body!.start },
-        text: `{ ${locals.map(([name, { text }]) => `let ${name} = ${text}; `).join('')}for (let ${p}r = 0; ${p}r < ${p}runs.length; ${p}r += ${count + 2}) {
-      const ${hoists.join(', ')};
-      ${reach.length ? `if (${p}to > Math.min(${reach.join(', ')})) throw new RangeError('koota: short column');` : ''}
-      ${p}rows: for (let ${row} = ${p}from; ${row} < ${p}to; ${row}++) ${taken.length ? `{ let ${taken.join(', ')}; ` : ''}`,
+        text: `{ ${take}for (let ${p}i = 0; ${p}i < ${p}tables.length; ${p}i++) {
+      const ${[`${p}table = ${p}tables[${p}i]`, `${p}to = ${p}table.count`, ...columns].join(', ')};
+      ${shortColumn(found, `${p}to`)}
+      ${p}rows: for (let ${p}row = 0; ${p}row < ${p}to; ${p}row++) { ${taken} `,
       },
-      {
-        node: { start: body.body!.end, end: statement.end },
-        text: `${taken.length ? ' }' : ''} }${locals.map(([name, { text, writes }]) => (writes ? ` ${text} = ${name};` : '')).join('')} }`,
-      },
+      { node: { start: body.body!.end, end: statement.end }, text: ` } }${give.join('')} }` },
       ...found.edits
     );
-    kernel.nested.push({ query, kernel: found, view });
+    kernel.nested.push(view);
   }
 
   if (!inner.length) kernel.leaves = leaving(module, kernel, [host.world, self]);
   // A return ends one row. One that hands a value back, a var and a nested function are rare in a
   // walk and are left to the callback.
-  const passed = new Set<unknown>(inner.map(({ callback }) => callback));
   const rare = contains(callback.body, (node) => {
     // The kernel of a walk inside has seen to its own.
-    if (passed.has(node)) return 'skip';
+    if (bodies.has(node)) return 'skip';
     if (/Function|Class|ThisExpression|Super/.test(node.type)) return true;
     if (node.type === 'VariableDeclaration') return node.kind === 'var';
     if (node.type !== 'ReturnStatement') return false;
@@ -424,14 +403,19 @@ function readKernel(
   return rare ? undefined : kernel;
 }
 
-/** Whether a reference to a record writes one of its fields. */
-function writesField({ identifier }: Reference, name: string, parents: Module['parents']) {
-  const field = parents.get(identifier as Node) as ESTree.Node | undefined;
-  return field?.type === 'MemberExpression' && method(field) === name && written(field, parents);
-}
-
-/** A value of the outer row a loop inside keeps in a local, with the column it goes back to. */
-type Kept = { text: string; writes: boolean };
+/** A walk inside the rows of another. */
+type Nested = {
+  statement: ESTree.Node;
+  callback: ESTree.ArrowFunctionExpression;
+  /** Writes the view for the code around the outer walk. */
+  view: () => string;
+  terms: ESTree.Argument[];
+  traits: Set<Definition | undefined>;
+  /** Whether the body only reads and writes fields of rows and calls nothing but Math. */
+  pure: boolean;
+  /** The values of the outer row kept in locals, by name, each with its column. */
+  held: Map<string, { text: string; writes: boolean }>;
+};
 
 /**
  * The walks a callback makes at each row, where each is a statement of its own over a query of
@@ -439,7 +423,12 @@ type Kept = { text: string; writes: boolean };
  */
 function readNested(c: Compilation, host: Host, callback: ESTree.ArrowFunctionExpression) {
   const { module } = c;
-  const found = [];
+  const isMath = (node: ESTree.Node) =>
+    node.type === 'MemberExpression' &&
+    node.object.type === 'Identifier' &&
+    node.object.name === 'Math' &&
+    !module.variables.get(node.object);
+  const found: Nested[] = [];
   for (const statement of (callback.body as ESTree.BlockStatement).body) {
     const call = statement.type === 'ExpressionStatement' ? statement.expression : undefined;
     if (call?.type !== 'CallExpression' || call.optional || method(call.callee) !== 'each') continue;
@@ -453,31 +442,23 @@ function readNested(c: Compilation, host: Host, callback: ESTree.ArrowFunctionEx
       continue;
     if (filters(c, host, query)) continue;
     const terms = recordTerms(c, query.arguments);
-    const traits = terms.map((term) => module.known(term));
-    if (!traits.every((info) => info?.kind === 'trait' && info.keys?.size)) continue;
-    // A loop that only reads fields of its rows and does arithmetic calls nothing that could look
-    // at a column. The only calls it makes are those of Math.
+    const traits = new Set(terms.map((term) => module.known(term)));
+    if (![...traits].every((info) => info?.keys?.size)) continue;
     const params = new Set<unknown>([...callback.params, ...body.params]);
-    const isMath = (node: ESTree.Node) =>
-      node.type === 'MemberExpression' &&
-      node.object.type === 'Identifier' &&
-      node.object.name === 'Math' &&
-      !module.variables.get(node.object);
     const pure = !contains(body.body, (node) => {
-      if (/^(New|TaggedTemplate|Await|Yield|Import)/.test(node.type)) return true;
       if (node.type === 'CallExpression') return !isMath(node.callee);
-      if (node.type !== 'MemberExpression' || isMath(node)) return false;
-      return !params.has(module.variables.get(node.object)?.defs[0]?.name);
+      if (node.type === 'MemberExpression')
+        return !isMath(node) && !params.has(module.variables.get(node.object)?.defs[0]?.name);
+      return /^(New|TaggedTemplate|Await|Yield|Import|Throw)/.test(node.type);
     });
-    found.push({
-      statement,
-      callback: body,
-      query,
-      view: object as ESTree.Node,
-      terms,
-      traits: traits as Definition[],
-      pure,
-    });
+    // A view kept ahead of the outer walk is there to hand over. Any other gets a place of its own.
+    const kept = object.type === 'Identifier' && query.end < callback.start;
+    if (!kept && !c.on.queries) continue;
+    const view = () =>
+      kept
+        ? object.name
+        : `${siteQuery(c, host, query.start, query.arguments.map(c.emit.text).join(', '))}(${host.world.name})`;
+    found.push({ statement, callback: body, view, terms, traits, pure, held: new Map() });
   }
   return found;
 }
@@ -689,27 +670,15 @@ export function walkColumns(
   if (!/^\s*\.\s*each\s*\(\s*$/.test(emit.output.original.slice(callee.object.end, callback.start)))
     return;
   const terms = recordTerms(c, source.arguments);
-  // A walk written out with its query of fixed terms is one call that remembers what it ran.
-  const whole =
-    c.on.queries &&
-    callee.object === source &&
-    method(source.callee) === 'query' &&
-    source.arguments.every(c.module.constant) &&
-    c.module.parents.get(call as unknown as Node)?.type === 'ExpressionStatement';
-  const marked = filters(c, host, source);
-  const kernel = readKernel(c, host, callback, terms, marked, whole && !marked);
+  const kernel = readKernel(c, host, callback, terms, filters(c, host, source));
   if (!kernel) return;
   const lift = (value: string) => emit.lift(host.start, value, undefined, host.lazy);
   kernel.ask = (question, term, ...rest) => {
     const given = [emit.text(term), ...rest.map((value) => JSON.stringify(value))];
     return lift(`${emit.helper('$compiler')}.${question}(${given.join(', ')})`);
   };
-  if (whole) c.walked.set(source, { marked, nested: kernel.nested.map(({ query }) => query) });
-  else
-    emit.output.appendLeft(
-      call.start,
-      `${emit.helper('$compiler')}.each${kernel.marked ? 'Marked' : 'Columns'}(`
-    );
+  const each = kernel.nested.length ? 'Nested' : kernel.marked ? 'Marked' : 'Columns';
+  emit.output.appendLeft(call.start, `${emit.helper('$compiler')}.each${each}(`);
   emit.output.overwrite(callee.object.end, callback.start, ', ');
   if (kernel.tests.size) {
     const traits = [...kernel.tests.values()].map(({ trait }) => emit.text(trait));
@@ -718,6 +687,18 @@ export function walkColumns(
   for (const { node } of kernel.edits) c.projected.add(node as unknown as Node);
   c.kernels.push(kernel);
   return kernel;
+}
+
+/**
+ * Every column of a table reaches its last row. Saying so before the loop lets V8 read and write
+ * a row without checking each time that the column holds it.
+ */
+function shortColumn({ columns }: Kernel, last: string) {
+  if (!columns.size) return '';
+  const reach = [...columns].map(
+    ([name, { size }]) => `${name}.length${size === 1 ? '' : ` / ${size}`}`
+  );
+  return `if (${last} > Math.min(${reach.join(', ')})) throw new RangeError('koota: short column');`;
 }
 
 /**
@@ -753,11 +734,6 @@ export function writeKernels({ module, emit, kernels, totals }: Compilation) {
     );
     const hoists = [...kernel.columns].map(
       ([name, { place, field }]) => `${name} = ${takes[place]}.${field}`
-    );
-    // Every column of a table reaches its last row. Saying so before the loop lets V8 read and
-    // write a row without checking each time that the column holds it.
-    const reach = [...kernel.columns].map(([name, { size }]) =>
-      size === 1 ? `${name}.length` : `${name}.length / ${size}`
     );
     let mark = 0;
     for (const { name } of kernel.tests.values()) hoists.push(`${name} = ${prefix}marks[${mark++}]`);
@@ -801,7 +777,6 @@ export function writeKernels({ module, emit, kernels, totals }: Compilation) {
         : `${copy.slice(take.pattern.start, take.pattern.end)} = ${take.from}`
     );
     const each = taken.length ? `{ let ${taken.join(', ')}; ${step} }` : step;
-    const short = `throw new RangeError('koota: short column');`;
     // The rows of a word by their marks. The row is kept a whole number of 32 bits, which the
     // sum alone does not tell V8.
     const bits = (declare: string) => `${p}rows: while (${p}word !== 0) {
@@ -849,21 +824,18 @@ export function writeKernels({ module, emit, kernels, totals }: Compilation) {
     const loop = out.length ? `let ${out.join(', ')};\n  ${rounds}` : rounds;
     const rows = kernel.marked ? ['words', 'n'] : ['from', 'to'];
     if (kernel.tests.size || kernel.nested.length) rows.push('marks');
-    if (kernel.nested.length) {
-      rows.push('nested');
-      kernel.nested.forEach((_, i) => hoists.push(`${p}i${i}runs = ${p}nested[${i}]`));
-    }
+    if (kernel.nested.length) rows.push('inner');
+    kernel.nested.forEach((_, i) => hoists.push(`${p}i${i}tables = ${p}inner[${i}]`));
     const last = kernel.marked
       ? `${p}words[${p}n - 2] + 32 - Math.clz32(${p}words[${p}n - 1])`
       : `${p}to`;
-    const top = `Math.min(${reach.join(', ')})`;
     // A total is written back however the loop ends, as a callback leaves it when it throws.
     const kept = [...kernel.totals].map(
       ([variable, local]) => [local, `${variable.name}.${totals.get(variable)}`] as const
     );
     const value = `(${[...takes, ...rows.map((name) => p + name)].join(', ')}) => {
   ${hoists.length ? `const ${hoists.join(', ')};` : ''}
-  ${reach.length ? `const ${p}top = ${top};\n  if (${last} > ${p}top) ${short}` : ''}
+  ${shortColumn(kernel, last)}
   ${
     kept.length
       ? `let ${kept.map(([local, field]) => `${local} = ${field}`).join(', ')};
@@ -874,7 +846,7 @@ export function writeKernels({ module, emit, kernels, totals }: Compilation) {
     const made = kernel.lift ? kernel.lift(value) : value;
     output.appendRight(
       kernel.callback.end,
-      `, ${holds.length ? `${holds.join(' && ')} ? ${made} : undefined` : made}`
+      `, ${holds.length ? `${holds.join(' && ')} ? ${made} : undefined` : made}${kernel.nested.length ? `, [${kernel.nested.map((view) => view()).join(', ')}]` : ''}`
     );
   }
 }

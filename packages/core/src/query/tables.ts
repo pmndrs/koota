@@ -2,6 +2,7 @@ import { getArchetype, getArchetypeColumns } from '../archetype/rows';
 import type { Archetype, ArchetypeGraph } from '../archetype/types';
 import { runAtRest } from '../command/buffer';
 import { getEntityId } from '../entity/handle';
+import type { Table } from '../storage/types';
 import { holdsTrait } from '../trait/membership';
 import { requestTable } from '../trait/promotion';
 import { isMovable } from '../trait/trait';
@@ -40,6 +41,32 @@ export function getQueryTables(query: QueryInstance, binding: ViewBinding): Cach
   const written = binding.written;
   for (let i = 0; i < written.length; i++) written[i].version++;
   return entries;
+}
+
+/**
+ * The query's tables where each is whole as it is stored, for a kernel that goes through them
+ * inside another walk. They are kept until a row moves. It asks nothing of storage, so a query
+ * without whole tables has none here.
+ */
+export function readWholeTables(query: QueryInstance, binding: ViewBinding): Table[] | undefined {
+  const { archetypes } = query.ctx;
+  const layout = ensureSelectionLayout(query, binding);
+  if (archetypes.leaving !== undefined) return;
+  if (layout.wholeAt === archetypes.revision) return layout.whole;
+  layout.wholeAt = archetypes.revision;
+  if (
+    query.nodes === null ||
+    !layout.required ||
+    layout.globals !== null ||
+    isPartial(query, layout, binding.instances.length)
+  )
+    return (layout.whole = undefined);
+  const tables: Table[] = [];
+  for (const { id, entities, version } of query.nodes) {
+    const count = entities.length;
+    if (count !== 0) tables.push({ columns: readColumns(binding, id), count, revision: version });
+  }
+  return (layout.whole = tables);
 }
 
 /** A dying entity's row stays in its table while removal hooks run, outside the query. */
@@ -120,6 +147,12 @@ function isPartial(query: QueryInstance, layout: SelectionLayout, columns: numbe
   return query.rowFilter !== null || (columns !== 0 && layout.storage !== 'table');
 }
 
+/** The columns a table is handed out with, which are those of the trait where it is the only one. */
+function readColumns({ instances }: ViewBinding, id: number) {
+  if (instances.length === 1) return getArchetypeColumns(instances[0], id);
+  return instances.map((instance) => getArchetypeColumns(instance, id));
+}
+
 /**
  * Each selection keeps its projections by archetype. Only the row metadata and offset change.
  * All its tables share the same globals array, refreshed once per call.
@@ -137,13 +170,8 @@ function refreshTables(query: QueryInstance, binding: ViewBinding, cache: TableC
     const archetype = readArchetype(ctx, node.id);
     let entry = byId[node.id];
     if (entry === undefined) {
-      const traits = binding.instances;
-      const columns =
-        traits.length === 1
-          ? getArchetypeColumns(traits[0], node.id)
-          : traits.map((instance) => getArchetypeColumns(instance, node.id));
       entry = byId[node.id] = {
-        table: { columns, count, revision: archetype.revision },
+        table: { columns: readColumns(binding, node.id), count, revision: archetype.revision },
         archetype,
         offset,
         globals: cache.values,

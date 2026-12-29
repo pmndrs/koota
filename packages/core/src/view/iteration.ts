@@ -469,39 +469,28 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     return `kp${k}[pg]`;
   });
   const enter = (range: string) => `kernel(${kernelArgs.filter(Boolean).join(', ')}, ${range});`;
-  // A kernel that walks other queries at each row takes its rows in blocks for the reason a walk of
-  // rows has them, told in row-blocks. Here V8 enters the kernel itself often enough to compile it
-  // from its start. Such a kernel does much in a row, so a block has about 1,024 rows inside.
-  const inBlocks = `for (var at = start; at < limit; at = stop) {
-          var stop = limit - at > size ? (at + size) | 0 : limit;
-          ${enter('at, stop, tested, lists')}
-        }`;
-  const columns = (name: string, marked: boolean) => `function bind_${name}(buffers, stores) {
+  // A kernel that walks other tables at each row takes a few rows at a time. V8 then enters it often
+  // enough to compile it from its start, where one long call is compiled from inside its loops.
+  const span = `var inner = buffers.inner, step = inner === undefined ? limit : 4;
+        for (var at = start; at < limit; at += step)
+          ${enter('at, at + step < limit ? at + step : limit, tested, inner')}`;
+  const columns = (
+    name: string,
+    find: string,
+    run: string
+  ) => `function bind_${name}(buffers, stores) {
     var walked = buffers.binding.written;
     var tested = [];
     ${traits.map((_, j) => `var kp${j} = stores[${j}][$pages];`).join(' ')}
     return function ${name}(ctx, kernel, runs) {
       ${begin('plain', '')}
       var first = 0, tests = buffers.tests;
-      ${
-        marked
-          ? ''
-          : `var nested = buffers.nested, size, lists;
-      if (nested !== undefined) {
-        lists = nested.lists;
-        size = Math.max(1, (1024 / (nested.rows || 1)) | 0);
-      }`
-      }
       for (var r = 0; r < runs.length; r += 3) {
         var pg = runs[r], start = runs[r + 1], end = runs[r + 2], limit = start + end - first;
         first = end;
-        ${marked ? passing : ''}
+        ${find}
         if (tests !== undefined) readRowMarks(ctx, tests, pg, tested);
-        ${
-          marked
-            ? enter('words, n, tested')
-            : `if (nested === undefined) ${enter('start, limit, tested')} else ${inBlocks}`
-        }
+        ${run}
       }
       ${finish}
       ${written}
@@ -592,8 +581,8 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   ${rowed ? dense('plain') + dense('write') : ''}
   ${rowed && swaps ? densePooled() : ''}
   ${byPage ? pages : ''}
-  ${columnar && marks === null ? columns('columns', false) : ''}
-  ${columnar ? columns('marked', true) : ''}
+  ${columnar && marks === null ? columns('columns', '', span) : ''}
+  ${columnar ? columns('marked', passing, enter('words, n, tested')) : ''}
   return {
     each: function each(ctx, entities, length, callback, buffers, stores) {${each}},
     track: function track(ctx, entities, length, callback, buffers, stores) {${track}},
@@ -935,7 +924,7 @@ function addIterationBuffers(pool: IterationBufferPool): IterationBuffers {
     marked: undefined,
     words: new Int32Array(0),
     tests: undefined,
-    nested: undefined,
+    inner: undefined,
     cursors: [],
     targetSnapshots: [],
     globals: [],

@@ -1,8 +1,8 @@
-import { createOwnParameters, createOwnQuery } from './query/query';
+import { createOwnParameters } from './query/query';
 import { spawnRows } from './entity/spawn-rows';
 import { createOwnersReader } from './identifier/owners-reader';
 import { $entity } from './internal';
-import { createColumnWalk, eachColumns, eachMarked, selectOwn } from './query/view';
+import { createSiteQuery, eachColumns, eachMarked, eachNested, selectOwn } from './query/view';
 import { createPairAdder, createPairRemover } from './relation/pair-ops';
 import { createPairCheck, createPairReader, createTargetReader } from './relation/pair-reader';
 import { createTargetQuery } from './relation/target-query';
@@ -21,15 +21,14 @@ import { hasEntity } from './world/world';
 export const $compiler = {
   $entity,
   columnLength,
-  createColumnWalk,
   createEntityReader,
   createOwnParameters,
-  createOwnQuery,
   createOwnersReader,
   createPairAdder,
   createPairCheck,
   createPairReader,
   createPairRemover,
+  createSiteQuery,
   createSpawner,
   createTargetQuery,
   createTargetReader,
@@ -38,6 +37,7 @@ export const $compiler = {
   createTupleCopy,
   eachColumns,
   eachMarked,
+  eachNested,
   hasEntity,
   readsCopies,
   selectOwn,

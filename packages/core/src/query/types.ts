@@ -463,6 +463,9 @@ export type SelectionLayout = {
    * A selection has them once it was checked to be whole tables.
    */
   tables: TableCache | null;
+  /** The tables a kernel inside another walk goes through, and the graph revision they are of. */
+  whole: Table[] | undefined;
+  wholeAt: number;
   /** The membership stamp the last each walk of traits stored by entity id found. */
   walkedAt: number;
 };

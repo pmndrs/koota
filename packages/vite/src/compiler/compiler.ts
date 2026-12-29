@@ -52,7 +52,6 @@ export async function compileModule(
     projected: new WeakSet(),
     spawns: new WeakSet(),
     totals: new Map(),
-    walked: new Map(),
     kernels: [],
   };
 

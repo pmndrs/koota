@@ -35,27 +35,25 @@ export function compileQuery(
     parent.property.type === 'Identifier' &&
     parent.property.name === 'each' &&
     module.parents.get(parent)?.type === 'CallExpression';
-  const walk = c.walked.get(call);
-  if (walk) {
-    const own = `${emit.helper('$compiler')}.createOwnQuery(${parameters})`;
-    const inner = walk.nested.map(
-      (query) => `, ${emit.helper('createQuery')}(${query.arguments.map(emit.text).join(', ')})`
-    );
-    const site = `${emit.helper('$compiler')}.createColumnWalk(${own}, '${walk.marked ? 'marked' : 'columns'}'${inner.join('')})`;
+  if (walked) {
+    const site = siteQuery(c, host, call.start, parameters);
     const { object } = callee as ESTree.MemberExpression;
-    const run = emit.lift(host.start, site, call.start, host.lazy);
-    emit.output.overwrite(call.start, call.end, `${run}(${emit.text(object)}`);
+    emit.output.overwrite(call.start, call.end, `${site}(${emit.text(object)})`);
     return;
   }
-  const key = walked
-    ? emit.lift(
-        host.start,
-        `${emit.helper('$compiler')}.createOwnQuery(${parameters})`,
-        call.start,
-        host.lazy
-      )
-    : emit.lift(host.start, `${emit.helper('createQuery')}(${parameters})`, undefined, host.lazy);
+  const key = emit.lift(
+    host.start,
+    `${emit.helper('createQuery')}(${parameters})`,
+    undefined,
+    host.lazy
+  );
   emit.output.overwrite(call.start, call.end, `${emit.text(callee)}(${key})`);
+}
+
+/** A query of its own for one place in the code, which is called with the world. */
+export function siteQuery({ emit }: Compilation, host: Host, place: number, terms: string) {
+  const made = `${emit.helper('$compiler')}.createSiteQuery(${terms})`;
+  return emit.lift(host.start, made, place, host.lazy);
 }
 
 /**

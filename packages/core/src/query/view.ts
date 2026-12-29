@@ -10,11 +10,10 @@ import { isRelationPair } from '../relation/relation';
 import { hasTargetInPages } from '../relation/target-pages';
 import { getRelationSources } from '../relation/targets';
 import type { Relation, RelationPair } from '../relation/types';
+import type { Table } from '../storage/types';
 import { hasTraitMembership } from '../trait/membership';
-import { $pages, type TablePages } from '../storage/stores';
 import type { ConfigurableTrait, Trait } from '../trait/types';
 import { beginDefer, endDefer } from '../command/buffer';
-import { storageEpoch } from '../trait/trait';
 import { bindKeptParameters, isWorldProjection, selectViewBinding } from '../view/binding';
 import { EntityView } from '../view/entity-view';
 import {
@@ -30,14 +29,12 @@ import { createLookup } from '../view/lookup';
 import { sequenceView, sortByView, sortView } from '../view/ordered-view';
 import type {
   Callback,
-  DenseWalk,
   EntityComparator,
   EntitySource,
   IterationBufferPool,
   IterationBuffers,
   Lookup,
   LookupState,
-  NestedRuns,
   OrderedView,
   SortKeySelector,
   TargetedView,
@@ -53,7 +50,7 @@ import {
   removeTraitsFromView,
 } from './bulk';
 import { ensureSelectionLayout, layoutRuns, layoutWalk, sparseLayout } from './layout';
-import { isQuery, isSelectionModifier } from './query';
+import { createOwnQuery, isQuery, isSelectionModifier } from './query';
 import {
   ensureInlineQuery,
   ensureQueryInstance,
@@ -81,7 +78,7 @@ import {
 } from './target-sources';
 import { IsExcluded } from './terms';
 import { consumeTrackingBatch } from './tracking';
-import { getQueryTables } from './tables';
+import { getQueryTables, readWholeTables } from './tables';
 import type {
   InlineQueryNode,
   Query,
@@ -89,7 +86,6 @@ import type {
   QueryLayout,
   QueryParameter,
   QueryView,
-  SelectionLayout,
   TargetShape,
   TargetSite,
   TargetTerms,
@@ -244,27 +240,46 @@ export function eachMarked(
   return walkKernel(view, callback, kernel, 'marked', tests);
 }
 
+/**
+ * The same for a kernel that walks other views at each row, which gets the tables of each last.
+ * The callback walks where one of them has no whole tables.
+ */
+export function eachNested(
+  view: View,
+  callback: Callback,
+  kernel: Callback | undefined,
+  views: View[],
+  tests?: Trait[]
+) {
+  const inner: Table[][] = [];
+  for (const { query, binding } of views) {
+    const tables = readWholeTables(query, binding);
+    if (tables === undefined) return view.each(callback);
+    inner.push(tables);
+  }
+  return walkKernel(view, callback, kernel, 'columns', tests, inner);
+}
+
 function walkKernel(
   view: View,
   callback: Callback,
   kernel: Callback | undefined,
   rows: 'columns' | 'marked',
   tests: Trait[] | undefined,
-  nested?: NestedRuns
+  inner?: Table[][]
 ) {
   if (kernel !== undefined && view instanceof RowView) {
     const { ctx, binding, pool, query } = view;
     const buffers = takeIterationBuffers(pool, binding);
-    const layout = ensureSelectionLayout(query, binding);
-    const bind = buffers.iterators![rows];
-    if (bind !== undefined && layout.packed && !observesWalk(ctx, binding, buffers)) {
+    const walk = buffers[rows] ?? bindKernelWalk(query, binding, buffers, rows);
+    if (walk !== undefined && !observesWalk(ctx, binding, buffers)) {
+      const layout = binding.layout!;
       if (layout.rows !== ctx.archetypes.revision) layoutRuns(query, layout);
       beginDefer(ctx);
       const runs = layout.runs;
       if (runs !== null) {
-        const walk = (buffers[rows] ??= bind(buffers, binding.stores));
         buffers.tests = tests;
-        buffers.nested = nested;
+        buffers.inner = inner;
         guardWalk(walk, ctx, kernel, runs, buffers);
       }
       endRowWalk(ctx, buffers);
@@ -275,95 +290,16 @@ function walkKernel(
   return view.each(callback);
 }
 
-/**
- * The runs of the queries a kernel walks inside its own rows, each as the columns of its traits,
- * the first row and the end. Nothing moves a row or replaces a column until the walk is over.
- */
-function gatherNestedRuns(world: World, queries: Query<any>[]): NestedRuns | undefined {
-  const lists: unknown[][] = [];
-  let rows = 0;
-  for (const query of queries) {
-    const view = world.query(query) as unknown as View;
-    if (!(view instanceof RowView) || view.query.rowFilter !== null) return;
-    const { binding } = view;
-    const layout = ensureSelectionLayout(view.query, binding);
-    if (!layout.packed || layout.storage !== 'table' || layout.globals !== null) return;
-    layoutRuns(view.query, layout);
-    const list: unknown[] = [];
-    const runs = layout.runs ?? [];
-    for (let r = 0, first = 0; r < runs.length; r += 3) {
-      const start = runs[r + 1];
-      for (const store of binding.stores)
-        list.push((store as unknown as TablePages)[$pages]?.[runs[r]]);
-      list.push(start, start + runs[r + 2] - first);
-      first = runs[r + 2];
-    }
-    if (list.includes(undefined)) return;
-    lists.push(list);
-    rows += layout.count;
-  }
-  return { lists, rows };
-}
-
-/**
- * A walk with a kernel at one place in the code, over a query of its own. The place remembers
- * the walk it last ran, which stays right until rows move, storage changes, an observer is added
- * or another world or system runs it. A walk that finds all that as it was starts at once. A
- * walk inside itself goes the long way, which gives it buffers of its own.
- */
-export function createColumnWalk(
-  query: Query<any>,
-  rows: 'columns' | 'marked',
-  ...inner: Query<any>[]
+/** The walk is bound for a layout of whole rows and goes when the layout does. */
+function bindKernelWalk(
+  query: QueryInstance,
+  binding: ViewBinding,
+  buffers: IterationBuffers,
+  rows: 'columns' | 'marked'
 ) {
-  let root: InlineQueryNode | null = null;
-  let system: ViewBinding['system'] = null;
-  let binding: ViewBinding;
-  let layout: SelectionLayout;
-  let buffers: IterationBuffers;
-  let walk: DenseWalk<void>;
-  let nested: NestedRuns | undefined;
-  return (world: World, callback: Callback, kernel: Callback | undefined, tests?: Trait[]) => {
-    const ctx = world[$internal];
-    if (
-      kernel !== undefined &&
-      ctx !== undefined &&
-      root === ctx.inlineQueries &&
-      system === ctx.system &&
-      binding.walkDepth === 0 &&
-      binding.untracked === ctx.trackingRevision &&
-      binding.epoch === storageEpoch &&
-      layout.rows === ctx.archetypes.revision
-    ) {
-      const { runs } = layout;
-      if (runs === null) return;
-      // The callback can run this place again for another world, which replaces what it remembers.
-      const walked = binding;
-      walked.walkDepth = 1;
-      beginDefer(ctx);
-      buffers.tests = tests;
-      buffers.nested = nested;
-      guardWalk(walk, ctx, kernel, runs, buffers);
-      walked.walkDepth = 0;
-      endDefer(ctx);
-      return;
-    }
-    const view = world.query(query) as unknown as View;
-    root = null;
-    // The callback walks where a query inside has rows the kernel cannot go through.
-    const lists = inner.length && kernel !== undefined ? gatherNestedRuns(world, inner) : undefined;
-    if (inner.length && lists === undefined) return void view.each(callback);
-    walkKernel(view, callback, kernel, rows, tests, lists);
-    const kept = view.binding?.walkBuffers[0]?.[rows];
-    if (ctx === undefined || kept === undefined || view.query.isTracking) return;
-    root = ctx.inlineQueries;
-    system = ctx.system;
-    binding = view.binding;
-    layout = binding.layout!;
-    buffers = binding.walkBuffers[0];
-    walk = kept;
-    nested = lists;
-  };
+  const bind = buffers.iterators![rows];
+  if (bind === undefined || !ensureSelectionLayout(query, binding).packed) return;
+  return (buffers[rows] = bind(buffers, binding.stores));
 }
 
 /**
@@ -742,6 +678,29 @@ function runInlineQuerySlow(
   const query = ensureInlineQuery(ctx, params);
   rememberInlineQuery(ctx, params, query);
   return runQueryInstance(ctx, query, params);
+}
+
+/**
+ * A query walked at one place in the code. The place keeps the view of the world and the system
+ * that ran it last, which stays the same for both. The batch of a tracking query is taken on
+ * every run, so its view is found again.
+ */
+export function createSiteQuery(...parameters: QueryParameter[]) {
+  const query = createOwnQuery(...parameters);
+  let root: InlineQueryNode | null = null;
+  let system: ViewBinding['system'] = null;
+  let kept: View;
+  return (world: World) => {
+    const ctx = world[$internal];
+    if (ctx !== undefined && root === ctx.inlineQueries && system === ctx.system) return kept;
+    const view = world.query(query) as unknown as View;
+    if (ctx !== undefined && !view.query.isTracking) {
+      root = ctx.inlineQueries;
+      system = ctx.system;
+      kept = view;
+    }
+    return view;
+  };
 }
 
 export function query(this: World, ...args: any[]) {

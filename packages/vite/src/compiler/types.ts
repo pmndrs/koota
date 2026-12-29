@@ -39,8 +39,8 @@ export type Definition = {
   tuples?: Map<string, number>;
   /** Typed fields whose default is not written out. Each is a number or a tuple of numbers. */
   typed?: Set<string>;
-  /** The fields kept in typed columns, each with the call that says what it holds. */
-  numeric?: Map<string, string>;
+  /** Typed fields that keep less of a number than they are given. */
+  rounded?: Set<string>;
   /** Other fields whose default is not written out. The trait knows what each holds once made. */
   open?: Set<string>;
   /** Fields that hold an object the schema writes out, each with the members that are numbers. */
@@ -215,11 +215,8 @@ export type Kernel = {
   totals: Map<Variable, string>;
   /** Whether the query filters its rows, which the kernel then takes as words of marks. */
   marked: boolean;
-  /**
-   * The walks written in the body of queries of their own, which the kernel goes through as loops
-   * inside its own. The engine hands it the runs of each.
-   */
-  nested: { query: ESTree.CallExpression; kernel: Kernel; view: ESTree.Node }[];
+  /** The views walked in the body, which the kernel goes through as loops of its own. */
+  nested: (() => string)[];
   /** The traits the callback asks its own entity for, each by the name its marks go by. */
   tests: Map<Definition, { trait: ESTree.Node; name: string }>;
   /**
@@ -272,12 +269,6 @@ export type Compilation = {
    * kernel keeps one in a local while it runs.
    */
   totals: Map<Variable, string>;
-  /**
-   * Written by columns: the queries walked where they are written by a kernel, each with whether
-   * its rows are marked and the queries its kernel walks inside. Queries writes such a query as a
-   * walk of its own.
-   */
-  walked: Map<ESTree.CallExpression, { marked: boolean; nested: ESTree.CallExpression[] }>;
   /** Written by columns: the kernels, which are written once every other change is in. */
   kernels: Kernel[];
 };
