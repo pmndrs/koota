@@ -211,19 +211,13 @@ function getEntities(this: World): Entity[] {
   return getAliveEntities(this[$internal].entityIndex);
 }
 
-/** The forms of world.has other than an entity and a trait. */
+// Keep the less common forms out of world.has so its callers have room to inline it.
 function hasOtherForm(
   ctx: WorldContext,
   target: Entity | Trait | RelationPair | Identifier | IdentifierPair,
-  trait: Trait | RelationPair | Identifier | IdentifierPair | undefined,
-  count: number
+  trait: Trait | RelationPair | Identifier | IdentifierPair | undefined
 ): boolean {
   if (typeof target !== 'number') return hasWorldTrait(ctx, target);
-  // A lone entity is a liveness check. Assertions count the arguments, so a trait that is
-  // undefined by mistake reaches the trait check and throws.
-  if (trait === undefined && (!assertsEnabled || count === 1)) {
-    return isEntityAlive(ctx.entityIndex, target);
-  }
   return hasTrait(ctx, target, trait!);
 }
 
@@ -334,7 +328,9 @@ const worldMethods: ThisType<World> = {
           if (instance === undefined) return false;
           return holdsTrait(ctx, getEntityId(target), instance);
         }
-        return hasOtherForm(ctx, target, trait, arguments.length);
+        // An explicit undefined must reach the trait check and throw.
+        if (typeof target === 'number' && arguments.length === 1) return hasEntity(this, target);
+        return hasOtherForm(ctx, target, trait);
       }
     : function has(
         this: World,
@@ -342,13 +338,12 @@ const worldMethods: ThisType<World> = {
         trait?: Trait | RelationPair | Identifier | IdentifierPair
       ): boolean {
         const ctx = this[$internal];
-        // An entity and a trait is the common form, so it is handled here and the rest is kept out
-        // of this function to leave its callers room to inline it.
+        if (trait === undefined && typeof target === 'number') return hasEntity(this, target);
         if (typeof target === 'number' && typeof trait === 'function') {
           if (ctx.archetypes.rows === sharedRows) return hasSharedTrait(target, trait as Trait);
           return hasIsolatedTrait(ctx, target, trait as Trait);
         }
-        return hasOtherForm(ctx, target, trait, 1);
+        return hasOtherForm(ctx, target, trait);
       },
 
   add(first?: Entity | ConfigurableTrait, ...traits: ConfigurableTrait[]) {

@@ -25,6 +25,22 @@ group(`world-first ${COUNT} @world-first`, () => {
     return { snapshot: result };
   });
 
+  bench('world.has(entity)', function* () {
+    const world = createWorld();
+    const entities = Array.from({ length: COUNT }, () => world.spawn());
+
+    const result = yield () => {
+      let matches = 0;
+      for (let i = 0; i < entities.length; i++) {
+        if (world.has(entities[i])) matches++;
+      }
+      return matches;
+    };
+
+    world.destroy();
+    return { snapshot: result };
+  });
+
   bench('world.set', function* () {
     const world = createWorld();
     const entities = Array.from({ length: COUNT }, () => world.spawn(Position));
