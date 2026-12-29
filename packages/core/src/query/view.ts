@@ -252,7 +252,8 @@ export function eachNested(
   tests?: Trait[]
 ) {
   const inner: Table[][] = [];
-  for (const { query, binding } of views) {
+  for (let i = 0; i < views.length; i++) {
+    const { query, binding } = views[i];
     const tables = readWholeTables(query, binding);
     if (tables === undefined) return view.each(callback);
     inner.push(tables);
@@ -271,7 +272,9 @@ function walkKernel(
   if (kernel !== undefined && view instanceof RowView) {
     const { ctx, binding, pool, query } = view;
     const buffers = takeIterationBuffers(pool, binding);
-    const walk = buffers[rows] ?? bindKernelWalk(query, binding, buffers, rows);
+    // Each is read by its own name, since V8 is slow to read by a name that changes.
+    const bound = rows === 'marked' ? buffers.marked : buffers.columns;
+    const walk = bound ?? bindKernelWalk(query, binding, buffers, rows);
     if (walk !== undefined && !observesWalk(ctx, binding, buffers)) {
       const layout = binding.layout!;
       if (layout.rows !== ctx.archetypes.revision) layoutRuns(query, layout);
