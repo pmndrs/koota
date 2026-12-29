@@ -24,7 +24,6 @@ import {
   findHolders,
   getEntities,
   readLinkCount,
-  readSparseHolders,
   readStorageSizes,
   readStorageStrip,
   type StorageBox,
@@ -135,15 +134,6 @@ export function followLinkCount(world: World, trait: Trait) {
 /** How much each trait churns that koota could make sparse for it. */
 export function followChurn(world: World) {
   return follow(world, churnRevision, readChurn);
-}
-
-/** The sparse traits of the entities in some tables, along a bar of a width from 0 to 1. */
-export function followSparseHolders(world: World, tables: Archetype[], getWidth: () => number) {
-  const getRows = followRows(world, () => tables);
-  return derive(
-    () => [getWidth(), getRows()],
-    (width) => readSparseHolders(world, getEntities(tables), width)
-  );
 }
 
 /** How many entities a query finds. */

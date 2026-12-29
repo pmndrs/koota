@@ -8,9 +8,11 @@ import { Branch } from '../ui/branch';
 import { h } from '../ui/element';
 import { createKeptState } from '../ui/kept-state';
 import { derive } from '../ui/refresh';
-import { Row, RowCount, RowName } from '../ui/row';
+import { Row, RowCount } from '../ui/row';
 import { type Child, each, when } from '../ui/view';
+import { ArchetypeNames } from './archetype-names';
 import styles from './archetype-steps.module.css';
+import { createExpandedTables } from './expanded-tables';
 import { listTreeRows, type Place } from './tree-rows';
 
 /** The last six archetypes that something was in, in the order it first came to them. */
@@ -40,6 +42,7 @@ function followVisited(getCurrent: () => Archetype | null): () => Archetype[] {
 export function ArchetypeSteps(getCurrent: () => Archetype | null): Child {
   const world = getAppWorld();
   const visited = followVisited(getCurrent);
+  const tables = createExpandedTables('step-traits');
   const getRows = derive(
     () => [visited()],
     (archetypes) => listTreeRows<ArchetypeStep>(joinArchetypes(world, archetypes))
@@ -51,7 +54,7 @@ export function ArchetypeSteps(getCurrent: () => Archetype | null): Child {
       getRows,
       ({ node }) => node.archetype,
       // A step is another one once it has another place among the others.
-      (_, live) => when(live, ({ node, place }) => StepRow(node, place, getCurrent))
+      (_, live) => when(live, ({ node, place }) => StepRow(node, place, getCurrent, tables))
     )
   );
 }
@@ -59,18 +62,22 @@ export function ArchetypeSteps(getCurrent: () => Archetype | null): Child {
 function StepRow(
   { archetype, names, children }: ArchetypeStep,
   place: Place | null,
-  getCurrent: () => Archetype | null
+  getCurrent: () => Archetype | null,
+  tables: ReturnType<typeof createExpandedTables>
 ): HTMLElement {
   const { openArchetype } = getNavigation();
   const isCurrent = () => archetype !== null && archetype === getCurrent();
+  // No archetype that an entity is in has this id.
+  const id = archetype?.id ?? 0;
 
   return Row(
     archetype
       ? {
+          tall: true,
           title: getArchetypeTraits(archetype).map(getTraitName).join(', '),
           onclick: () => openArchetype(archetype),
         }
-      : {},
+      : { tall: true },
     Branch({
       levels: place?.levels ?? [],
       isNext: place?.isNext,
@@ -78,10 +85,12 @@ function StepRow(
       isFilled: isCurrent,
       isFaint: archetype === null,
     }),
-    RowName(names.join(' ') || 'No table traits', {
-      soft: true,
-      quiet: () => !isCurrent(),
-      added: place !== null,
+    ArchetypeNames({
+      names,
+      isAdded: place !== null,
+      isQuiet: () => !isCurrent(),
+      open: () => tables.expanded().has(id),
+      onToggle: () => tables.toggle(id),
     }),
     archetype && RowCount(() => archetype.entities.length)
   );

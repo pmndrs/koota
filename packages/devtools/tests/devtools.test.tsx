@@ -928,8 +928,8 @@ describe('Devtools', () => {
     const getRow = (trait: Trait) =>
       screen.getByText(getTraitName(trait)).closest<HTMLElement>('[role=button]')!;
     expect(getRow(Selected).textContent).toMatch(/1$/);
-    // A typed field takes 4 bytes for each of 1024 entity ids.
-    expect(within(getRow(Selected)).getByTitle('Kept by entity id, 4 KB')).toBeTruthy();
+    // The world has an entity too. A typed field takes 4 bytes for each of 1024 entity ids.
+    expect(within(getRow(Selected)).getByTitle('1 of 4 entities, 4 KB')).toBeTruthy();
     // One entity is linked to two others by one relation, and never to more than one by the other.
     expect(getRow(Likes[$internal].trait).textContent).toMatch(/1$/);
     expect(getFact('links').textContent).toBe('links2');

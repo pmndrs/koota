@@ -21,6 +21,6 @@ export function SparseInfo(): Child {
       'A sparse trait is stored by entity, outside of the tables. It is cheap to add and remove, ',
       'but slower to query.'
     ),
-    InfoNote('Purple marks entities that have it.'),
+    InfoNote('Purple is entities that have it, grey is those without.'),
   ]);
 }

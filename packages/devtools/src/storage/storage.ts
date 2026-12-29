@@ -2,7 +2,7 @@ import { $internal, type Entity, type Trait, type World } from '@koota/core';
 import { NO_TARGET } from '@koota/core/src/relation/target-pages';
 import { pickArchetypeGroups, readArchetypeGroups } from '../archetypes/archetype-groups';
 import { type Archetype, readArchetypes } from '../archetypes/archetypes';
-import { createSparseCounter, readSparseCounts } from '../entities/membership';
+import { createSparseCounter } from '../entities/membership';
 import { readSparseSize, readTableSize, sumSizes } from './memory';
 import type { Revision } from '../changes/revision';
 import { getTraitStorage, readTraits } from '../traits/trait-info';
@@ -129,28 +129,6 @@ export function findHolders(
     return held / (end - start);
   });
   return { count, shares };
-}
-
-/**
- * The sparse traits that entities have, the most common first, each with who has it. The entities
- * are gone over once for all of the traits.
- */
-export function readSparseHolders(
-  world: World,
-  entities: readonly Entity[],
-  width: number
-): [Trait, Holders][] {
-  const holders = new Map<Trait, Holders>();
-  const slices = cutEntities(entities, width);
-  slices.forEach(([start, end], slice) => {
-    for (const [trait, held] of readSparseCounts(world, entities, start, end)) {
-      let ofTrait = holders.get(trait);
-      if (!ofTrait) holders.set(trait, (ofTrait = { count: 0, shares: slices.map(() => 0) }));
-      ofTrait.count += held;
-      ofTrait.shares[slice] = held / (end - start);
-    }
-  });
-  return [...holders].sort(([a, inA], [b, inB]) => inB.count - inA.count || a.id - b.id);
 }
 
 /** Whether an entity can have several targets of a relation at once. */

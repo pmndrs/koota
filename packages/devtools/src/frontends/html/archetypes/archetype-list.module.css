@@ -1,121 +1,19 @@
 .table {
-  display: grid;
+  display: flex;
   flex: 1;
+  gap: 6px;
+  align-items: flex-start;
   min-width: 0;
-  grid-template-columns: minmax(0, 1fr) max(32px, 15cqw) calc(var(--digits) * 1ch);
-  column-gap: 6px;
-  align-items: start;
   font-size: var(--text-sm);
 }
 
-/* The word takes the room of the bar and the count, and what more it needs */
-.table.isPassthrough {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-
-.names {
-  display: flex;
-  min-width: 0;
-  padding-block: 3px;
-  color: var(--text-soft);
-  line-height: 17px;
-}
-
-.added::before {
-  content: '+\00a0';
-  color: var(--added);
-}
-
-.label {
-  flex: 1;
-  min-width: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.quiet {
-  color: var(--text-secondary);
-}
-
-.end {
-  display: inline-block;
-  max-width: 100%;
-  box-sizing: border-box;
-  padding-right: 7ch;
-  vertical-align: bottom;
-}
-
-/* The padding reserves room so the control follows even a wrapped name. */
-.control {
-  display: inline-flex;
-  vertical-align: top;
-  width: 0;
-}
-
-.dots {
-  flex: 0 0 2.5ch;
-  letter-spacing: -0.14em;
-  white-space: nowrap;
-}
-
-.more {
-  all: unset;
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 16px;
-  margin: 0 0 1px 6px;
-  border-radius: var(--radius-sm);
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-
-.more:hover,
-.more:focus-visible {
-  background: var(--surface-2);
-  color: var(--text);
-}
-
-/* Beside the count and in line with the first of the names. A short bar stays next to its count */
-.meter {
-  display: flex;
-  justify-content: flex-end;
-  height: 4px;
-  box-sizing: content-box;
-  padding-block: 9.5px;
-}
-
-.count,
 .passthrough {
-  display: flex;
-  align-items: center;
-  height: var(--row-height);
-}
-
-.passthrough {
+  line-height: var(--row-height);
   color: var(--text-muted);
 }
 
 /* The scroll area measures the tree both on its own and beside a page. */
-@container (width < 220px) {
-  .table {
-    grid-template-columns: minmax(0, 1fr) 0 auto;
-    column-gap: 3px;
-  }
-
-  .meter {
-    display: none;
-  }
-
-  .count {
-    grid-column: 3;
-  }
-}
-
 @container (width < 168px) {
-  .count,
   .passthrough {
     display: none;
   }

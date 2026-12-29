@@ -16,6 +16,10 @@
   background: var(--accent);
 }
 
+.sparse > .used {
+  background: var(--sparse);
+}
+
 .level {
   background: var(--text-secondary);
 }

@@ -34,18 +34,14 @@ function describeRows(rows: number, capacity: number) {
   return capacity > rows ? `${text}, ${formatCount(capacity - rows)} spare` : text;
 }
 
-export function countRoom(boxes: StorageBox[]): number {
+function countRoom(boxes: StorageBox[]): number {
   return boxes.reduce((sum, { capacity }) => sum + capacity, 0);
 }
 
-/**
- * A box for each table, as wide as its room and next to the other tables of its kind. Every
- * diagram of the same boxes lines up with the others.
- */
-export function StorageBoxes(
-  strip: () => StorageBox[][],
-  build: (box: () => StorageBox) => Child
-): HTMLElement {
+/** How full every table is: a box for each, as wide as its room and next to those of its kind. */
+export function StorageStrip(): HTMLElement {
+  const strip = followStorageStrip(getAppWorld());
+  const getRoom = once(() => countRoom(strip().flat()));
   return h(
     'span',
     { class: styles.boxes },
@@ -59,18 +55,12 @@ export function StorageBoxes(
           each(
             boxes,
             ({ tables }) => tables.map(({ id }) => id).join(),
-            (_, box) => h('span', { style: { 'flex-grow': () => box().capacity } }, build(box))
+            (_, box) =>
+              h('span', { style: { 'flex-grow': () => box().capacity } }, TableBox(box, getRoom))
           )
         )
     )
   );
-}
-
-/** How full every table is. */
-export function StorageStrip(): HTMLElement {
-  const strip = followStorageStrip(getAppWorld());
-  const getRoom = once(() => countRoom(strip().flat()));
-  return StorageBoxes(strip, (box) => TableBox(box, getRoom));
 }
 
 /**

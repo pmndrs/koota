@@ -15,14 +15,16 @@ interface BarProps {
   capacity: Live<number>;
   /** Cuts the bar into even slices, for several rooms that are too small to tell apart. */
   slices?: number;
+  /** Gives it the color of sparse traits. */
+  isSparse?: boolean;
 }
 
 /** How much of its room a piece of storage uses. It is as large as what it sits in. */
-export function Bar({ used, capacity, slices = 1 }: BarProps): HTMLElement {
+export function Bar({ used, capacity, slices = 1, isSparse }: BarProps): HTMLElement {
   return h(
     'span',
     {
-      class: cx(styles.bar, slices > 1 && styles.sliced),
+      class: cx(styles.bar, slices > 1 && styles.sliced, isSparse && styles.sparse),
       style: { '--slices': slices },
     },
     h('span', {

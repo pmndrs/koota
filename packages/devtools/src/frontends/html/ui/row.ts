@@ -71,21 +71,13 @@ interface PartProps {
 }
 
 interface RowNameProps extends PartProps {
-  /** For a list of names, of which none stands out. */
-  soft?: boolean;
   /** For something with nothing in it. */
   quiet?: Live<boolean>;
-  /** Marks the name as what the row adds to the one above it. */
-  added?: boolean;
 }
 
 export function RowName(name: Child, props: RowNameProps = {}): HTMLElement {
-  const { soft, quiet, added, title } = props;
-  const names = cx(styles.name, {
-    [styles.soft]: soft,
-    [styles.quiet]: quiet,
-    [styles.added]: added,
-  });
+  const { quiet, title } = props;
+  const names = cx(styles.name, { [styles.quiet]: quiet });
   return CutText(name, { class: names, title });
 }
 
@@ -151,29 +143,40 @@ export function RowValue(value: Child, { icon, title }: RowValueProps = {}): HTM
   return h('span', { class: styles.end }, icon, CutText(value, { class: styles.value, title }));
 }
 
-interface RowStackProps extends PartProps {
-  bar?: Child;
-  /** How long the bar is, from 0 to 1. */
-  length?: Live<number>;
-  /** What the bar tells. */
-  title?: Live<string | undefined>;
-}
-
 /** The text of a row with a bar below it. */
-export function RowStack(props: RowStackProps, ...children: Child[]): HTMLElement {
-  const { bar, length = 1, title } = props;
-  const width = map(length, (length) => `max(4px, ${100 * length}%)`);
+export function RowStack({ bar }: { bar: Child }, ...children: Child[]): HTMLElement {
   return h(
     'span',
     { class: styles.stack },
     h('span', { class: styles.line }, ...children),
-    bar && h('span', { class: styles.bar, title }, h('span', { style: { width } }, bar))
+    h('span', { class: styles.bar }, bar)
   );
 }
 
 /** How many of something there are, at the right edge. */
 export function RowCount(count: Child, { title }: PartProps = {}): HTMLElement {
   return h('span', { class: styles.count, title }, shorten(count));
+}
+
+interface RowMeterProps extends PartProps {
+  bar: Child;
+  /** How long the bar is next to those of the other rows, from 0 to 1. */
+  length?: Live<number>;
+  count: Live<number>;
+  /** The most that any row of the list can count. They all leave room for it, so the bars line up. */
+  most: Live<number>;
+}
+
+/** A count at the right edge with a small bar before it. */
+export function RowMeter({ bar, length = 1, count, most, title }: RowMeterProps): HTMLElement {
+  const width = map(length, (length) => `max(4px, ${100 * length}%)`);
+  const digits = map(most, (most) => (most < 1000 ? String(most).length : 4));
+  return h(
+    'span',
+    { class: styles.meter, style: { '--digits': digits }, title },
+    h('span', {}, h('span', { style: { width } }, bar)),
+    RowCount(count)
+  );
 }
 
 /** Controls at the right edge that appear when the row is hovered. Their clicks stay with them. */

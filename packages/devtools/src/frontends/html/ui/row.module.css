@@ -57,15 +57,6 @@
   font-size: var(--text-md);
 }
 
-.soft {
-  font-size: var(--text-sm);
-  color: var(--text-soft);
-}
-
-.added::before {
-  content: '+\00a0';
-}
-
 .icon {
   display: flex;
   justify-content: center;
@@ -82,6 +73,11 @@
   align-items: flex-start;
   height: auto;
   min-height: var(--row-height);
+}
+
+/* Beside the first line */
+.tall > .count {
+  line-height: var(--row-height);
 }
 
 /* In line with the text and not with the bar */
@@ -174,6 +170,40 @@
   font-size: var(--text-sm);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
+}
+
+/* As tall as the first line of a row that has more. A short bar stays next to its count */
+.meter {
+  display: grid;
+  grid-template-columns: max(32px, 15cqw) calc(var(--digits) * 1ch);
+  column-gap: 6px;
+  align-items: center;
+  flex-shrink: 0;
+  height: var(--row-height);
+  margin-left: auto;
+  font-size: var(--text-sm);
+}
+
+.meter > :first-child {
+  display: flex;
+  justify-content: flex-end;
+  height: 4px;
+}
+
+@container (width < 220px) {
+  .meter {
+    grid-template-columns: auto;
+  }
+
+  .meter > :first-child {
+    display: none;
+  }
+}
+
+@container (width < 168px) {
+  .meter {
+    display: none;
+  }
 }
 
 .actions {
