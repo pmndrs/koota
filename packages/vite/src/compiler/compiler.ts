@@ -5,7 +5,7 @@ import type { ESTree, Rolldown } from 'vite';
 import { hoistCallback, keepTotals } from './callbacks.ts';
 import { walkColumns, writeKernels } from './columns.ts';
 import { createEmitter } from './emitter.ts';
-import { changePair, convertForEach, readEntity, readOwnRecords } from './entities.ts';
+import { callDirectly, convertForEach, readOwnRecords } from './entities.ts';
 import { lookupOwners } from './lookups.ts';
 import { declared, learnDefinitions, readModule } from './module.ts';
 import { compileQuery, compileSelection } from './queries.ts';
@@ -25,7 +25,7 @@ export { readSource } from './sources.ts';
  *
  * Each optimization is a file of its own, named as its option. This file only sets their order.
  * The module is read from the top, so a function uses the definitions made above it and the ones
- * it imports. Reads by entity, queries by target and lookups of owners need no world, so they
+ * it imports. Calls by entity, queries by target and lookups of owners need no world, so they
  * wait until every definition is known. Kernels are written last, from the code as every other
  * rewrite left it.
  */
@@ -85,10 +85,7 @@ export async function compileModule(
       enter(node) {
         if (on.spawns) compileSpawns(c, node);
         if (node.type !== 'CallExpression') return;
-        if (on.entities) {
-          readEntity(c, node as unknown as ESTree.CallExpression);
-          changePair(c, node as unknown as ESTree.CallExpression);
-        }
+        if (on.entities) callDirectly(c, node as unknown as ESTree.CallExpression);
         if (on.targets) queryByTarget(c, node as unknown as ESTree.CallExpression);
         if (on.lookups) lookupOwners(c, node as unknown as ESTree.CallExpression);
       },

@@ -274,9 +274,18 @@ A walk whose callback only uses the fields of its records runs as a loop over th
 > [!NOTE]
 > The loop runs when every selected trait is in its tables and nobody observes the ones it writes. Any other walk runs the callback, so writes are still reported.
 
-### Reads by entity
+### Calls by entity
 
-Reading a trait from another entity copies only what the code uses. This applies in every function, not only in systems.
+A method such as `has` takes traits, pairs and entities, and finds out on each call which one it was given. The plugin reads that from the code and calls a function made for it. This applies in every function, not only in systems. For `world.has(entity)` and for the world's own traits, the world has to come from a system, an action or a first parameter typed `World`.
+
+```ts
+world.has(entity) // asks only whether the entity is alive
+entity.has(Shield) // asks only for the trait, as world.has(entity, Shield) does
+entity.has(ChildOf(parent)) // builds no pair
+entity.targetFor(ChildOf)
+```
+
+Reading a trait copies only what the code uses.
 
 ```ts
 entity.get(Stats)!.attack // reads one number and creates no record
@@ -284,6 +293,7 @@ entity.get(Shield)?.block // the same, or undefined without the trait
 entity.get(Position)!.value[0] // reads one element and copies no tuple
 const { x, y } = entity.get(Position)! // reads two fields
 inventory.get(Contains(gold))!.amount // reads relation data without making the pair
+world.get(Time)!.delta // reads one number of the world's own trait
 ```
 
 > [!NOTE]
@@ -361,7 +371,7 @@ koota({ optimize: { queries: { reads: false } } })
 | `queries`       | Makes a query with fixed terms once and gives each walk a compiled walk of its own |
 | `queries.reads` | Infers `R` for a trait a walk only reads                                           |
 | `callbacks`     | Makes a walk's callback once and keeps a running total in a field                  |
-| `entities`      | Reads a record of an entity through the walk's cursor or a reader for the trait    |
+| `entities`      | Calls a function made for what an entity or a world is asked for                   |
 | `spawns`        | Spawns a fixed list of traits without creating configs, and a loop of them at once |
 | `targets`       | Looks up a relation query by its target                                            |
 | `lookups`       | Looks up the owners of a key without a new array each time                         |

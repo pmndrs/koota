@@ -12,7 +12,7 @@ export type Optimizations = {
   reads: boolean;
   /** Make a walk's callback once, and keep a sum it adds to in a field. */
   callbacks: boolean;
-  /** Read a record of an entity through the walk's cursor or a reader made for the trait or relation. */
+  /** Ask an entity or a world through a function made for the form, or the walk's cursor. */
   entities: boolean;
   /** Spawn a fixed list of traits through a function made for them. */
   spawns: boolean;
@@ -250,8 +250,8 @@ export type Compilation = {
    */
   converted: WeakMap<ESTree.CallExpression, boolean>;
   /**
-   * Written by entities: the reads by entity that became reads of the callback's own record.
-   * Columns reads each from its column, and no reader is made for one.
+   * Written by entities and columns: the calls about the entity of a row that the walk answers
+   * from the row itself. No function is made for one.
    */
   projected: WeakSet<Node>;
   /** The spawns and the loops around them that were read, compiled or not. */

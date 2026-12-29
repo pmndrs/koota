@@ -28,7 +28,7 @@ import type { Subscriber } from '../hook/types';
 import { lookupAllIdentifiers, lookupIdentifier } from '../identifier/lookup';
 import { lookupArgumentsScope, lookupScopedKey, lookupScopeStart } from '../identifier/scope';
 import type { Identifier, IdentifierPair } from '../identifier/types';
-import { $held, $internal, $movedRead, $movedSparse, $movedWrite, $read, $write } from '../internal';
+import { $entity, $internal, $movedRead, $movedWrite, $read, $write } from '../internal';
 import { subscribeTransition } from '../machine/hooks';
 import type { Machine, TransitionSubscriber } from '../machine/types';
 import { dropQuerySubscriptions, subscribeEnter, subscribeExit } from '../query/hooks';
@@ -54,7 +54,7 @@ import {
   subscribeTraitRegistered,
 } from '../trait/hooks';
 import { addManyTraits, addOneTrait, addTrait, upsertTrait } from '../trait/add';
-import { getTraitTarget, getTraitTargets, hasTrait } from '../trait/has';
+import { getTraitTarget, getTraitTargets, hasSharedTrait, hasTrait } from '../trait/has';
 import { clearMaskPages, growMaskTables, releaseMaskSlots } from '../trait/mask-table';
 import { releaseSharedRecords } from '../trait/shared-records';
 import { holdsTrait } from '../trait/membership';
@@ -94,10 +94,25 @@ function createWorldWithAllocator(allocator: PageAllocator): World {
   // Every world has the same properties in the same order, so all worlds share one hidden class.
   return Object.create(worldMethods, {
     [$internal]: { value: ctx },
+    [$entity]: { value: getDirectEntity(ctx), writable: true },
     id: { value: id, enumerable: true },
     traits: { value: ctx.traits, enumerable: true },
     entities: { get: getEntities, enumerable: true },
   }) as World;
+}
+
+/** The code the Vite plugin puts in place of world.has(entity). It is no public API. */
+export function hasEntity(world: World, entity: Entity): boolean {
+  return isEntityAlive(world[$internal].entityIndex, entity);
+}
+
+/**
+ * The entity compiled code asks in place of the world. Only a world that shares its rows with the
+ * entity methods has one, and none has while assertions are on, since a world then checks more
+ * than an entity can.
+ */
+function getDirectEntity(ctx: WorldContext): Entity | null {
+  return assertsEnabled || ctx.archetypes.rows !== sharedRows ? null : ctx.worldEntity;
 }
 
 function createWorldContext(allocator: PageAllocator): WorldContext {
@@ -331,17 +346,7 @@ const worldMethods: ThisType<World> = {
         // An entity and a trait is the common form, so it is handled here and the rest is kept out
         // of this function to leave its callers room to inline it.
         if (typeof target === 'number' && typeof trait === 'function') {
-          if (ctx.archetypes.rows === sharedRows) {
-            const page = (target << 8) >>> 18;
-            const held = (trait as EntityAccess)[$held];
-            if (held !== undefined && (trait as EntityAccess)[$movedSparse] !== true) {
-              return held[sharedRows[page][(target << 22) >>> 21]] === true;
-            }
-            const mask = (trait as Trait)[$internal].sharedMask;
-            const byEntity = (mask.table[page][(target << 22) >>> 20] & mask.bit) !== 0;
-            if (byEntity || held === undefined || mask.tables === 0) return byEntity;
-            return held[sharedRows[page][(target << 22) >>> 21]] === true;
-          }
+          if (ctx.archetypes.rows === sharedRows) return hasSharedTrait(target, trait as Trait);
           return hasIsolatedTrait(ctx, target, trait as Trait);
         }
         return hasOtherForm(ctx, target, trait, 1);
@@ -448,14 +453,14 @@ const worldMethods: ThisType<World> = {
     // Destroying is final. A second call finds nothing left to do.
     if (ctx.destroyed) return;
     assertOutsideDefer(ctx, 'world.destroy');
-    clearWorld(ctx, false);
+    clearWorld(this, false);
   },
 
   reset() {
     const ctx = this[$internal];
     assertNotDestroyed(ctx);
     assertOutsideDefer(ctx, 'world.reset');
-    clearWorld(ctx, true);
+    clearWorld(this, true);
   },
 
   query,
@@ -541,7 +546,8 @@ function releaseIsolatedStores(ctx: WorldContext) {
  * Destroys every entity, then drops every trait instance, query and hook. Reset then starts over
  * with a new world entity, as a world that was just created.
  */
-function clearWorld(ctx: WorldContext, recreate: boolean) {
+function clearWorld(world: World, recreate: boolean) {
+  const ctx = world[$internal];
   beginDefer(ctx);
   try {
     ctx.pendingGraphReview = undefined;
@@ -663,6 +669,7 @@ function clearWorld(ctx: WorldContext, recreate: boolean) {
 
     // A destroyed world has no world entity, so it holds no page another world could use.
     ctx.worldEntity = recreate ? spawnWorldEntity(ctx) : null;
+    world[$entity] = getDirectEntity(ctx);
     ctx.destroyed = !recreate;
   } finally {
     endDefer(ctx);
