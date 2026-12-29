@@ -1,0 +1,30 @@
+.stack {
+  position: relative;
+  isolation: isolate;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px);
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+/* What is below the header covers a page that it slides over */
+.page > :last-child {
+  background: var(--bg-panel);
+}
+
+.left {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.under {
+  z-index: -1;
+}

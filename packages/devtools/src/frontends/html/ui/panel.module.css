@@ -1,0 +1,99 @@
+/* The panel is laid out the same in every app, whether or not the app resets this */
+:where(.root, .root *) {
+  box-sizing: border-box;
+}
+
+/* A panel that was closed in a corner opens inside the window and goes back there when it closes */
+.root {
+  --width: var(--panel-width);
+  --height: calc(var(--header-height) + var(--content-height));
+  position: fixed;
+  left: max(0px, min(var(--x), 100vw - var(--width) * var(--scale)));
+  top: max(0px, min(var(--y), 100vh - (var(--height) + 2px) * var(--scale)));
+  z-index: 99999;
+  font-family: var(--font);
+  font-size: var(--text-base);
+  color: var(--text);
+  -webkit-user-select: none;
+  user-select: none;
+  transform: scale(var(--scale));
+  transform-origin: top left;
+}
+
+.panel {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  width: var(--panel-width);
+  height: calc(var(--height) + 2px);
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+
+/* The tabs and the line below them are on one bar, which blends in until a page has scrolled */
+.panel::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: calc(var(--header-height) + var(--title-height));
+  border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
+  background: var(--bg-header);
+  opacity: var(--scrolled, 0);
+  transition: opacity 0.15s;
+}
+
+.closed {
+  --width: 60px;
+  --height: var(--header-height);
+}
+
+.closed .panel {
+  width: max-content;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: var(--header-height);
+  padding: 0 var(--edge);
+  cursor: grab;
+  touch-action: none;
+}
+
+.header:active {
+  cursor: grabbing;
+}
+
+/* Over everything in the panel, and seen while the mouse is on it */
+.corner {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  z-index: 1002;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  width: 16px;
+  height: 16px;
+  padding: 3px;
+  color: var(--text-secondary);
+  opacity: 0;
+  cursor: nwse-resize;
+  touch-action: none;
+  transition: opacity 0.15s;
+}
+
+.panel:hover .corner,
+.corner:active {
+  opacity: 1;
+}
+
+.corner:hover,
+.corner:active {
+  color: var(--text);
+}

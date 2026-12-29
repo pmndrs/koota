@@ -1,0 +1,16 @@
+.input {
+  all: unset;
+  box-sizing: border-box;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 18px;
+  padding: 0 2px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  text-overflow: ellipsis;
+  cursor: text;
+}
+
+.input:focus {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}

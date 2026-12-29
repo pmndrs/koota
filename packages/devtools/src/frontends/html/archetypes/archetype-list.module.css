@@ -1,0 +1,12 @@
+.passthrough {
+  font-size: var(--text-sm);
+  line-height: var(--row-height);
+  color: var(--text-muted);
+}
+
+/* The scroll area measures the tree both on its own and beside a page. */
+@container (width < 168px) {
+  .passthrough {
+    display: none;
+  }
+}

@@ -1,13 +1,21 @@
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { text } from 'node:stream/consumers';
 import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
 import type { DefinitionMeta } from '@koota/core';
 import { walk } from 'estree-walker';
 import { getLocator } from 'locate-character';
 import MagicString from 'magic-string';
-import { parseSync, type EnvironmentModuleNode, type ESTree, type Plugin } from 'vite';
+import {
+  defaultAllowedOrigins,
+  parseSync,
+  type EnvironmentModuleNode,
+  type ESTree,
+  type Plugin,
+} from 'vite';
 import { kootaImports } from './imports.ts';
 import type { Optimizations, Source } from './compiler/types.ts';
+import { findRunningEditor, openEditorLink } from './running-editor.ts';
 
 type BeforeReloadEvent = CustomEvent<{
   url: string;
@@ -95,6 +103,16 @@ export function koota({
       server.environments.client.hot.on('koota:reload', (_, client) => {
         client.send({ type: 'full-reload', path: '*' });
       });
+      // The devtools ask which editor is open, and post the link of a source to open it there.
+      server.middlewares.use(`${server.config.base}__koota-editor`, async (req, res) => {
+        if (req.method !== 'POST') return res.end(await findRunningEditor());
+        // Another site must not open files through the dev server.
+        const { origin = '', host } = req.headers;
+        const isOwn = defaultAllowedOrigins.test(origin) || origin.split('://')[1] === host;
+        if (!isOwn) res.statusCode = 403;
+        else res.statusCode = (await openEditorLink(await text(req))) ? 204 : 400;
+        res.end();
+      });
     },
     resolveId(id) {
       if (id === 'virtual:koota-vite-client')
@@ -156,9 +174,11 @@ export function koota({
       const uses =
         optimize &&
         /\.(?:get|has|targetFor|query|queryFirst|lookupAll|spawn|add|remove)\(/.test(code);
-      if (!code.includes('koota') && !uses && !(hmr && (active || code.includes('.on')))) return;
+      const touches = hmr && /koota|\.(?:get|set|upsert|changed|spawn|add|remove)\(/.test(code);
+      if (!code.includes('koota') && !uses && !touches && !(hmr && (active || code.includes('.on'))))
+        return;
 
-      const program = this.parse(code, optimize ? { range: true, preserveParens: false } : undefined);
+      const program = this.parse(code, { range: true, preserveParens: false });
       const imports = kootaImports(program);
       const output = new MagicString(code);
       let scope = '__koota';
@@ -218,6 +238,10 @@ export function koota({
           }
         );
         if (kind) activeModules.set(id, kind);
+      }
+      if (touches) {
+        const { reportEffects } = await import('./effects.ts');
+        reportEffects(output, program, imports.name);
       }
       const text = output.toString();
       if (this.environment.mode === 'dev' && readFrom.has(id)) {

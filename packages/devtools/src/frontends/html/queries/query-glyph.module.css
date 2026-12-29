@@ -1,0 +1,8 @@
+.glyph {
+  display: flex;
+  color: var(--query);
+}
+
+.quiet {
+  color: var(--text-secondary);
+}

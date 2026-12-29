@@ -12,6 +12,7 @@ import { Controls } from '../../input/traits';
 import { Transform } from '../../motion/traits';
 import { IsPlayer } from '../../player/traits';
 import { ExplosionParticles } from './explosion-particles';
+import { Highlight, InspectPointer, useHighlightOpacity, useInspect } from './highlight';
 import { attachKeyboard } from '../keyboard';
 import { renderFrame } from '../schedule';
 import { SceneObject } from '../traits';
@@ -29,6 +30,7 @@ export function Revade() {
       <ambientLight intensity={0.2} />
       <directionalLight position={[10, 10, 10]} intensity={0.4} />
       <Frameloop />
+      <InspectPointer />
       <PlayerShip />
       <Enemies />
       <Bullets />
@@ -52,6 +54,7 @@ function PlayerShip() {
   return (
     <EntityGroup entity={player}>
       <Player entity={player} />
+      <Highlight entity={player} radius={1.1} />
     </EntityGroup>
   );
 }
@@ -59,7 +62,8 @@ function PlayerShip() {
 function Enemies() {
   return useQuery(IsEnemy, Transform).map((enemy) => (
     <EntityGroup key={enemy} entity={enemy}>
-      <Enemy />
+      <Enemy entity={enemy} />
+      <Highlight entity={enemy} radius={1} />
     </EntityGroup>
   ));
 }
@@ -67,12 +71,20 @@ function Enemies() {
 function Bullets() {
   return useQuery(Bullet, Transform).map((bullet) => (
     <EntityGroup key={bullet} entity={bullet}>
-      <mesh scale={0.2}>
-        <sphereGeometry />
-        <meshBasicMaterial color="red" wireframe />
-      </mesh>
+      <BulletMesh entity={bullet} />
+      <Highlight entity={bullet} radius={0.5} />
     </EntityGroup>
   ));
+}
+
+function BulletMesh({ entity }: { entity: Entity }) {
+  const opacity = useHighlightOpacity(entity);
+  return (
+    <mesh scale={0.2}>
+      <sphereGeometry />
+      <meshBasicMaterial color="red" wireframe transparent opacity={opacity} />
+    </mesh>
+  );
 }
 
 function Explosions() {
@@ -97,17 +109,22 @@ function EntityGroup({ entity, children }: { entity: Entity; children: ReactNode
     },
     [entity]
   );
-  return <group ref={attach}>{children}</group>;
+  return (
+    <group ref={attach} {...useInspect(entity)}>
+      {children}
+    </group>
+  );
 }
 
 function Player({ entity }: { entity: Entity }) {
   const controls = useTrait(useWorld(), Controls);
   const shield = useHas(entity, IsShieldVisible);
+  const opacity = useHighlightOpacity(entity);
   return (
     <>
       <mesh>
         <boxGeometry />
-        <meshBasicMaterial color="orange" wireframe />
+        <meshBasicMaterial color="orange" wireframe transparent opacity={opacity} />
       </mesh>
       {controls && (controls.x !== 0 || controls.y !== 0) && <Thruster />}
       {shield && (
@@ -138,9 +155,10 @@ function Thruster() {
   );
 }
 
-function Enemy() {
+function Enemy({ entity }: { entity: Entity }) {
   const mesh = useRef<Mesh>(null);
   const progress = useRef(0);
+  const opacity = useHighlightOpacity(entity);
   useFrame((_, delta) => {
     if (!mesh.current) return;
     progress.current = Math.min(progress.current + delta * 2, 1);
@@ -149,7 +167,7 @@ function Enemy() {
   return (
     <mesh ref={mesh}>
       <dodecahedronGeometry />
-      <meshBasicMaterial color="white" wireframe />
+      <meshBasicMaterial color="white" wireframe transparent opacity={opacity} />
     </mesh>
   );
 }

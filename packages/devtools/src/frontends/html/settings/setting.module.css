@@ -1,0 +1,24 @@
+/* The text lines up with other values, and the box of the input is around it */
+.input {
+  display: flex;
+  width: 40px;
+  margin: 0 -2px 0 auto;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.input input:not(:focus) {
+  background: none;
+  color: var(--text-secondary);
+}
+
+/* The row that turns into the input */
+div:has(> .input) {
+  cursor: text;
+}
+
+.switch {
+  display: flex;
+  margin-left: auto;
+}

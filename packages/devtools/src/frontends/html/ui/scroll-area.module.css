@@ -1,0 +1,42 @@
+/* As tall as what holds it leaves over, or as its content where that is less */
+.root {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  /* For what takes a share of the width, however deep it is in there */
+  container-type: inline-size;
+}
+
+.viewport {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+
+.content {
+  padding-bottom: var(--below, 0);
+}
+
+.thumb {
+  position: absolute;
+  top: 0;
+  right: 1px;
+  width: 6px;
+  border-radius: 3px;
+  background: var(--surface-2);
+  opacity: 0;
+  touch-action: none;
+  transition: opacity 0.15s;
+}
+
+.root:hover .thumb,
+.thumb:active {
+  opacity: 1;
+}
+
+.thumb:hover {
+  background: var(--surface-3);
+}

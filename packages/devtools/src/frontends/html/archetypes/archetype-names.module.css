@@ -1,0 +1,67 @@
+/* As tall as the row while on one line, and closer together on more */
+.names {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  --line: min(17px, var(--row-height));
+  padding-block: calc((var(--row-height) - var(--line)) / 2);
+  font-size: var(--text-sm);
+  line-height: var(--line);
+}
+
+.added::before {
+  content: '+\00a0';
+  color: var(--added);
+}
+
+.label {
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.quiet {
+  color: var(--text-secondary);
+}
+
+.end {
+  display: inline-block;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding-right: 7ch;
+  vertical-align: bottom;
+}
+
+/* The padding reserves room so the control follows even a wrapped name. */
+.control {
+  display: inline-flex;
+  vertical-align: top;
+  width: 0;
+}
+
+.dots {
+  flex: 0 0 2.5ch;
+  letter-spacing: -0.14em;
+  white-space: nowrap;
+}
+
+.more {
+  all: unset;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: calc(var(--line) - 1px);
+  margin: 0 0 1px 6px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.more:hover,
+.more:focus-visible {
+  background: var(--surface-2);
+  color: var(--text);
+}

@@ -1,7 +1,7 @@
 ---
 title: React
 description: Using Koota with React
-nav: 11
+nav: 12
 ---
 
 Koota comes with React hooks and components in `koota/react`. Components read the world through hooks and rerender when what they read changes.

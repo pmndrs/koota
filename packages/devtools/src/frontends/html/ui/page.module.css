@@ -1,0 +1,108 @@
+.header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: var(--title-height);
+  padding: 0 var(--edge) 2px;
+}
+
+.prompt {
+  font-size: var(--text-md);
+  color: var(--text-muted);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.view {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.content {
+  padding-top: 5px;
+}
+
+/* In the middle of a panel that is wider */
+.narrow {
+  width: 100%;
+  max-width: 320px;
+  margin-inline: auto;
+}
+
+.actions {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.actions + .actions {
+  margin-left: 0;
+}
+
+.facts {
+  display: flex;
+  gap: 3px;
+  padding: 0 var(--edge) 3px;
+  white-space: nowrap;
+}
+
+.fact {
+  flex: 1 0 auto;
+  padding: 3px 6px;
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+
+.plain {
+  padding: 5px 0 0;
+  background: none;
+}
+
+/* The last one gives way when there is little room */
+.fact:last-child {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.factLabel {
+  font-size: var(--text-2xs);
+  line-height: 11px;
+  color: var(--text-secondary);
+}
+
+.factValue {
+  display: block;
+  font-size: var(--text-sm);
+  line-height: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.section {
+  padding-bottom: 2px;
+}
+
+/* Below another section, and as wide as what is in it */
+.section + .section::before {
+  content: '';
+  display: block;
+  height: 1px;
+  margin: 0 var(--edge) 2px;
+  background: var(--border);
+}
+
+.label {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}

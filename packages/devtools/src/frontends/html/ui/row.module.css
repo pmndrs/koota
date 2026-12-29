@@ -1,0 +1,241 @@
+.row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--row-height);
+  /* A name keeps half of the page, however deep it is */
+  --inset: min(var(--level) * var(--indent), 50cqw);
+  padding: 0 var(--edge) 0 calc(var(--edge) + var(--inset));
+  white-space: nowrap;
+  cursor: default;
+  outline: none;
+  transition: background-color 0.1s;
+}
+
+.tree {
+  background: repeating-linear-gradient(
+      90deg,
+      transparent 0 6px,
+      var(--guide) 6px 7px,
+      transparent 7px var(--indent)
+    )
+    var(--edge) 0 / var(--inset) 100% no-repeat;
+}
+
+/* Apart from the row after them */
+.inside {
+  padding-bottom: 4px;
+}
+
+.clickable {
+  cursor: pointer;
+}
+
+/* A row that leads to a page, or one of a list that opens in place */
+.clickable:not([aria-expanded]):hover,
+.clickable:focus-visible,
+.lightsUp:hover {
+  background-color: var(--surface-1);
+}
+
+/* The arrow and the grey text of a row that opens in place lighten, which is all that a title does */
+.clickable[aria-expanded]:hover,
+.clickable[aria-expanded]:focus-visible {
+  --text-secondary: var(--text);
+  --text-muted: var(--text);
+}
+
+.active {
+  background-color: var(--surface-2);
+}
+
+.disabled > * {
+  opacity: 0.4;
+}
+
+.name {
+  font-size: var(--text-md);
+}
+
+.icon {
+  display: flex;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 12px;
+  color: var(--text-secondary);
+}
+
+.wide {
+  width: 21px;
+}
+
+.tall {
+  align-items: flex-start;
+  height: auto;
+  min-height: var(--row-height);
+}
+
+/* Beside the first line */
+.tall > .count {
+  line-height: var(--row-height);
+}
+
+/* In line with the text and not with the bar */
+.tall > .icon {
+  height: 14px;
+  margin-top: 4px;
+  align-items: center;
+}
+
+.stack {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  padding-block: 4px 5px;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 14px;
+}
+
+.line .name {
+  flex: 1;
+  line-height: 14px;
+}
+
+/* A detail stays with the name it is about */
+.line .name:has(+ .meta) {
+  flex: 0 1 auto;
+}
+
+.stack .count {
+  line-height: 14px;
+}
+
+/* Easier to point at than the thin line it shows */
+.bar {
+  display: flex;
+  box-sizing: content-box;
+  height: 4px;
+  padding-block: 5px 2px;
+}
+
+.meta {
+  flex-shrink: 0;
+  padding: 1px 4px;
+  font-size: var(--text-2xs);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* With nothing after it, a detail can be long */
+.meta:last-child {
+  flex-shrink: 1;
+}
+
+.key {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+/* A long value or detail is cut before the name in front of it, which dots appear on as soon as it
+   gives up any part of a pixel */
+.end,
+.meta.yields {
+  flex-shrink: 1000000;
+  min-width: 0;
+}
+
+.end {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.value {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.count {
+  flex-shrink: 0;
+  margin-left: auto;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* As tall as the first line of a row that has more. A short bar stays next to its count */
+.meter {
+  display: grid;
+  grid-template-columns: max(32px, 15cqw) calc(var(--digits) * 1ch);
+  column-gap: 6px;
+  align-items: center;
+  flex-shrink: 0;
+  height: var(--row-height);
+  margin-left: auto;
+  font-size: var(--text-sm);
+}
+
+.meter > :first-child {
+  display: flex;
+  justify-content: flex-end;
+  height: 4px;
+}
+
+@container (width < 220px) {
+  .meter {
+    grid-template-columns: auto;
+  }
+
+  .meter > :first-child {
+    display: none;
+  }
+}
+
+@container (width < 168px) {
+  .meter {
+    display: none;
+  }
+}
+
+.actions {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+/* They stay for as long as something is open at one of them */
+.row:hover .actions,
+.actions:focus-within,
+.actions:has([aria-expanded='true']) {
+  opacity: 1;
+}
+
+/* A list beside a page can have room for names only */
+@container pane (width < 188px) {
+  .row:has(> .name) > :not(.name),
+  .line > .count {
+    display: none;
+  }
+}
+
+/* For something with nothing in it */
+.quiet {
+  color: var(--text-secondary);
+}
+
+.divider {
+  height: 1px;
+  margin: 4px var(--edge);
+  background: var(--border);
+}

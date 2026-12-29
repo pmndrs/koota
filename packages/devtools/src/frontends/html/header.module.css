@@ -1,0 +1,12 @@
+.tabs {
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tabs > button {
+  padding: 3px 5px;
+  border-radius: var(--radius-md);
+}

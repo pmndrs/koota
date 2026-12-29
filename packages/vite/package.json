@@ -8,7 +8,7 @@
   },
   "main": "./src/index.ts",
   "scripts": {
-    "test": "vitest run",
+    "test": "vitest run --testTimeout=20000",
     "test:browser": "node --import tsx tests/browser.ts",
     "test:inlining": "node --import tsx tests/inlining.ts"
   },

@@ -1,0 +1,17 @@
+.chevron {
+  flex-shrink: 0;
+  transition: transform 0.15s;
+}
+
+.open {
+  transform: rotate(90deg);
+}
+
+/* Behind the arrow of the section, which has the same place */
+.nested {
+  color: var(--text-muted);
+}
+
+.accent {
+  color: var(--accent);
+}
