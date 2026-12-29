@@ -1,4 +1,4 @@
-import { readArchetypeId } from '../archetype/row-pages';
+import { readArchetypeId } from '../archetype/entity-rows';
 import { sharedRows } from '../archetype/space';
 import { assertsEnabled } from '../build-flags';
 import { compileFunction } from '../compile-function';

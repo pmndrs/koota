@@ -1,6 +1,6 @@
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { compileRowLookup } from '../archetype/row-pages';
+import { compileRowLookup } from '../archetype/entity-rows';
 import { compileFunction } from '../compile-function';
 import { $internal } from '../internal';
 import { createInitializer, createRowWriter, createLocatedAccessors, noop } from './accessors';
@@ -22,8 +22,7 @@ import type { Column, ColumnSet, Schema, StoreType, TableAccessors } from './typ
  */
 export function createTableAccessors(schema: Schema, type: StoreType): TableAccessors {
   // A schema trait finds its row inside the compiled accessor, so a read is one call. The index
-  // it is given is the entity id, which the entity's page of rows turns into an archetype and a
-  // row.
+  // it is given is the entity id, which the entity's rows turn into an archetype and a row.
   const located =
     type === 'soa'
       ? createLocatedAccessors(schema, locateByEntity(schema, 'ctx.archetypes.rows'))

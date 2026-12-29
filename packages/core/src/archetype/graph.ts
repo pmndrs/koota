@@ -1,17 +1,12 @@
 import { insertTrait } from '../trait/registry';
-import { growPageTable } from '../entity/page-table';
 import { listeners } from '../hook/hook';
 import type { TraitInstance } from '../trait/types';
 import { addMarkColumns } from './marks';
-import { claimArchetypeId, createArchetype, EMPTY_ROW_PAGE } from './space';
+import { claimArchetypeId, createArchetype } from './space';
 import type { Archetype, ArchetypeGraph, ArchetypeSpace } from './types';
 
-/**
- * A graph for a world in the space given. The world has leased entity pages up to the limit, and
- * the space's rows are made to cover them.
- */
-export function createArchetypeGraph(space: ArchetypeSpace, pageLimit: number): ArchetypeGraph {
-  growPageTable(space.rows, pageLimit, EMPTY_ROW_PAGE);
+/** A graph for a world in the space given, before the world has leased an entity page. */
+export function createArchetypeGraph(space: ArchetypeSpace): ArchetypeGraph {
   // The world's first archetype holds the entities without a table trait. It has an id of its
   // own, since id 0 means an entity has not been given a row.
   const root = createArchetype(claimArchetypeId(space), [], []);

@@ -1,5 +1,4 @@
-import { getEntityId, PAGE_SIZE } from '../entity/handle';
-import { growPageTable } from '../entity/page-table';
+import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { $pages, type TablePages } from '../storage/stores';
 import { compileRowSwap, copySharedRow, reserveArchetypeColumns } from '../storage/table';
@@ -7,8 +6,7 @@ import { nextCapacity } from '../storage/table-columns';
 import type { NumericColumn } from '../storage/types';
 import type { TraitInstance } from '../trait/types';
 import { carryMarks, clearMarks, growMarks, swapMarks } from './marks';
-import { readArchetypeId, readRow } from './row-pages';
-import { EMPTY_ROW_PAGE } from './space';
+import { readArchetypeId, readRow } from './entity-rows';
 import type { Archetype, ArchetypeGraph } from './types';
 
 /**
@@ -17,12 +15,6 @@ import type { Archetype, ArchetypeGraph } from './types';
  * of an archetype stay adjacent: a new row goes at the end and the last row fills one that is
  * vacated.
  */
-
-/** A reused page can fill a hole below the world's highest page. */
-export function initRowPage(graph: ArchetypeGraph, page: number) {
-  growPageTable(graph.rows, page + 1, EMPTY_ROW_PAGE);
-  graph.rows[page] = new Uint32Array(PAGE_SIZE * 2);
-}
 
 /** The archetype an entity is in. A dying entity reads as the one its row still waits in. */
 export /* @inline */ function getArchetype(graph: ArchetypeGraph, entity: Entity): Archetype {
@@ -87,7 +79,7 @@ function removeRow(graph: ArchetypeGraph, archetype: Archetype, row: number) {
   if (row !== last) {
     entities[row] = moved;
     const eid = getEntityId(moved);
-    graph.rows[eid >>> 10][((eid & 1023) << 1) + 1] = row;
+    graph.rows.at[(eid << 1) + 1] = row;
     if (set.columns.length !== 0) (set.swap ?? compileRowSwap(set, id))(last, row);
   }
   const { clears, clearStores } = set;
@@ -107,8 +99,8 @@ export function placeRow(
   eid: number
 ): number {
   const row = appendRow(archetype, entity);
-  const rows = graph.rows[eid >>> 10];
-  const slot = (eid & 1023) << 1;
+  const rows = graph.rows.at;
+  const slot = eid << 1;
   rows[slot] = archetype.id;
   rows[slot + 1] = row;
   graph.revision++;
@@ -130,8 +122,8 @@ export function moveRow(
   shared: Archetype,
   search: boolean
 ): number {
-  const rows = graph.rows[eid >>> 10];
-  const slot = (eid & 1023) << 1;
+  const rows = graph.rows.at;
+  const slot = eid << 1;
   const from = rows[slot];
   const old = rows[slot + 1];
   const to = target.id;
@@ -158,13 +150,12 @@ export function placeRows(
   count: number
 ) {
   const { id, entities } = archetype;
-  const pages = graph.rows;
+  const rows = graph.rows.at;
   const first = entities.length;
   for (let i = 0; i < count; i++) {
     const entity = listed[from + i];
     const eid = getEntityId(entity);
-    const rows = pages[eid >>> 10];
-    const slot = (eid & 1023) << 1;
+    const slot = eid << 1;
     rows[slot] = id;
     rows[slot + 1] = first + i;
     entities.push(entity);
@@ -243,8 +234,8 @@ export function releaseDyingRow(graph: ArchetypeGraph, entity: Entity) {
 
 /** A destroyed entity gives up its row in the archetype given, which is the one it is in. */
 export function releaseRow(graph: ArchetypeGraph, archetype: Archetype, eid: number) {
-  const rows = graph.rows[eid >>> 10];
-  const slot = (eid & 1023) << 1;
+  const rows = graph.rows.at;
+  const slot = eid << 1;
   removeRow(graph, archetype, rows[slot + 1]);
   rows[slot] = 0;
   rows[slot + 1] = 0;
@@ -256,11 +247,10 @@ export function releaseRows(graph: ArchetypeGraph, archetype: Archetype, first: 
   const { id, entities } = archetype;
   const count = entities.length;
   if (first >= count) return;
-  const pages = graph.rows;
+  const rows = graph.rows.at;
   for (let i = first; i < count; i++) {
     const eid = getEntityId(entities[i]);
-    const rows = pages[eid >>> 10];
-    const slot = (eid & 1023) << 1;
+    const slot = eid << 1;
     rows[slot] = 0;
     rows[slot + 1] = 0;
   }

@@ -1,4 +1,4 @@
-import { compileRowAt } from '../archetype/row-pages';
+import { compileRowLookup } from '../archetype/entity-rows';
 import { assertsEnabled } from '../build-flags';
 import { compileFunction } from '../compile-function';
 import { ENTITY_ID_MASK } from '../entity/handle';
@@ -260,7 +260,7 @@ function ensureLookupFactory(
     ${canMove ? 'if (state.moved) return renew(view, entity);' : ''}
     ${assertsEnabled ? 'if (!view.has(entity)) throw memberError(entity);' : ''}
     ${sparse ? `var pg = ${page}, off = ${offset};` : ''}
-    ${tables ? `var w = rows[${sparse ? 'pg' : page}]; ${compileRowAt('w', sparse ? 'off' : offset)}` : ''}
+    ${tables ? compileRowLookup('rows', `entity & ${ENTITY_ID_MASK}`, 'ta', 'row') : ''}
     ${checks.join('\n    ')}
     ${told.length === 0 ? '' : `if (${told.map((t) => `i${t}.watched`).join(' || ')}) return watch(entity${place});`}
     ${plain.join('\n    ')}

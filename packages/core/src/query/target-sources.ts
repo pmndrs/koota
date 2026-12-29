@@ -1,4 +1,4 @@
-import { readArchetypeId } from '../archetype/row-pages';
+import { readArchetypeId } from '../archetype/entity-rows';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { findRelationSources } from '../relation/targets';

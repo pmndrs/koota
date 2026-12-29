@@ -1,13 +1,8 @@
 import { grantTableAccess } from '../storage/entity-access';
 import { createColumnSet, createTableStore, dropColumns, padTableStore } from '../storage/table';
 import type { Trait, TraitInstance } from '../trait/types';
+import { clearRowPage, type EntityRows } from './entity-rows';
 import type { Archetype, ArchetypeGraph, ArchetypeSpace, TraitTable } from './types';
-
-/**
- * The page of rows for an entity page nothing has been placed on. Always reads as 0. Never write
- * to it directly.
- */
-export const EMPTY_ROW_PAGE: Uint32Array = new Uint32Array(2048);
 
 export function createArchetype(id: number, words: number[], instances: TraitInstance[]): Archetype {
   return {
@@ -32,14 +27,19 @@ export function createArchetype(id: number, words: number[], instances: TraitIns
 
 /** A space with no archetypes yet. Id 0 holds one with no traits, which answers for no row. */
 export function createArchetypeSpace(): ArchetypeSpace {
-  return { byId: [createArchetype(0, [], [])], free: [], rows: [], tables: new Map() };
+  return {
+    byId: [createArchetype(0, [], [])],
+    free: [],
+    rows: { at: new Uint32Array(0) },
+    tables: new Map(),
+  };
 }
 
 /** The space of every world whose entities carry methods. */
 export const sharedSpace: ArchetypeSpace = /* @__PURE__ */ createArchetypeSpace();
 
 /** Its rows, which an entity method reads directly. */
-export const sharedRows: Uint32Array[] = sharedSpace.rows;
+export const sharedRows: EntityRows = sharedSpace.rows;
 
 /**
  * The table a table trait has in a space, made the first time a world of the space registers the
@@ -92,5 +92,5 @@ export function releaseArchetypes(graph: ArchetypeGraph, ownedPages: number[]) {
   }
   for (let i = 0; i < graph.retired.length; i++) space.free.push(graph.retired[i]);
   graph.retired.length = 0;
-  for (const page of ownedPages) space.rows[page] = EMPTY_ROW_PAGE;
+  for (const page of ownedPages) clearRowPage(space.rows, page);
 }

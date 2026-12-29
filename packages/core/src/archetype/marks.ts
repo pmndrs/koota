@@ -124,8 +124,8 @@ export function growMarks(archetype: Archetype) {
 
 /** Marks the row of an entity that gained the trait. */
 export function markRow(marks: RowMarks, eid: number) {
-  const ids = marks.rows[eid >>> 10];
-  const slot = (eid << 22) >>> 21;
+  const ids = marks.rows.at;
+  const slot = eid << 1;
   const archetype = marks.byId[ids[slot]];
   const markSlot = marks.slot;
   const row = ids[slot + 1];
@@ -141,8 +141,8 @@ export function markRow(marks: RowMarks, eid: number) {
 
 /** Clears the mark on the row of an entity that lost the trait. */
 export function unmarkRow(marks: RowMarks, eid: number) {
-  const ids = marks.rows[eid >>> 10];
-  const slot = (eid << 22) >>> 21;
+  const ids = marks.rows.at;
+  const slot = eid << 1;
   const archetype = marks.byId[ids[slot]];
   const markSlot = marks.slot;
   const row = ids[slot + 1];
