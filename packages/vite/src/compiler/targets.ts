@@ -30,26 +30,20 @@ export function queryByTarget({ module, emit }: Compilation, call: ESTree.CallEx
   const [target] = pair.arguments;
   if (/^(SpreadElement|SequenceExpression|Literal)$/.test(target.type)) return;
   const relation = pair.callee.name;
-  if (module.runsEarly(call as unknown as Node)) return;
   // The parameter carries the prefix, so it hides no trait or relation of the module.
   const held = `${emit.prefix}Target`;
   const terms = args.map((term) => (term === pair ? `${relation}(${held})` : emit.text(term)));
-  // It is made where the last thing it names is ready.
-  let ready = module.readyAt.get(relation) ?? module.start;
-  let waits = module.late.has(relation);
+  const names = [relation];
   for (const term of args) {
     if (term === pair) continue;
     walk(term as unknown as Node, {
       enter(node) {
-        if (node.type !== 'Identifier') return;
-        ready = Math.max(ready, module.readyAt.get(node.name) ?? 0);
-        waits ||= module.late.has(node.name);
+        if (node.type === 'Identifier') names.push(node.name);
       },
     });
   }
-  if (waits) return;
-  const site = emit.lift(
-    ready,
+  const site = emit.declare(
+    module.readyAt(names),
     `${emit.helper('$compiler')}.createTargetQuery((${held}) => [${terms.join(', ')}], ${name === 'queryFirst'}${args.length === 1 ? `, ${relation}` : ''})`
   );
   emit.output.overwrite(call.start, target.start, `${site}(${callee.object.name}, `);

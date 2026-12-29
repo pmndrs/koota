@@ -175,8 +175,8 @@ it('makes no pair for a target that is a name or a field', async () => {
   for (const optimize of [false, true]) {
     const { app, code } = await compileWith(core)(source, undefined, optimize);
     // The walk names its read twice, once in the loop over columns.
-    const readers = new Set(code.match(/__koota\d+ = \S*createPairReader\(/g));
-    expect(readers.size).toBe(optimize ? 1 : 0);
+    const readers = code.match(/createPairReader\(/g) ?? [];
+    expect(readers).toHaveLength(optimize ? 1 : 0);
     const world = core.createWorld();
     const target = world.spawn();
     const from = world.spawn(app.Link(target, { cost: 4 }));
@@ -196,7 +196,7 @@ it('makes no pair for a target that is a name or a field', async () => {
   }
 });
 
-it('leaves a read of a pair as written where it can run before its reader is made', async () => {
+it('reads a pair the same in an import cycle, before its module has run', async () => {
   const core = await import('@koota/core');
   const files = {
     'traits.ts': `

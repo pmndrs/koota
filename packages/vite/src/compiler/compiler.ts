@@ -40,7 +40,7 @@ export async function compileModule(
   on: Optimizations,
   read: ReadSource
 ) {
-  const module = await readModule(context, id, program, output.original, imports, read);
+  const module = await readModule(context, id, program, imports, read);
   const emit = createEmitter(output, prefix);
   const c: Compilation = {
     module,
@@ -55,14 +55,17 @@ export async function compileModule(
     kernels: [],
   };
 
-  const takesWorld = (run: Run, name: string) =>
-    module.worldFunctions.has(name) && !run.async && !run.generator;
+  // A function typed to take a World is read as a system is, with no system() around it.
+  const compileTyped = (run: Run, name: string, start: number) => {
+    const world = module.worldParameters.get(name);
+    if (!world || run.async || run.generator) return;
+    const param = run.params.find((p) => p.type === 'Identifier' && p.name === world);
+    if (param) compileFunction(c, run, true, start, param);
+  };
   for (const statement of program.body) {
     const declaration = declared(statement as unknown as Node) as unknown as
       ESTree.Function | undefined;
-    // A function typed to take a World is read as a system is, with no system() around it.
-    if (declaration?.id && takesWorld(declaration, declaration.id.name))
-      compileFunction(c, declaration, true, statement.start, true);
+    if (declaration?.id) compileTyped(declaration, declaration.id.name, statement.start);
     if (
       statement.type === 'ExportDefaultDeclaration' &&
       statement.declaration.type === 'CallExpression'
@@ -73,13 +76,12 @@ export async function compileModule(
     for (const { id, init } of node.declarations) {
       if (!init || id.type !== 'Identifier') continue;
       const run = init.type === 'ArrowFunctionExpression' || init.type === 'FunctionExpression';
-      if (run && takesWorld(init, id.name)) compileFunction(c, init, true, statement.start);
+      if (run) compileTyped(init, id.name, statement.start);
       else compileFactory(c, init, statement.start);
     }
     learnDefinitions(module, node, statement.end);
   }
-  // What these call is made where its traits are ready. A use that can run before that is left
-  // as written.
+  // What these call is declared, so code that runs before its traits are ready can call it too.
   if (!/\beval\b/.test(output.original)) {
     walk(module.ast, {
       enter(node) {
@@ -119,17 +121,22 @@ function compileFactory(c: Compilation, value: ESTree.Expression, start: number)
  * settles what its query is given before the query is written. Totals come once the walks that
  * add to them are known.
  */
-function compileFunction(c: Compilation, run: Run, isSystem: boolean, start: number, lazy = false) {
+function compileFunction(
+  c: Compilation,
+  run: Run,
+  isSystem: boolean,
+  start: number,
+  param = run.params[0]
+) {
   const { module, emit, on } = c;
-  const first = run.params[0];
-  if (!run.body || first?.type !== 'Identifier') return;
+  if (!run.body || param?.type !== 'Identifier') return;
   // The world the function is given, unless the code replaces it.
-  const world = module.variables.get(first);
+  const world = module.variables.get(param);
   if (!world || world.references.some((ref) => ref.isWrite())) return;
   // Direct eval cannot be proven safe by identifier resolution.
   if (/\beval\b/.test(emit.text(run))) return;
   module.worlds.add(world);
-  const host: Host = { world, start, lazy, walks: new WeakSet() };
+  const host: Host = { world, start, lazy: run.type === 'FunctionDeclaration', walks: new WeakSet() };
   walk(run.body as unknown as Node, {
     enter(node) {
       if (on.spawns) compileSpawns(c, node);

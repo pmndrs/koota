@@ -442,9 +442,6 @@ export function callDirectly(c: Compilation, call: ESTree.CallExpression) {
   // A trait or a relation shows that a call is Koota's. Without one the world has to be known.
   if (!term && !world) return;
   const name = term ? emit.text(term) : '';
-  const ready = module.readyAt.get(name);
-  const early = module.runsEarly(call as unknown as Node);
-  if (module.late.has(name) || (early && ready !== undefined)) return;
 
   // A read ends where the code is done with the record, and any other form where the call does.
   let node = call as unknown as Node;
@@ -453,7 +450,7 @@ export function callDirectly(c: Compilation, call: ESTree.CallExpression) {
     const info = target ? module.known(term!)?.store : module.known(term!);
     // A ?. that skips the call skips the rest too, and reading a field of nothing would throw.
     if (optional && (world || entity || target?.type === 'MemberExpression')) return;
-    if (early || info?.kind !== 'trait' || info.tag) return;
+    if (info?.kind !== 'trait' || info.tag) return;
     const read = inspectGet(node, info, parents, variables);
     // A parenthesized part starts later than the read around it.
     if (!read || read.node.range![0] !== call.start) return;
@@ -466,7 +463,7 @@ export function callDirectly(c: Compilation, call: ESTree.CallExpression) {
     `${on}${optional ? '?.' : '.'}${method}(${[about, target ? `${name}(${to})` : name].filter(Boolean).join(', ')})${output.original.slice(call.end, end)}`;
   // The parameters carry the prefix, so they hide no trait or relation of the module.
   const [on, about, to] = ['On', 'Entity', 'Target'].map((part) => emit.prefix + part);
-  const lift = (value: string) => emit.lift(ready ?? module.start, value, undefined, early);
+  const declare = (value: string) => emit.declare(module.readyAt([name]), value);
   const core = emit.helper('$compiler');
   const made = [name];
   // What follows a read is part of it, so a reader that finds nothing goes back to the code.
@@ -475,8 +472,8 @@ export function callDirectly(c: Compilation, call: ESTree.CallExpression) {
       `(${target ? `${on}, ${to}` : on}) => ${written(on, undefined, to)}`,
       ...use.map((part) => JSON.stringify(part))
     );
-  const ask = lift(`${core}.${direct[form]}${term ? `(${made.join(', ')})` : ''}`);
-  const own = term && (entity || world) ? lift(`${core}.$entity`) : '';
+  const ask = declare(`${core}.${direct[form]}${term ? `(${made.join(', ')})` : ''}`);
+  const own = term && (entity || world) ? `${core}.$entity` : '';
   const check = (on: string, about: string | undefined, to: string | undefined) => {
     if (!term) return `typeof ${about} === 'number' ? ${ask}(${on}, ${about}) : `;
     const self = own ? `${on}[${own}]` : on;
@@ -498,8 +495,9 @@ export function callDirectly(c: Compilation, call: ESTree.CallExpression) {
   }
   // The check names each part again, so any other part is passed to a function that makes it.
   const params = [on, entity && about, target && to].filter(Boolean).join(', ');
-  const asked = lift(
-    `(${params}) => ${check(on, entity && about, target && to)}${written(on, entity && about, to)}`
+  const asked = emit.wrap(
+    params,
+    check(on, entity && about, target && to) + written(on, entity && about, to)
   );
   output.appendLeft(call.start, asked + '(');
   parts.forEach(({ end: from }, k) => {
@@ -529,19 +527,17 @@ export function addTrait(c: Compilation, call: ESTree.CallExpression) {
   const fields = value.type === 'SpreadElement' ? undefined : literalFields(value);
   if (!fields || ![...fields.keys()].every((name) => info.keys?.has(name))) return;
   const { name } = config.callee;
-  const ready = module.readyAt.get(name);
-  const early = module.runsEarly(call as unknown as Node);
-  if (module.late.has(name) || (early && ready !== undefined)) return;
   const names = [...fields.keys()];
   const params = names.map((_, i) => `${emit.prefix}Value${i}`);
   const entity = `${emit.prefix}Entity`;
   const literal = names.map((field, i) => `${field}: ${params[i]}`).join(', ');
-  const lift = (value: string) => emit.lift(ready ?? module.start, value, undefined, early);
+  const declare = (value: string) => emit.declare(module.readyAt([name]), value);
   const made = [name, ...names.map((field) => JSON.stringify(field))].join(', ');
-  const ask = lift(`${emit.helper('$compiler')}.createTraitAdder(${made})`);
+  const ask = declare(`${emit.helper('$compiler')}.createTraitAdder(${made})`);
   const given = [entity, ...params].join(', ');
-  const add = lift(
-    `(${given}) => typeof ${entity} === 'number' ? ${ask}(${given}) : ${entity}.add(${name}({ ${literal} }))`
+  const add = emit.wrap(
+    given,
+    `typeof ${entity} === 'number' ? ${ask}(${given}) : ${entity}.add(${name}({ ${literal} }))`
   );
   emit.output.appendLeft(call.start, add + '(');
   passValues(c, receiver.end, '', fields.values(), call.end);

@@ -1,5 +1,4 @@
 import type { ESTree } from 'vite';
-import type { Node } from 'estree';
 import type { Compilation } from './types.ts';
 import { chained, method } from './uses.ts';
 
@@ -83,14 +82,11 @@ export function compileSpawn(c: Compilation, call: ESTree.CallExpression) {
     const names = [...(fields?.keys() ?? [])].map((name) => JSON.stringify(name));
     terms.push(`[${[trait.name, ...names].join(', ')}]`);
   }
-  // The function is made where the last of its traits is, or by its first use when that can come
-  // sooner.
-  const names = [...traits];
-  const start = Math.max(module.start, ...names.map((name) => module.readyAt.get(name) ?? 0));
-  const lazy =
-    names.some((name) => module.late.has(name)) || module.runsEarly(call as unknown as Node);
-  const key = `${emit.helper('$compiler')}.createSpawner(${terms.join(', ')})`;
-  const code = `${emit.lift(start, key, undefined, lazy)}(${emit.text(callee.object)}`;
+  const spawner = emit.declare(
+    module.readyAt(traits),
+    `${emit.helper('$compiler')}.createSpawner(${terms.join(', ')})`
+  );
+  const code = `${spawner}(${emit.text(callee.object)}`;
   passValues(c, call.start, code, values, call.end);
 }
 
