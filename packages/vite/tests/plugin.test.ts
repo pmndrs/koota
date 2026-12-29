@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { build, createServer } from 'vite';
@@ -65,6 +66,22 @@ describe('Vite transforms', () => {
       expect(await transform('/events.ts')).not.toContain('__koota');
       const ssr = await server.environments.ssr.transformRequest('/system.ts');
       expect(ssr!.code).not.toContain('__koota');
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('opens source for pages of the app but not for another site', async () => {
+    const server = await createServer({ ...config, server: { port: 0, ws: false } });
+    try {
+      await server.listen();
+      const { port } = server.httpServer!.address() as AddressInfo;
+      const post = async (origin: string) => {
+        const url = `http://localhost:${port}/__koota-editor`;
+        return (await fetch(url, { method: 'POST', headers: { origin }, body: 'no link' })).status;
+      };
+      expect(await post(`http://localhost:${port}`)).toBe(400);
+      expect(await post('https://example.com')).toBe(403);
     } finally {
       await server.close();
     }

@@ -6,7 +6,13 @@ import type { DefinitionMeta } from '@koota/core';
 import { walk } from 'estree-walker';
 import { getLocator } from 'locate-character';
 import MagicString from 'magic-string';
-import { parseSync, type EnvironmentModuleNode, type ESTree, type Plugin } from 'vite';
+import {
+  defaultAllowedOrigins,
+  parseSync,
+  type EnvironmentModuleNode,
+  type ESTree,
+  type Plugin,
+} from 'vite';
 import { kootaImports } from './imports.ts';
 import type { Optimizations, Source } from './compiler/types.ts';
 import { findRunningEditor, openEditorLink } from './running-editor.ts';
@@ -101,8 +107,10 @@ export function koota({
       server.middlewares.use(`${server.config.base}__koota-editor`, async (req, res) => {
         if (req.method !== 'POST') return res.end(await findRunningEditor());
         // Another site must not open files through the dev server.
-        const isAllowed = req.headers['sec-fetch-site'] !== 'cross-site';
-        res.statusCode = isAllowed && (await openEditorLink(await text(req))) ? 204 : 400;
+        const { origin = '', host } = req.headers;
+        const isOwn = defaultAllowedOrigins.test(origin) || origin.split('://')[1] === host;
+        if (!isOwn) res.statusCode = 403;
+        else res.statusCode = (await openEditorLink(await text(req))) ? 204 : 400;
         res.end();
       });
     },
