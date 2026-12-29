@@ -12,7 +12,7 @@ import {
 import { readArchetypeId } from '../archetype/row-pages';
 import { assertsEnabled } from '../build-flags';
 import { publishBatch, returnLists, startList } from '../command/batch';
-import { deferCommand, failDefer, runCommand, runRootCommand } from '../command/buffer';
+import { deferCommand, runCommand, runRootCommand } from '../command/buffer';
 import { ADD_ONE, ATTACH_TRAIT } from '../command/ops';
 import type { WriteBatch } from '../command/types';
 import { assertEntityAllocated } from '../entity/entity-index';
@@ -373,14 +373,7 @@ function attachEntityValue(
   instance: TraitInstance,
   value: unknown
 ) {
-  ctx.deferDepth = 1;
-  try {
-    addEntityTrait(ctx, entity, instance, value);
-  } catch (error) {
-    failDefer(ctx, error);
-  }
-  ctx.deferDepth = 0;
-  if (ctx.unsettled) ctx.settle(ctx);
+  runRootCommand(ctx, addEntityTrait, entity, instance, value);
 }
 
 /** Every other add, out of line so the quiet one stays small enough to inline. */

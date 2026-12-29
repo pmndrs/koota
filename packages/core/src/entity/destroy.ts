@@ -94,12 +94,12 @@ export function applyDestroyEntity(ctx: WorldContext, entity: Entity) {
   const slot = offset << 2;
   const instances = archetype.instances;
   const words = getRemovalWords(ctx);
-  let held = 0;
+  // Somebody follows the loss of a trait the entity holds. A word nobody follows is not read.
   for (let i = 0; i < words.length; i += 4) {
-    const word = ctx.entityMasks[words[i]][pageId][slot];
-    // Somebody follows the loss of a trait the entity holds.
-    if ((word & words[i + 1]) !== 0) return destroyCascade(ctx, entity);
-    held |= word;
+    const loud = words[i + 1];
+    if (loud !== 0 && (ctx.entityMasks[words[i]][pageId][slot] & loud) !== 0) {
+      return destroyCascade(ctx, entity);
+    }
   }
   if (!isArchetypeQuiet(archetype)) {
     // Unwatched readers can still hold the entity in their exposed batches.
@@ -110,7 +110,7 @@ export function applyDestroyEntity(ctx: WorldContext, entity: Entity) {
     }
   }
   for (let i = 0; i < instances.length; i++) instances[i].version++;
-  if (held !== 0) dropQuietMembership(ctx, entity, pageId, slot);
+  if (words.length !== 0) dropQuietMembership(ctx, entity, pageId, slot);
   releaseRow(ctx.archetypes, archetype, eid);
   freeEntityAt(index, entity, denseIdx);
 }

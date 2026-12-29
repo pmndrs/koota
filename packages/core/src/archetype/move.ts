@@ -71,7 +71,18 @@ export function moveEntity(
   const before = getArchetype(graph, entity);
   const after = findMoveTarget(graph, before, added, removed);
   moveRecords(ctx, graph, entity, eid, before, after, added, values, removed);
-  finishMove(ctx, entity, eid, added, removed);
+  let followed = false;
+  for (let i = 0; i < removed.length; i++) {
+    const instance = removed[i];
+    dropTraitMembership(eid, instance);
+    if (instance.splits && ++instance.removes === instance.reviewAt) requestReview(ctx, instance);
+    if (!isTraitQuiet(instance)) followed = true;
+  }
+  for (let i = 0; i < added.length; i++) {
+    holdTraitMembership(eid, added[i]);
+    if (!isTraitQuiet(added[i])) followed = true;
+  }
+  if (followed) publishMove(ctx, entity, added, removed);
 }
 
 /**
@@ -282,28 +293,6 @@ export function dropTraits(ctx: WorldContext, entity: Entity, removed: TraitInst
     dropTraitMembership(eid, instance);
     if (instance.splits && ++instance.removes === instance.reviewAt) requestReview(ctx, instance);
   }
-}
-
-/** Steps 3 to 5 of a move. */
-function finishMove(
-  ctx: WorldContext,
-  entity: Entity,
-  eid: number,
-  added: TraitInstance[],
-  removed: TraitInstance[]
-) {
-  let followed = false;
-  for (let i = 0; i < removed.length; i++) {
-    const instance = removed[i];
-    dropTraitMembership(eid, instance);
-    if (instance.splits && ++instance.removes === instance.reviewAt) requestReview(ctx, instance);
-    if (!isTraitQuiet(instance)) followed = true;
-  }
-  for (let i = 0; i < added.length; i++) {
-    holdTraitMembership(eid, added[i]);
-    if (!isTraitQuiet(added[i])) followed = true;
-  }
-  if (followed) publishMove(ctx, entity, added, removed);
 }
 
 /** Steps 4 and 5 of a move, for one that somebody follows. */
