@@ -70,3 +70,22 @@ it.each(['production', 'development'])('asks about entities as written in %s', a
     expect(await run(true, createWorld)).toEqual(written);
   }
 });
+
+it('compiles a helper that takes the World after other parameters', async () => {
+  const core = await import('@koota/core');
+  const source = `
+    import {trait, type World} from 'koota'
+    export const Clock=trait({now:3})
+    export function read(out: number[], world: World) { out.push(world.get(Clock)!.now) }
+  `;
+  for (const optimize of [false, true]) {
+    const { app, code } = await compileWith(core)(source, undefined, optimize);
+    expect(code.includes('createEntityReader(Clock')).toBe(optimize);
+    const world = core.createWorld();
+    world.add(app.Clock);
+    const out: number[] = [];
+    app.read(out, world);
+    expect(out).toEqual([3]);
+    world.destroy();
+  }
+});

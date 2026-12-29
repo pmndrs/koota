@@ -244,7 +244,7 @@ export const move = system((world) => {
 ```
 
 > [!NOTE]
-> The plugin looks inside a function passed directly to a top-level `system()` or `createActions()` declaration. In TypeScript it also looks inside a top-level function whose first parameter is typed `World`. [Spawns](#spawns) are optimized anywhere. It knows the traits defined earlier in the file and those imported by name from a relative file that imports only packages or files that themselves import only packages. The plugin warns about a file of traits that imports more than that. An `import type` does not count.
+> The plugin looks inside a function passed directly to a top-level `system()` or `createActions()` declaration. In TypeScript it also looks inside a top-level function for its first parameter typed `World`. [Spawns](#spawns) are optimized anywhere. It knows the traits defined earlier in the file and those imported by name from a relative file that imports only packages or files that themselves import only packages. The plugin warns about a file of traits that imports more than that. An `import type` does not count.
 
 ### Queries and callbacks
 
@@ -276,7 +276,7 @@ A walk whose callback only uses the fields of its records runs as a loop over th
 
 ### Calls by entity
 
-A method such as `has` takes traits, pairs and entities, and finds out on each call which one it was given. The plugin reads that from the code and calls a function made for it. This applies in every function, not only in systems. For `world.has(entity)` and for the world's own traits, the world has to come from a system, an action or a first parameter typed `World`.
+A method such as `has` takes traits, pairs and entities, and finds out on each call which one it was given. The plugin reads that from the code and calls a function made for it. This applies in every function, not only in systems. For `world.has(entity)` and for the world's own traits, the world has to come from a system, an action or the first parameter typed `World` in a top-level function.
 
 ```ts
 world.has(entity) // asks only whether the entity is alive

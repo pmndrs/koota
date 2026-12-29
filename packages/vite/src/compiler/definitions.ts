@@ -248,10 +248,10 @@ export async function importedDefinitions(
       if (typeof file !== 'string') return;
       const found = await read(file);
       if (!found?.code.includes('koota')) return;
-      const way = await wayBack(found.leads, read);
       const source = found.program;
       const imports = kootaImports(source);
       const functions = namedFunctions(source);
+      const used = new Map<string, Definition>();
       for (const item of source.body) {
         if (
           item.type !== 'ExportNamedDeclaration' ||
@@ -268,12 +268,16 @@ export async function importedDefinitions(
               spec.type === 'ImportSpecifier' &&
               spec.imported.type === 'Identifier' &&
               spec.imported.name === declared.name
-            ) {
-              if (way) unfollowed.set(spec.local.name, { file, source: found, way });
-              else definitions.set(spec.local.name, value);
-            }
+            )
+              used.set(spec.local.name, value);
           }
         }
+      }
+      // Only a file of traits the module uses has to be followed.
+      const way = used.size ? await wayBack(found.leads, read) : undefined;
+      for (const [name, value] of used) {
+        if (way) unfollowed.set(name, { file, source: found, way });
+        else definitions.set(name, value);
       }
     })
   );
@@ -281,12 +285,12 @@ export async function importedDefinitions(
 }
 
 /**
- * The functions at the top of a TypeScript file whose first parameter is typed as Koota's World.
+ * The first parameter typed as Koota's World of each function at the top of a TypeScript file.
  * The type is gone from the code a plugin is given, so the file is read as it is written. A file
  * in JavaScript names none.
  */
-export async function worldFunctions(id: string) {
-  const names = new Set<string>();
+export async function worldParameters(id: string) {
+  const names = new Map<string, string>();
   const file = id.split('?')[0];
   if (!/\.[cm]?tsx?$/.test(file)) return names;
   const source = await readFile(file, 'utf8').catch(() => '');
@@ -309,32 +313,34 @@ export async function worldFunctions(id: string) {
         types.add(spec.local.name);
   }
   if (!types.size) return names;
-  const takesWorld = (node: ESTree.Node | null | undefined) => {
+  const note = (name: string, node: ESTree.Node) => {
     if (
-      node?.type !== 'FunctionDeclaration' &&
-      node?.type !== 'ArrowFunctionExpression' &&
-      node?.type !== 'FunctionExpression'
+      node.type !== 'FunctionDeclaration' &&
+      node.type !== 'ArrowFunctionExpression' &&
+      node.type !== 'FunctionExpression'
     )
-      return false;
-    const type = node.params[0]?.type === 'Identifier' && node.params[0].typeAnnotation;
-    if (!type) return false;
-    const reference = type.typeAnnotation;
-    return (
-      reference.type === 'TSTypeReference' &&
-      !reference.typeArguments &&
-      reference.typeName.type === 'Identifier' &&
-      types.has(reference.typeName.name)
-    );
+      return;
+    for (const param of node.params) {
+      const type = param.type === 'Identifier' && param.typeAnnotation?.typeAnnotation;
+      if (
+        type &&
+        type.type === 'TSTypeReference' &&
+        !type.typeArguments &&
+        type.typeName.type === 'Identifier' &&
+        types.has(type.typeName.name)
+      )
+        return names.set(name, param.name);
+    }
   };
   for (const statement of program.body) {
     const node =
       statement.type === 'ExportNamedDeclaration' || statement.type === 'ExportDefaultDeclaration'
         ? statement.declaration
         : statement;
-    if (node?.type === 'FunctionDeclaration' && node.id && takesWorld(node)) names.add(node.id.name);
+    if (node?.type === 'FunctionDeclaration' && node.id) note(node.id.name, node);
     if (node?.type !== 'VariableDeclaration' || node.kind !== 'const') continue;
     for (const { id, init } of node.declarations)
-      if (id.type === 'Identifier' && init && takesWorld(written(init))) names.add(id.name);
+      if (id.type === 'Identifier' && init) note(id.name, written(init));
   }
   return names;
 }

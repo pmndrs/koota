@@ -86,11 +86,10 @@ export function lookupOwners({ module, emit }: Compilation, call: ESTree.CallExp
     return;
   const [key] = pair.arguments;
   const identifier = pair.callee.name;
-  if (/^(SpreadElement|SequenceExpression)$/.test(key.type) || module.late.has(identifier)) return;
-  const node = call as unknown as Node;
-  if (module.runsEarly(node) || !onlyReadsList(node, module.parents, module.variables)) return;
-  const reader = emit.lift(
-    module.readyAt.get(identifier) ?? module.start,
+  if (/^(SpreadElement|SequenceExpression)$/.test(key.type)) return;
+  if (!onlyReadsList(call as unknown as Node, module.parents, module.variables)) return;
+  const reader = emit.declare(
+    module.readyAt([identifier]),
     `${emit.helper('$compiler')}.createOwnersReader(${identifier})`
   );
   emit.output.overwrite(call.start, key.start, `${reader}(${callee.object.name}, `);

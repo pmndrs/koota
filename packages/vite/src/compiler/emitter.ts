@@ -28,6 +28,30 @@ export function createEmitter(output: MagicString, prefix: string): Emitter {
       }
       return name;
     },
+    declare(start, value) {
+      let name = lifted.get(value);
+      if (!name) {
+        name = prefix + sequence++;
+        const make = `${name}Make`;
+        const given = `...${prefix}Given`;
+        output.appendLeft(
+          start,
+          `\nfunction ${make}() { return ${value}; }\nfunction ${name}(${given}) { return ${make}()(${given}); }\n${name} = ${make}();\n`
+        );
+        lifted.set(value, name);
+      }
+      return name;
+    },
+    wrap(params, body) {
+      const code = `(${params}) { return ${body}; }`;
+      let name = lifted.get(code);
+      if (!name) {
+        name = prefix + sequence++;
+        output.append(`\nfunction ${name}${code}\n`);
+        lifted.set(code, name);
+      }
+      return name;
+    },
     last(edit) {
       edits.push(edit);
     },

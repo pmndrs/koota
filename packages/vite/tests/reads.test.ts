@@ -229,7 +229,7 @@ it('keeps a trait named entity and a relation named target in reach', async () =
   }
 });
 
-it('leaves a read as written where it can run before its reader is made', async () => {
+it('reads the same in an import cycle, before its module has run', async () => {
   const core = await import('@koota/core');
   const files = {
     'traits.ts': `

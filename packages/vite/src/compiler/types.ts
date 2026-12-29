@@ -87,14 +87,12 @@ export type Module = {
   definitions: Map<string, Definition>;
   /** The functions the module names for good at the top. */
   functions: Map<string, ESTree.Node>;
-  /** The functions typed to take a World, which are read as a system is. */
-  worldFunctions: Set<string>;
-  /** Where each trait of this module is ready. An imported one is from the first statement on. */
-  readyAt: Map<string, number>;
-  /** Traits whose statement goes on to run code, which could use a value made after the statement. */
-  late: Set<string>;
-  /** Where the first statement after the imports starts. */
-  start: number;
+  /** The parameter typed as a World of each function that is read as a system is. */
+  worldParameters: Map<string, string>;
+  /** Where each trait of this module is ready. */
+  ends: Map<string, number>;
+  /** Where all of these names are ready. An imported one is from the first statement on. */
+  readyAt: (names: Iterable<string>) => number;
   /** The worlds given to systems and actions. */
   worlds: WeakSet<Variable>;
   /** The definition a name stands for, when the name is bound at the top of the module. */
@@ -109,8 +107,6 @@ export type Module = {
   handed: (term: ESTree.Argument) => number | undefined;
   /** The function a name stands for, when the name is given one function and never another value. */
   namedFunction: (node: ESTree.Argument) => Run | undefined;
-  /** Whether the code at a node can run before the values made at the top of the module exist. */
-  runsEarly: (node: Node) => boolean;
 };
 
 /**
@@ -133,6 +129,14 @@ export type Emitter = {
    * its first use and not ahead of it.
    */
   lift: (start: number, value: string, site?: number, lazy?: boolean) => string;
+  /**
+   * Makes a function once, ahead of the statement at start, and returns its name. The name is
+   * declared as a function that makes it for each call. A module in an import cycle can be called
+   * before it runs, and only such a call gets that one.
+   */
+  declare: (start: number, value: string) => string;
+  /** Writes a function once and returns its name. It can be called before the module runs. */
+  wrap: (params: string, body: string) => string;
   /** Leaves an edit until every other one is in. */
   last: (edit: () => void) => void;
   /** Runs the edits left for last and imports what was named. */

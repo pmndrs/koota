@@ -7,11 +7,9 @@ import {
   importedDefinitions,
   namedFunctions,
   warnUnfollowed,
-  worldFunctions,
+  worldParameters,
 } from './definitions.ts';
-import { leadsOf, wayBack } from './sources.ts';
 import type { Module, ReadSource, Run } from './types.ts';
-import { method } from './uses.ts';
 
 /** The function a statement at the top declares, exported or not. */
 export function declared(statement: Node) {
@@ -27,8 +25,6 @@ export async function readModule(
   context: Rolldown.PluginContext,
   id: string,
   program: ESTree.Program,
-  /** The module as it was given to the plugin. */
-  code: string,
   imports: Module['imports'],
   read: ReadSource
 ): Promise<Module> {
@@ -50,37 +46,6 @@ export async function readModule(
       if (parent) parents.set(node, parent);
     },
   });
-  /**
-   * Function declarations exist before the module runs. Another module in an import cycle can call
-   * one it imports, or one such a function calls, ahead of any value made at the top of this one.
-   */
-  const early = new Set<Node>();
-  const topLevel = (node: Node) => {
-    for (let parent = parents.get(node); parent && parent !== ast; parent = parents.get(node))
-      node = parent;
-    return node;
-  };
-  for (const statement of ast.body) {
-    const fn = declared(statement);
-    if (!fn) continue;
-    if (statement !== fn) early.add(fn);
-    for (const { identifier } of (fn.id && variables.get(fn.id)?.references) ?? []) {
-      const user = topLevel(identifier as Node);
-      const exported =
-        user.type === 'ExportNamedDeclaration'
-          ? !user.declaration
-          : user.type === 'ExportDefaultDeclaration' && user.declaration === identifier;
-      if (exported || (declared(user) ?? fn) !== fn) early.add(fn);
-    }
-  }
-  const worldFunctionNames = await worldFunctions(id);
-  // Whether a file this module imports could import it back. Direct eval is left as written, so
-  // nothing asks there.
-  const cycles =
-    early.size > 0 &&
-    !/\beval\b/.test(code) &&
-    !!(await wayBack(await leadsOf(context, id, program), read));
-
   function known(node: ESTree.Node | Node) {
     if (node.type !== 'Identifier' && node.type !== 'MemberExpression') return;
     if (!moduleBinding(node.type === 'Identifier' ? node : node.object)) return;
@@ -149,6 +114,9 @@ export async function readModule(
     return value as unknown as Run;
   }
 
+  const ends: Module['ends'] = new Map();
+  const start = program.body.find((node) => node.type !== 'ImportDeclaration')?.start ?? 0;
+
   return {
     id,
     program,
@@ -159,60 +127,31 @@ export async function readModule(
     parents,
     definitions,
     functions: namedFunctions(program),
-    worldFunctions: worldFunctionNames,
-    readyAt: new Map(),
-    late: new Set(),
-    start: program.body.find((node) => node.type !== 'ImportDeclaration')?.start ?? 0,
+    worldParameters: await worldParameters(id),
+    ends,
+    readyAt: (names) => Math.max(start, ...[...names].map((name) => ends.get(name) ?? 0)),
     worlds: new WeakSet(),
     known,
     constant,
     handed,
     namedFunction,
-    runsEarly: (node) => cycles && early.has(declared(topLevel(node)) ?? node),
   };
 }
 
 /**
- * Whether a value is made without running code of the app. Koota's factories keep the functions
- * they are given for later, and a function written out runs when it is called.
- */
-function inert(value: ESTree.Expression, imports: Module['imports']) {
-  let quiet = true;
-  walk(value as unknown as Node, {
-    enter(node) {
-      if (node.type === 'ArrowFunctionExpression' || node.type === 'FunctionExpression')
-        return this.skip();
-      if (node.type === 'CallExpression') {
-        const { callee } = node as unknown as ESTree.CallExpression;
-        const stored =
-          callee.type === 'MemberExpression' &&
-          method(callee) === 'setStorage' &&
-          callee.object.type === 'CallExpression';
-        if (!imports.name(callee) && !stored) quiet = false;
-      } else if (/^(New|TaggedTemplate|Import|Await|Yield|Class)Expression$/.test(node.type))
-        quiet = false;
-    },
-  });
-  return quiet;
-}
-
-/**
  * Learns the definitions a const at the top of the module makes. Each is ready where the
- * statement ends, since a value lifted for it is made after the statement and nothing in between
- * may use it. One whose statement goes on to run code is late.
+ * statement ends, since a value lifted for it is made after the statement.
  */
 export function learnDefinitions(
-  { imports, functions, definitions, readyAt, late }: Module,
+  { imports, functions, definitions, ends }: Module,
   node: ESTree.VariableDeclaration,
   end: number
 ) {
-  node.declarations.forEach(({ id, init }, index) => {
-    if (!init || id.type !== 'Identifier') return;
+  for (const { id, init } of node.declarations) {
+    if (!init || id.type !== 'Identifier') continue;
     const value = definition(init, imports, functions);
-    if (!value) return;
+    if (!value) continue;
     definitions.set(id.name, value);
-    if (node.declarations.slice(index + 1).every(({ init }) => !init || inert(init, imports)))
-      readyAt.set(id.name, end);
-    else late.add(id.name);
-  });
+    ends.set(id.name, end);
+  }
 }
