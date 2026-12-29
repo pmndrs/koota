@@ -20,6 +20,7 @@ export const fitView = system((world) => {
     if (extent.width === 0 || room.width === 0) return;
     const fit = Math.min((room.width - 16) / extent.width, (room.height - 16) / extent.height);
     view.scale = Math.max(0.25, Math.min(fit, 1.2));
+    view.shift = 0;
     view.x = (room.width - extent.width * view.scale) / 2;
     view.y = (room.height - extent.height * view.scale) / 2;
   });

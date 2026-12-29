@@ -3,6 +3,7 @@ import {
   Emphasis,
   Extent,
   Graph,
+  HasHoveredButton,
   InGraph,
   IsFitted,
   IsGone,
@@ -147,22 +148,45 @@ export const graphActions = createActions((world) => {
       change();
     },
 
-    /** Puts the mouse on a node, or on none. */
-    hover: (node?: Entity) => {
-      if (world.queryFirst(IsHovered) === node) return;
-      world.query(IsHovered).remove(IsHovered);
-      if (node) world.add(node, IsHovered);
+    /** A button can light up independently of the node's hover preview. */
+    hover: (node?: Entity, button?: Entity) => {
+      const previous = world.queryFirst(IsHovered);
+      const previousButton = world.queryFirst(HasHoveredButton);
+      if (previous === node && previousButton === button) return;
+      if (previous !== node) {
+        if (previous !== undefined) world.remove(previous, IsHovered);
+        if (node !== undefined) world.add(node, IsHovered);
+      }
+      if (previousButton !== button) {
+        if (previousButton !== undefined) world.remove(previousButton, HasHoveredButton);
+        if (button !== undefined) world.add(button, HasHoveredButton);
+      }
       change();
     },
 
     resize: (width: number, height: number) => {
-      world.query(Graph).forEach((graph) => world.set(graph, Room, { width, height }));
+      const graph = world.queryFirst(Graph);
+      if (graph === undefined) return;
+      // Keep the picked node in sight and undo the shift when the pane closes.
+      if (!world.has(graph, IsFitted) && width !== world.get(graph, Room)!.width) {
+        const view = world.get(graph, View)!;
+        const x = view.x + view.shift;
+        const picked = world.queryFirst(IsPicked);
+        let shift = 0;
+        if (picked !== undefined) {
+          const center = x + world.get(picked, Place)!.x * view.scale;
+          const half = (world.get(picked, Node)!.width * view.scale) / 2;
+          shift = Math.max(0, center + Math.min(half + 8, width / 2) - width);
+        }
+        world.set(graph, View, { x: x - shift, shift });
+      }
+      world.set(graph, Room, { width, height });
       change();
     },
     /** Moves the graph by hand, which then stays there. */
     moveView: (view: { x: number; y: number; scale: number }) => {
       world.query(Graph).remove(IsFitted);
-      world.query(Graph).forEach((graph) => world.set(graph, View, view));
+      world.query(Graph).forEach((graph) => world.set(graph, View, { ...view, shift: 0 }));
       change();
     },
     fit: () => {

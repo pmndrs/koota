@@ -44,6 +44,10 @@
   margin-left: auto;
 }
 
+.actions + .actions {
+  margin-left: 0;
+}
+
 .facts {
   display: flex;
   gap: 3px;

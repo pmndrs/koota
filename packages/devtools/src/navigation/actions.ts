@@ -2,6 +2,7 @@ import { createActions, type Entity, type MachineStateInput, type Trait } from '
 import type { Archetype } from '../archetypes/archetypes';
 import { panelActions } from '../panel/actions';
 import { getPanel } from '../panel/panel';
+import { IsWide } from '../panel/traits';
 import type { Query } from '../queries/queries';
 import type { System } from '../systems/recording';
 import { worldActions } from '../worlds/actions';
@@ -18,7 +19,6 @@ import {
   isInspecting,
   readScreen,
   readTrail,
-  staysBeside,
 } from './screen';
 import {
   LeftBy,
@@ -33,7 +33,6 @@ import {
   ShowsSystem,
   ShowsTrait,
   ShowsWorld,
-  SplitsGraphs,
   type Tab,
 } from './traits';
 
@@ -117,14 +116,7 @@ const createNavigation = (isInList: boolean) =>
       showGraph: (isGraph: boolean) => {
         const start = getStart(world);
         world.set(start, getScreen(world, start), { isGraph });
-        if (isGraph && !staysBeside(world, start)) closePages();
-      },
-
-      /** Has a graph share the panel with what is picked in it, or gives it all of the room. */
-      splitGraphs: (isSplit: boolean) => {
-        if (isSplit) return world.add(getPanel(world), SplitsGraphs);
-        world.remove(getPanel(world), SplitsGraphs);
-        closePages();
+        if (isGraph && !world.has(getPanel(world), IsWide)) closePages();
       },
 
       /** Has the next entity picked in the app open, or stops that. */

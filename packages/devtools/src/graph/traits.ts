@@ -14,7 +14,13 @@ export const Extent = trait({ width: 0, height: 0 });
 /** How large the element is that it is drawn on. */
 export const Room = trait({ width: 0, height: 0 });
 /** Where the graph is in its room, and how large. */
-export const View = trait({ x: 0, y: 0, scale: 1 });
+export const View = trait({
+  x: 0,
+  y: 0,
+  scale: 1,
+  /** How far the details pane pushed the graph to the left. */
+  shift: 0,
+});
 /** The view keeps all of the graph in the room, until the user moves it. */
 export const IsFitted = trait();
 /** Nodes or links came or went since the graph was laid out. */
@@ -53,6 +59,8 @@ export const Lingers = trait().setStorage('sparse');
 export const IsGone = trait({ until: 0 }).setStorage('sparse');
 /** The mouse is on it. */
 export const IsHovered = trait().setStorage('sparse');
+/** The pointer is over the node's button, which can be reached without opening its preview. */
+export const HasHoveredButton = trait().setStorage('sparse');
 /** Something outside of the graph points at it, while the mouse is on no node. */
 export const IsPointed = trait().setStorage('sparse');
 /** Its page is beside the graph. */

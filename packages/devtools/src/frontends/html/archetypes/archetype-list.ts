@@ -13,19 +13,23 @@ import { findHolders } from '../../../storage/storage';
 import { getTraitName } from '../../../traits/trait-info';
 import { followRows } from '../app-data';
 import { getAppWorld } from '../app-world';
-import { followPicked, getIsBesidePage, getNavigation } from '../navigation';
+import { followPicked, getNavigation } from '../navigation';
 import { Bar, Marks } from '../ui/bar';
 import { Branch } from '../ui/branch';
 import { Chip } from '../ui/chip';
+import { cx } from '../ui/cx';
 import { h } from '../ui/element';
 import { formatAmount, formatCount } from '../ui/format-count';
 import { withSize } from '../ui/format-size';
-import { UnfoldIcon } from '../ui/icons';
+import { Chevron, UnfoldIcon } from '../ui/icons';
 import { createKeptState } from '../ui/kept-state';
-import { derive, once, oncePerReading } from '../ui/refresh';
-import { Row, RowCount, RowIcon, RowKey, RowName, RowStack } from '../ui/row';
+import { observeSize } from '../ui/observe-size';
+import { createState, derive, once, oncePerReading } from '../ui/refresh';
+import { Row, RowCount, RowIcon, RowKey } from '../ui/row';
 import { type Child, when } from '../ui/view';
 import { VirtualList } from '../ui/virtual-list';
+import styles from './archetype-list.module.css';
+import { createExpandedTables } from './expanded-tables';
 import { followSeenArchetypes } from './seen-archetypes';
 import { listTreeRows, type Place } from './tree-rows';
 
@@ -85,14 +89,14 @@ interface ArchetypeListProps {
 
 /**
  * Archetypes by the kind of entity they hold, each with how full its table is and how large next
- * to the others. The bars that show this are left out while a page is beside the list. The first of
- * a path lists its traits and every step down names those it adds. Those that nothing is in come
- * last, once they are asked for.
+ * to the others. The first of a path lists its traits and every step down names those it adds.
+ * Those that nothing is in come last, once they are asked for.
  */
 export function ArchetypeList({ archetypes, sparse }: ArchetypeListProps): Child {
   const world = getAppWorld();
   const picked = followPicked(ShowsArchetype);
   const open = createKeptState<ReadonlySet<string>>('archetypes', new Set());
+  const tables = createExpandedTables('list-traits');
   const getGroups = oncePerReading(() => readArchetypeGroups(world));
   const getInUse = followSeenArchetypes(archetypes);
   const getItems = derive(() => [getGroups(), archetypes(), getInUse(), open()], listItems);
@@ -124,7 +128,9 @@ export function ArchetypeList({ archetypes, sparse }: ArchetypeListProps): Child
         });
       }
       // An item is another one once the archetype has another place among the others.
-      return when(live as () => TableItem, (item) => TableRow({ ...item, getLargest, sparse }));
+      return when(live as () => TableItem, (item) =>
+        TableRow({ ...item, getLargest, sparse, tables })
+      );
     }
   );
 }
@@ -132,15 +138,15 @@ export function ArchetypeList({ archetypes, sparse }: ArchetypeListProps): Child
 interface TableRowProps extends Pick<TableItem, 'node' | 'place'> {
   /** The most rows that any of the tables has room for. */
   getLargest: () => number;
+  tables: ReturnType<typeof createExpandedTables>;
   sparse?: Trait;
 }
 
-function TableRow({ node, place, getLargest, sparse }: TableRowProps): HTMLElement {
+function TableRow({ node, place, getLargest, sparse, tables }: TableRowProps): HTMLElement {
   const { archetype, names, children } = node;
   const { entities, capacity } = archetype;
   const { openArchetype } = getNavigation();
   const picked = followPicked(ShowsArchetype);
-  const hasBar = capacity > 0 && !getIsBesidePage();
   const getHolders = sparse && followHolders(archetype, sparse, getLargest);
 
   const countRows = () => entities.length;
@@ -152,37 +158,143 @@ function TableRow({ node, place, getLargest, sparse }: TableRowProps): HTMLEleme
     const spare = formatAmount(capacity - countRows(), 'spare row');
     return withSize(spare, readTableSize(archetype));
   };
-  const bar = getHolders
-    ? Marks(
-        () => getHolders().shares,
-        () => countRows() / capacity
-      )
-    : Bar({ used: countRows, capacity });
+  const bar =
+    capacity > 0 &&
+    (getHolders
+      ? Marks(
+          () => getHolders().shares,
+          () => countRows() / capacity
+        )
+      : Bar({ used: countRows, capacity }));
+
+  const open = () => tables.expanded().has(archetype.id);
+  const title = getArchetypeTraits(archetype).map(getTraitName).join(', ') || 'No table traits';
 
   return Row(
     {
       tall: true,
       active: () => archetype === picked()?.archetype,
-      title: getArchetypeTraits(archetype).map(getTraitName).join(', '),
+      title,
+      'aria-label': () => `${title}, ${formatAmount(count(), 'row')}`,
       onclick: () => openArchetype(archetype),
     },
     Branch({
+      center: 16.5,
       levels: place?.levels ?? [],
       isNext: place?.isNext,
       hasChildren: children.length > 0,
       isFilled: () => count() > 0,
       isSparse: sparse !== undefined,
     }),
-    RowStack(
-      { bar: hasBar && bar, length: () => capacity / getLargest(), title: describe },
-      RowName(names.join(' ') || 'No table traits', {
-        soft: true,
-        quiet: () => count() === 0,
-        added: place !== null,
-      }),
-      RowCount(count, { title: describe })
+    h(
+      'span',
+      { class: styles.table },
+      h(
+        'span',
+        {
+          class: cx(styles.names, {
+            [styles.added]: place !== null,
+            [styles.quiet]: () => count() === 0,
+          }),
+        },
+        TableNames(names, open, () => tables.toggle(archetype.id))
+      ),
+      bar &&
+        h(
+          'span',
+          { class: styles.meter, title: describe },
+          h('span', { style: { width: () => `max(4px, ${(100 * capacity) / getLargest()}%)` } }, bar)
+        ),
+      h('span', { class: styles.count }, RowCount(count, { title: describe }))
     )
   );
+}
+
+/** Keep both ends so names with a common prefix can still be told apart. */
+function shortenName(name: string, room: number) {
+  if (name.length <= room) return name;
+  if (room < 3) return '…';
+  const words = name.split(/(?=[A-Z])/);
+  if (words.length > 2 && words[0].length + words.at(-1)!.length < room)
+    return `${words[0]}…${words.at(-1)}`;
+  const end = Math.floor((room - 1) / 2);
+  return `${name.slice(0, room - end - 1)}…${name.slice(-end)}`;
+}
+
+/** Fill two lines with whole traits. Even in a narrow pane, show at least as many as a graph card. */
+function previewCount(names: string[], room: number) {
+  let left = room;
+  let secondLine = false;
+  let shown = 0;
+  for (const [i, name] of names.entries()) {
+    const length = Math.min(room, name.length);
+    if (length > left) {
+      if (secondLine) break;
+      secondLine = true;
+      left = room;
+    }
+    left -= length;
+    if (i === names.length - 1) return names.length;
+    // Leave room for the dots and the button after the last name.
+    if (!secondLine || left >= 7) shown = i + 1;
+    left--;
+  }
+  return Math.min(names.length, Math.max(3, shown));
+}
+
+/** Keep the chevron at the end of the preview and unfold the rest below it. */
+function TableNames(names: string[], open: () => boolean, toggle: () => void) {
+  const room = createState(30);
+  const preview = derive(
+    () => [room()],
+    (room) => {
+      const count = previewCount(names, room);
+      const more = names.length - count;
+      const traits = names.slice(0, count);
+      const text = traits.map((name) => shortenName(name, room));
+      const tooltip = text.some((name, i) => name !== traits[i]) ? traits.join(' ') : undefined;
+      const last = more ? text.pop()! : '';
+      return { more, last, tooltip, text: text.join(' ') || 'No table traits' };
+    }
+  );
+  const action = () =>
+    open() ? 'Show fewer traits' : `Show ${formatAmount(preview().more, 'more trait')}`;
+  const control = () =>
+    h(
+      'span',
+      { class: styles.control },
+      h('span', { class: styles.dots, 'aria-hidden': true }, () => (open() ? '' : '...')),
+      h(
+        'button',
+        {
+          class: styles.more,
+          type: 'button',
+          'aria-expanded': open,
+          'aria-label': action,
+          'data-tooltip': action,
+          onclick: (e) => {
+            e.stopPropagation();
+            toggle();
+          },
+        },
+        Chevron({ open })
+      )
+    );
+  const label = h(
+    'span',
+    { class: styles.label, 'data-tooltip': () => preview().tooltip },
+    () => preview().text,
+    when(
+      () => preview().more > 0,
+      () => [' ', h('span', { class: styles.end }, () => preview().last, control())]
+    ),
+    when(
+      () => open() && preview().more > 0 && preview(),
+      ({ more }) => [h('br', {}), names.slice(-more).join(' ')]
+    )
+  );
+  observeSize([label], () => room.set(Math.max(1, Math.floor(label.clientWidth / 6.05))));
+  return label;
 }
 
 /** The entities of an archetype that have a sparse trait, along a bar as long as its table. */

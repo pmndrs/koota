@@ -48,12 +48,10 @@ export const keptSettings = createKept<{
   size: { width: number; height: number };
   divider: { list: number | null; graph: number | null };
   recordsSystems: boolean;
-  splitsGraphs: boolean;
 }>('settings', () => localStorage, {
   editor: isEditor,
   scale: (value) => Number.isFinite(value) && value > 0,
   size: (value) => Number.isFinite(value?.width) && Number.isFinite(value?.height),
   divider: (value) => isWidth(value?.list) && isWidth(value?.graph),
   recordsSystems: isBoolean,
-  splitsGraphs: isBoolean,
 });

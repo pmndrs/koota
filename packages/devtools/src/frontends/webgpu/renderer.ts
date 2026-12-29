@@ -1,5 +1,5 @@
 /// <reference types="@webgpu/types" />
-import { type Font, createAtlas } from './atlas';
+import { type Font, type Glyph, createAtlas } from './atlas';
 import { createColors } from './colors';
 import { createInstances } from './instances';
 import { shader } from './shader';
@@ -109,10 +109,23 @@ async function prepare(canvas: HTMLCanvasElement, device: GPUDevice) {
     return { floats, integers, start };
   };
 
+  const addGlyph = (
+    anchor: Anchor,
+    [x, y]: readonly [number, number],
+    glyph: Glyph,
+    color: string
+  ) => {
+    const { floats, integers, start } = addQuad(anchor, [x, y, glyph.width, glyph.height]);
+    floats.set([glyph.x, glyph.y], start + 6);
+    integers[start + 8] = getColor(color);
+    integers[start + 13] = 1;
+  };
+
   return {
     device,
     canvas,
     atlas,
+    addGlyph,
     links,
     /** What the last frame has shown, to know when nothing moves any more. */
     movesUntil: 0,
@@ -163,11 +176,7 @@ async function prepare(canvas: HTMLCanvasElement, device: GPUDevice) {
       const width = letters.reduce((sum, letter) => sum + letter.width, 0);
       let left = isCentered ? x - width / 2 : x;
       for (const letter of letters) {
-        const box = [left, y - letter.height / 2, letter.width, letter.height] as const;
-        const { floats, integers, start } = addQuad(anchor, box);
-        floats.set([letter.x, letter.y], start + 6);
-        integers[start + 8] = getColor(color);
-        integers[start + 13] = 1;
+        addGlyph(anchor, [left, y - letter.height / 2], letter, color);
         left += letter.width;
       }
       return left;

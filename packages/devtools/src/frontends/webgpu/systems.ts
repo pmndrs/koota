@@ -12,7 +12,7 @@ import {
   View,
 } from '../../graph/traits';
 import { getPlace, getView, slideTime } from './motion';
-import { Circle, LastRoom, Marker, Renderer, Slide, Timing, ViewSlide } from './traits';
+import { Circle, HoldHeader, LastRoom, Marker, Renderer, Slide, Timing, ViewSlide } from './traits';
 
 /** Sends the nodes to their places from where they show now. A new one is there at once. */
 export const slideNodes = system((world, now: number) => {
@@ -22,11 +22,34 @@ export const slideNodes = system((world, now: number) => {
   }
   world.query(Link, Not(Timing)).add(Timing);
 
+  // Pan by the change in the card's top right corner. Other nodes start their
+  // slides in the same place on screen, relative to the new view.
+  const held = world.queryFirst(HoldHeader);
+  let dx = 0;
+  let dy = 0;
+  if (held !== undefined) {
+    const { right, top } = world.get(held, HoldHeader)!;
+    const { width, height } = world.get(held, Node)!;
+    const { x, y } = world.get(held, Place)!;
+    dx = x + width / 2 - right;
+    dy = y - height / 2 - top;
+    world.remove(held, HoldHeader);
+
+    const graph = world.queryFirst(Graph)!;
+    const view = getView(world, now);
+    world.set(graph, View, {
+      x: view.x - dx * view.scale,
+      y: view.y - dy * view.scale,
+      scale: view.scale,
+    });
+  }
+
   const renderer = world.get(world.queryFirst(Renderer)!, Renderer)!;
   world.query(Self, R(Place), Slide, Timing).each((node, { x, y }, { path }, { value }) => {
-    if (path.$2 === Math.fround(x) && path.$3 === Math.fround(y)) return;
+    if (node === held) return path.write([x, y, x, y]);
+    if (!dx && !dy && path.$2 === Math.fround(x) && path.$3 === Math.fround(y)) return;
     const from = getPlace(world, node, now);
-    path.write([from.x, from.y, x, y]);
+    path.write([from.x + dx, from.y + dy, x, y]);
     value.$0 = now;
     renderer.movesUntil = now + slideTime();
   });

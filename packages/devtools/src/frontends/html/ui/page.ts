@@ -8,7 +8,10 @@ import { PaneContext } from './pane';
 import { onShown } from './refresh';
 import { Row, RowIcon, RowMeta } from './row';
 import { ScrollArea, Viewport } from './scroll-area';
-import { type Child, type Live, onLeave, when } from './view';
+import { type Child, createContext, type Live, onLeave, when } from './view';
+
+/** An action the pane adds after the page's own actions. */
+export const PageHeaderEnd = createContext<(() => Child) | null>(null);
 
 interface PageHeaderProps {
   /** Goes with a `PageBody` that is. */
@@ -17,7 +20,12 @@ interface PageHeaderProps {
 
 /** The line of a page that stays below the tabs: a title or a search, and actions. */
 export function PageHeader({ narrow }: PageHeaderProps, ...children: Child[]): HTMLElement {
-  return h('div', { class: cx(styles.header, narrow && styles.narrow) }, ...children);
+  return h(
+    'div',
+    { class: cx(styles.header, narrow && styles.narrow) },
+    ...children,
+    PageHeaderEnd.get()?.()
+  );
 }
 
 /** Says what to do where a page will be. */

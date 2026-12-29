@@ -3,7 +3,7 @@ import type { Archetype } from '../../../archetypes/archetypes';
 import type { LinkDraft, NodeDraft } from '../../../graph/actions';
 import { ShowsArchetype } from '../../../navigation/traits';
 import { readTableSize } from '../../../storage/memory';
-import { getRowY, listAllRows, listRows, measureCard } from '../../webgpu/cards';
+import { measureCard } from '../../webgpu/cards';
 import { Card } from '../../webgpu/traits';
 import { getAppWorld } from '../app-world';
 import { type GraphDraft, GraphView } from '../graph/graph-view';
@@ -14,6 +14,7 @@ import { withSize } from '../ui/format-size';
 import { derive } from '../ui/refresh';
 import { Empty } from '../ui/row';
 import type { Child } from '../ui/view';
+import { createExpandedTables } from './expanded-tables';
 import { followSeenArchetypes } from './seen-archetypes';
 
 function describeRoom(archetype: Archetype) {
@@ -40,26 +41,31 @@ export function ArchetypeGraph({ archetypes, matches }: ArchetypeGraphProps): Ch
   const { openArchetype } = getNavigation();
   const picked = followPicked(ShowsArchetype);
   const getInUse = followSeenArchetypes(archetypes);
+  const { expanded, toggle } = createExpandedTables('graph-traits');
 
-  const getTables = derive(
+  const linked = derive(
     () => [getInUse()],
-    (inUse) =>
-      linkArchetypes(world, inUse).map((table) => {
-        const rows = listRows(table);
-        return { ...table, rows, allRows: listAllRows(table, rows), ...measureCard(rows) };
-      })
+    (inUse) => linkArchetypes(world, inUse)
+  );
+  const getTables = derive(
+    () => [linked(), expanded()],
+    (tables, open) =>
+      tables.map((table) => ({
+        ...table,
+        ...measureCard(table, open.has(table.archetype.id)),
+      }))
   );
   const getLinks = derive(
     () => [getTables()],
     (tables) =>
-      tables.flatMap(({ archetype, links, rows }) =>
+      tables.flatMap(({ archetype, links, rows, full }) =>
         links.map(({ from, added, removed }): LinkDraft => {
           const about = added[0] ?? removed[0];
           return {
             id: `${from.id}>${archetype.id}`,
             from: String(from.id),
             to: String(archetype.id),
-            end: getRowY(rows.findIndex(({ trait }) => trait === about)),
+            end: (full?.rows ?? rows).find(({ trait }) => trait === about)?.y ?? 12.5,
           };
         })
       )
@@ -69,15 +75,19 @@ export function ArchetypeGraph({ archetypes, matches }: ArchetypeGraphProps): Ch
   const getDraft = derive(
     () => [getTables(), getLinks(), matches(), picked()?.archetype, getVersion()],
     (tables, links, matches, picked): GraphDraft => {
-      const nodes = tables.map(({ archetype, rows, allRows, width, height }): NodeDraft => {
+      const largest = Math.max(1, ...tables.map(({ archetype }) => archetype.capacity));
+      const nodes = tables.map(({ archetype, rows, full, more, width, height }): NodeDraft => {
         const { entities, capacity } = archetype;
         const about = Card({
           archetype,
-          used: capacity > 0 ? entities.length / capacity : 0,
+          used: entities.length / largest,
+          room: capacity / largest,
           label: formatCount(entities.length),
+          capacityLabel: `/${formatCount(capacity)}`,
           title: describeRoom(archetype),
           rows,
-          allRows,
+          full,
+          more,
         });
         const isQuiet = !matches.includes(archetype);
         const isPicked = archetype === picked;
@@ -90,8 +100,12 @@ export function ArchetypeGraph({ archetypes, matches }: ArchetypeGraphProps): Ch
   return GraphView(
     {
       draft: getDraft,
-      layout: { leads: 'right', gap: 7, rankGap: 20 },
-      onPick: (node) => openArchetype(devtools.get(node, Card)!.archetype),
+      layout: { leads: 'right', gap: 13, rankGap: 28 },
+      onPick: (node, _, part) => {
+        const { archetype } = devtools.get(node, Card)!;
+        if (part === 'more') toggle(archetype.id);
+        else openArchetype(archetype);
+      },
     },
     () => Empty('No archetypes')
   );

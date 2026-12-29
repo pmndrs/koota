@@ -13,9 +13,11 @@ import { isDrawing, isSplit } from './layout';
 import { ListContext } from './navigation';
 import { getPage } from './pages';
 import { getDevtools } from './panel';
+import { Button } from './ui/button';
 import { listenToHotkeys } from './ui/hotkeys';
+import { ClearIcon } from './ui/icons';
 import { KeptState } from './ui/kept-state';
-import { PagePrompt } from './ui/page';
+import { PageActions, PageHeaderEnd, PagePrompt } from './ui/page';
 import { PageStack } from './ui/page-stack';
 import { SidePane, Split } from './ui/pane';
 import { Panel } from './ui/panel';
@@ -157,6 +159,15 @@ function Side(Pages: (path: () => string) => Child): Child {
     relations: 'Pick an entity',
   };
   const getPrompt = () => (isDrawing(world) ? undefined : prompts[getTab(world)]);
+  const { closePages } = navigationActions(world);
+  const CloseDetails = () =>
+    when(
+      () => isDrawing(world),
+      () =>
+        PageActions(
+          Button({ icon: true, tooltip: 'Close details', onclick: closePages }, ClearIcon())
+        )
+    );
 
   /** Another pick from the list does not follow from the last one. */
   const getPath = () => {
@@ -173,7 +184,7 @@ function Side(Pages: (path: () => string) => Child): Child {
     SidePane(
       () => (isDrawing(world) ? 'part' : 'half'),
       () => {
-        if (content === 'pages') return Pages(getPath);
+        if (content === 'pages') return PageHeaderEnd.give(CloseDetails, () => Pages(getPath));
         if (content === 'traits') return Screen(() => panel, WorldTraits);
         return PagePrompt(() => getPrompt() ?? '');
       }

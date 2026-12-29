@@ -25,9 +25,6 @@ export const ShowsQuery = trait({ query: required<Query>() });
 export const ShowsRelations = trait({ isGraph: true });
 export const ShowsSettings = trait();
 
-/** A graph shares the panel with what was picked in it, when there is room for both. */
-export const SplitsGraphs = trait();
-
 /** The screens of each tab: its list, and the pages of what is in it. */
 export const tabs = {
   worlds: [ShowsWorlds, ShowsWorld],

@@ -3,7 +3,6 @@ import { listActions, navigationActions } from '../../navigation/actions';
 import { getBackName, getPicked, getStart } from '../../navigation/screen';
 import { getPanel } from '../../panel/panel';
 import { getDevtools } from './panel';
-import { getIsSplit } from './ui/pane';
 import { once } from './ui/refresh';
 import { createContext } from './ui/view';
 
@@ -12,11 +11,6 @@ import { createContext } from './ui/view';
  * what reads the page of each kind that was picked in the list, for all rows together.
  */
 export const ListContext = createContext<Map<Trait, () => unknown> | null>(null);
-
-/** Whether it is the list with a page beside it, so it has less room and tells less. */
-export function getIsBesidePage(): boolean {
-  return ListContext.get() !== null && getIsSplit();
-}
 
 /** Where rows lead. */
 export function getNavigation() {

@@ -10,7 +10,7 @@ interface GraphHost {
   canvas: HTMLCanvasElement;
   /** Kept over the node that is hovered, for what is told of it. */
   marker: HTMLElement;
-  onPick: (node: Entity) => void;
+  onPick: (node: Entity, part?: 'more') => void;
   /** The page has no WebGPU, or has lost it. */
   onFail: () => void;
 }

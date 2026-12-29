@@ -5,7 +5,6 @@ import { followArchetypes } from '../app-data';
 import { getAppWorld } from '../app-world';
 import { getNavigation } from '../navigation';
 import { getDevtools } from '../panel';
-import { SplitToggle } from '../split-toggle';
 import { Button } from '../ui/button';
 import { FitIcon, GraphIcon, ListIcon } from '../ui/icons';
 import { createKeptState } from '../ui/kept-state';
@@ -49,10 +48,9 @@ export function WorldArchetypes(isGraph: () => boolean): Child {
         ListIcon()
       ),
       TextInput({ text, placeholder: 'Search by trait' }),
-      when(isGraph, () => [
-        Button({ icon: true, tooltip: 'Fit to view', onclick: () => fit() }, FitIcon()),
-        SplitToggle(),
-      ])
+      when(isGraph, () =>
+        Button({ icon: true, tooltip: 'Fit to view', onclick: () => fit() }, FitIcon())
+      )
     ),
     when(
       isGraph,

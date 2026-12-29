@@ -1,7 +1,8 @@
-import { type Entity, R, Self, system, type Trait } from '@koota/core';
+import { type Entity, R, system, type Trait, type World } from '@koota/core';
 import type { LinkedArchetype } from '../../archetypes/archetype-links';
 import {
-  Extent,
+  Graph,
+  HasHoveredButton,
   IsHovered,
   IsPicked,
   LeadsFrom,
@@ -9,19 +10,20 @@ import {
   Link,
   Node,
   Place,
+  Room,
+  View,
 } from '../../graph/traits';
 import { getTraitName } from '../../traits/trait-info';
 import { readRows } from './rows';
 import { Card, Renderer } from './traits';
 
-/** A trait on a card, and whether the table has it unlike those that lead to it. */
-export interface CardRow {
+interface CardRow {
   trait: Trait;
   kind: 'own' | 'added' | 'removed' | 'shared';
 }
 
 /** All traits of a table that no other leads to, and of the next ones only what differs. */
-export function listRows({ traits, links }: LinkedArchetype): CardRow[] {
+function listRows({ traits, links }: LinkedArchetype): CardRow[] {
   if (links.length === 0) return traits.map((trait) => ({ trait, kind: 'own' }));
   const added = new Set(links.flatMap((link) => link.added));
   const removed = new Set(links.flatMap((link) => link.removed));
@@ -31,25 +33,83 @@ export function listRows({ traits, links }: LinkedArchetype): CardRow[] {
   ];
 }
 
-/** The rows with those that were left out after them. */
-export function listAllRows({ traits }: LinkedArchetype, rows: CardRow[]): CardRow[] {
-  const others = traits.filter((trait) => !rows.some((row) => row.trait === trait));
-  return [...rows, ...others.map((trait): CardRow => ({ trait, kind: 'shared' }))];
+/** Prefer to keep each word of a trait name together. */
+function wrapName(name: string) {
+  const lines: string[] = [];
+  while (name.length > 17) {
+    let end = 17;
+    while (end > 0 && !/[A-Z_]/.test(name[end])) end--;
+    if (!end) end = 17;
+    lines.push(name.slice(0, end));
+    name = name.slice(end);
+  }
+  return [...lines, name];
 }
 
-/** The middle of a row, from the top of its card. */
-export const getRowY = (index: number) => 22 + index * 12;
+function measureRows(visible: CardRow[], truncated = false) {
+  let width = 90;
+  let top = 29;
+  const rows = visible.map((row, i) => {
+    const lines = wrapName(getTraitName(row.trait));
+    if (truncated && i === visible.length - 1) lines[lines.length - 1] += '...';
+    const x = row.kind === 'own' ? 8 : 17;
+    for (const line of lines) width = Math.max(width, x + line.length * 5.45 + 8);
+    const y = top + 6.5;
+    top += lines.length * 13;
+    return { ...row, lines, x, y };
+  });
+  if (rows.length === 0) {
+    width = 98;
+    top += 13;
+  }
+  return { width, height: top + 5, rows };
+}
 
-const hasSign = ({ kind }: CardRow) => kind !== 'own';
+/** Hover and expansion show the same traits. Only expansion makes room in the graph. */
+export function measureCard(table: LinkedArchetype, expanded: boolean) {
+  const primary = listRows(table);
+  const preview = primary.slice(0, 3);
+  const shared = table.links.length
+    ? table.traits.filter((trait) => !primary.some((row) => row.trait === trait))
+    : [];
+  const count = primary.length - preview.length + shared.length;
+  if (!count) return { ...measureRows(primary), full: null, more: null };
 
-/** The size of a card, by the width of a letter in the font of the devtools. */
-export function measureCard(rows: CardRow[]) {
-  const widths = rows.map((row) => getTraitName(row.trait).length * 5.45 + (hasSign(row) ? 9 : 0));
-  // No narrower than what a card without rows says.
-  return {
-    width: Math.max(rows.length === 0 ? 82 : 34, ...widths) + 12,
-    height: getRowY(Math.max(1, rows.length)) - 4,
+  const full = measureRows([
+    ...primary,
+    ...shared.map((trait): CardRow => ({ trait, kind: 'shared' })),
+  ]);
+  const title = expanded ? 'Show fewer traits' : `Show ${count} more trait${count === 1 ? '' : 's'}`;
+  const more = { expanded, title, size: 12, inset: 3 };
+  if (expanded) return { ...full, full: null, more };
+  return { ...measureRows(preview, primary.length > preview.length), full, more };
+}
+
+/** Where the card is drawn and can be picked, relative to the middle of its node. */
+export function cardBox(world: World, node: Entity) {
+  const { width, height } = world.get(node, Node)!;
+  const { rows, full } = world.get(node, Card)!;
+  const box = { left: -width / 2, top: -height / 2, width, height, rows };
+  if (!full || !world.has(node, IsHovered)) return box;
+
+  // Grow from the button, shifting only as far as the edges of the canvas require.
+  const graph = world.queryFirst(Graph)!;
+  const view = world.get(graph, View)!;
+  const room = world.get(graph, Room)!;
+  const place = world.get(node, Place)!;
+  const fit = (start: number, size: number, origin: number, room: number) => {
+    const limit = room / view.scale - size;
+    // A card larger than the canvas still has to pan with the graph.
+    if (limit < 0) return start;
+    const pad = Math.min(6 / view.scale, limit / 2);
+    return Math.max(origin + pad, Math.min(start, origin + limit - pad));
   };
+  box.width = Math.max(width, full.width);
+  box.height = full.height;
+  box.left = fit(width / 2 - box.width, box.width, -view.x / view.scale - place.x, room.width);
+  box.top = fit(box.top, box.height, -view.y / view.scale - place.y, room.height);
+  box.rows = full.rows;
+  return box;
 }
 
 type Corner = readonly [x: number, y: number];
@@ -57,85 +117,82 @@ type Corner = readonly [x: number, y: number];
 const tint = (color: string, part: number, base = 'transparent') =>
   `color-mix(in srgb, var(${color}) ${part}%, ${base})`;
 
-/**
- * Draws the links between tables and then their cards. The head of a card has the number of its
- * entities and is filled as far as its room is used. The one that is hovered has all of its traits,
- * lies over the others, and moves to where the graph has room for it.
- */
+/** The hovered card lies over its neighbors without moving them. */
 export const drawCards = system((world) => {
   const cards = world.query(R(Card));
   if (cards.length === 0) return;
   const renderer = world.get(world.queryFirst(Renderer)!, Renderer)!;
-  const extent = world.get(world.queryFirst(Extent)!, Extent)!;
   const nodeRows = readRows(world, Card);
-
-  /** Where a card is from the middle of its node, and how large. */
-  const boxes = new Map<Entity, { x: number; y: number; width: number; height: number }>();
-  world.query(Self, R(Card, Node, Place)).each((node, { allRows }, { width, height }, { x, y }) => {
-    const box = { x: -width / 2, y: -height / 2, width, height };
-    if (world.has(node, IsHovered)) {
-      Object.assign(box, measureCard(allRows));
-      box.x = Math.max(0, Math.min(x + box.x, extent.width - box.width)) - x;
-      box.y = Math.max(0, Math.min(y + box.y, extent.height - box.height)) - y;
-    }
-    boxes.set(node, box);
-  });
+  const hovered = world.queryFirst(IsHovered, Card);
 
   world.query(R(Link), LeadsFrom('*'), LeadsTo('*')).each(({ end }, from, to) => {
-    const [start, into] = [boxes.get(from)!, boxes.get(to)!];
-    const isLit = world.has(from, IsHovered) || world.has(to, IsHovered);
+    const start = cardBox(world, from);
+    const into = cardBox(world, to);
+    const isLit = from === hovered || to === hovered;
     renderer.addLink({
       ends: [nodeRows.get(from)!, nodeRows.get(to)!],
-      // From the middle of the head to the row that it is about.
-      start: [start.x + start.width, start.y + 7],
-      end: [into.x, into.y + end],
+      start: [start.left + start.width, start.top + 12.5],
+      end: [into.left, into.top + Math.min(end, into.height - 11.5)],
       color: isLit ? 'var(--text)' : tint('--text', 32),
       width: 1.1,
     });
   });
 
-  const drawCard = (node: Entity) => {
-    const isOpen = world.has(node, IsHovered);
-    const { rows, allRows, used, label } = world.get(node, Card)!;
-    const { x, y, width, height } = boxes.get(node)!;
+  const draw = (node: Entity) => {
+    const { more, used, room, label, capacityLabel } = world.get(node, Card)!;
+    const { left, top, width, height, rows } = cardBox(world, node);
     const anchor = { row: nodeRows.get(node)! };
-    const addBox = (
-      [left, top]: Corner,
-      [width, height]: Corner,
-      style: Parameters<typeof renderer.addBox>[2]
-    ) => renderer.addBox(anchor, [x + left, y + top, width, height], { radius: 3, ...style });
+    const addBox = ([x, y]: Corner, [w, h]: Corner, style: Parameters<typeof renderer.addBox>[2]) =>
+      renderer.addBox(anchor, [left + x, top + y, w, h], { radius: 3, ...style });
     const addText = (at: Corner, text: string, color: string, weight = 400) =>
-      renderer.addText(anchor, [x + at[0], y + at[1]], text, { size: 9, weight, color });
+      renderer.addText(anchor, [left + at[0], top + at[1]], text, {
+        size: 9,
+        weight,
+        color,
+      });
 
-    addBox([0, 0], [width, height], { fill: tint('--text', isOpen ? 9 : 4, 'var(--bg-panel)') });
-    addBox([0, 0], [width, 14], { fill: 'var(--surface-2)', round: 3 });
-    if (used > 0) {
-      const fill = tint('--accent', 55);
-      addBox([0, 0], [Math.max(1.5, width * used), 14], { fill, round: used < 1 ? 1 : 3 });
-    }
-    addText([6, 7], label, `var(${used > 0 ? '--text' : '--text-secondary'})`, 600);
-
-    const shown = isOpen ? allRows : rows;
-    if (shown.length === 0) addText([6, getRowY(0)], 'No table traits', 'var(--text-soft)');
-    shown.forEach((row, i) => {
-      const middle = getRowY(i);
-      const isLast = i === shown.length - 1;
-      const color = { added: '--added', removed: '--removed', shared: '', own: '' }[row.kind];
-      if (color) {
-        // The first and the last row reach to the edges of the card.
-        const [top, bottom] = [i === 0 ? 14 : middle - 6, isLast ? height : middle + 6];
-        addBox([0, top], [width, bottom - top], { fill: tint(color, 13), round: isLast ? 12 : 0 });
-        addBox([6, middle - 0.5], [5, 1], { fill: `var(${color})`, round: 0 });
-      }
-      if (row.kind === 'added')
-        addBox([8, middle - 2.5], [1, 5], { fill: `var(${color})`, round: 0 });
-      const names = { added: '--text-soft', own: '--text-soft', shared: '--text-secondary' };
-      const name = row.kind === 'removed' ? '--removed' : names[row.kind];
-      addText([hasSign(row) ? 15 : 6, middle], getTraitName(row.trait), `var(${name})`);
+    addBox([0, 0], [width, height], {
+      fill: tint('--text', node === hovered ? 9 : 4, 'var(--bg-panel)'),
     });
+    addBox([0, 0], [width, 25], { fill: 'var(--surface-1)', round: 3 });
+    const end = addText([8, 9], label, used > 0 ? 'var(--text)' : 'var(--text-soft)', 600);
+    addText([end - left, 9], capacityLabel, 'var(--text-secondary)');
+    if (room > 0)
+      addBox([8, 18], [Math.max(1.5, room * 74), 3.5], { fill: 'var(--surface-2)', radius: 1 });
+    if (used > 0)
+      addBox([8, 18], [Math.max(1.5, used * 74), 3.5], { fill: 'var(--accent)', radius: 1 });
+
+    if (!rows.length) addText([8, 35.5], 'No table traits', 'var(--text-soft)');
+    rows.forEach(({ kind, lines, x, y }, i) => {
+      if (kind === 'added' || kind === 'removed') {
+        const color = kind === 'added' ? '--added' : '--removed';
+        const top = i === 0 ? 25 : y - 6.5;
+        const bottom = i === rows.length - 1 ? height : rows[i + 1].y - 6.5;
+        addBox([0, top], [width, bottom - top], {
+          fill: tint(color, 13),
+          round: bottom === height ? 12 : 0,
+        });
+        addBox([8, y - 0.5], [5, 1], { fill: `var(${color})`, round: 0 });
+        if (kind === 'added') addBox([10, y - 2.5], [1, 5], { fill: 'var(--added)', round: 0 });
+      }
+      const name =
+        kind === 'shared' ? '--text-secondary' : kind === 'removed' ? '--removed' : '--text-soft';
+      lines.forEach((line, j) => addText([x, y + 13 * j], line, `var(${name})`));
+    });
+    if (more) {
+      const { size, inset, expanded } = more;
+      const active = world.has(node, HasHoveredButton);
+      const x = width - inset - size;
+      if (active) addBox([x, inset], [size, size], { fill: 'var(--surface-2)', radius: 2 });
+      renderer.addGlyph(
+        anchor,
+        [left + x, top + inset],
+        renderer.atlas.getChevron(size, expanded),
+        active ? 'var(--text)' : 'var(--text-secondary)'
+      );
+    }
     if (world.has(node, IsPicked)) addBox([0, 0], [width, height], { stroke: 'var(--text)' });
   };
-  for (const node of cards) if (!world.has(node, IsHovered)) drawCard(node);
-  const hovered = world.queryFirst(IsHovered);
-  if (hovered) drawCard(hovered);
+  for (const node of cards) if (node !== hovered) draw(node);
+  if (hovered !== undefined) draw(hovered);
 });

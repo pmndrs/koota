@@ -1,23 +1,44 @@
 import type { Entity, World } from '@koota/core';
 import { graphActions } from '../../graph/actions';
-import { Node } from '../../graph/traits';
+import { Graph, IsFitted, IsHovered, Node } from '../../graph/traits';
+import { cardBox } from './cards';
 import { getPlace, getView } from './motion';
-import { Card, Circle, Slide } from './traits';
+import { Card, Circle, HoldHeader, Slide } from './traits';
 
 /** The node at a place on the canvas. */
-function findNode(world: World, left: number, top: number): Entity | undefined {
+function findNode(world: World, left: number, top: number) {
   const now = performance.now();
   const view = getView(world, now);
   const [x, y] = [(left - view.x) / view.scale, (top - view.y) / view.scale];
   // A node that has only just come is not drawn yet.
   const nodes = world.query(Node, Slide).toArray();
-  return nodes.find((node) => {
+  // The hovered card can cover another one.
+  const hovered = world.queryFirst(IsHovered, Card);
+  if (hovered !== undefined) {
+    const index = nodes.indexOf(hovered);
+    if (index > 0) [nodes[0], nodes[index]] = [hovered, nodes[0]];
+  }
+  for (const node of nodes) {
     const place = getPlace(world, node, now);
-    const [dx, dy] = [Math.abs(x - place.x), Math.abs(y - place.y)];
-    if (world.has(node, Circle)) return Math.hypot(dx, dy) <= world.get(node, Circle)!.radius;
-    const { width, height } = world.get(node, Node)!;
-    return dx <= width / 2 && dy <= height / 2;
-  });
+    const [dx, dy] = [x - place.x, y - place.y];
+    if (world.has(node, Circle)) {
+      if (Math.hypot(dx, dy) <= world.get(node, Circle)!.radius) return { node };
+      continue;
+    }
+    const box = cardBox(world, node);
+    const right = box.left + box.width;
+    if (dx < box.left || dx > right || dy < box.top || dy > box.top + box.height) continue;
+    const more = world.get(node, Card)?.more;
+    if (more) {
+      // Include the padding so the whole corner responds.
+      const target = more.size + 2 * more.inset;
+      if (right - dx <= target && dy - box.top < target) {
+        const corner = { right: place.x + right, top: place.y + box.top };
+        return { node, part: 'more' as const, corner };
+      }
+    }
+    return { node };
+  }
 }
 
 /**
@@ -39,7 +60,7 @@ function isMouseWheel(event: WheelEvent & { wheelDeltaY?: number }): boolean {
 export function attachPointer(
   world: World,
   canvas: HTMLCanvasElement,
-  onPick: (node: Entity) => void
+  onPick: (node: Entity, part?: 'more') => void
 ): () => void {
   const { hover, moveView } = graphActions(world);
   const controller = new AbortController();
@@ -57,12 +78,16 @@ export function attachPointer(
   };
   const point = (event: MouseEvent) => {
     const { x, y } = locate(event);
-    const node = findNode(world, x, y);
-    hover(node);
+    const hit = findNode(world, x, y);
+    const node = hit?.node;
+    // Keep an existing preview open on the way to its button.
+    if (hit?.part === 'more') hover(world.has(hit.node, IsHovered) ? hit.node : undefined, hit.node);
+    else hover(node);
     canvas.style.cursor = node ? 'pointer' : '';
-    const title = (node && world.get(node, Card)?.title) ?? '';
+    const card = node && world.get(node, Card);
+    const title = (hit?.part === 'more' ? card?.more?.title : card?.title) ?? '';
     if (canvas.title !== title) canvas.title = title;
-    return node;
+    return hit;
   };
 
   let drag: { x: number; y: number; view: ReturnType<typeof getView>; hasMoved: boolean } | null =
@@ -77,6 +102,7 @@ export function attachPointer(
     const { x, y } = locate(event);
     const [dx, dy] = [x - drag.x, y - drag.y];
     if (!drag.hasMoved && Math.hypot(dx, dy) < 3) return;
+    if (!drag.hasMoved) hover();
     drag.hasMoved = true;
     canvas.style.cursor = 'grabbing';
     moveView({ x: drag.view.x + dx, y: drag.view.y + dy, scale: drag.view.scale });
@@ -84,11 +110,19 @@ export function attachPointer(
   listen('pointerup', (event: PointerEvent) => {
     const isClick = drag !== null && !drag.hasMoved;
     drag = null;
-    const node = point(event);
-    if (isClick && node) onPick(node);
+    const hit = point(event);
+    if (!isClick || !hit) return;
+    if (hit.part === 'more') {
+      hover(undefined, hit.node);
+      world.query(Graph).remove(IsFitted);
+      world.add(hit.node, HoldHeader(hit.corner));
+    }
+    onPick(hit.node, hit.part);
+    if (hit.part === 'more') point(event);
   });
   listen('pointercancel', () => {
     drag = null;
+    hover();
   });
   listen('pointerleave', () => {
     if (!drag) hover();

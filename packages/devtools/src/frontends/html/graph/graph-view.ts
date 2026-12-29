@@ -21,7 +21,7 @@ interface GraphViewProps {
   /** Which way the links lead, and how much room there is between the nodes. */
   layout: Parameters<ReturnType<typeof graphActions>['open']>[0];
   /** Picks a node, with an element that lies over it. */
-  onPick: (node: Entity, element: Element) => void;
+  onPick: (node: Entity, element: Element, part?: 'more') => void;
   /** Tells of the node that is hovered. */
   card?: Child;
 }
@@ -45,7 +45,7 @@ export function GraphView(props: GraphViewProps, empty: () => Child): HTMLElemen
     stop = mountGraph(world, {
       canvas,
       marker,
-      onPick: (node) => act(() => onPick(node, marker)),
+      onPick: (node, part) => act(() => onPick(node, marker, part)),
       onFail: () => isMissing.set(true),
     });
   });

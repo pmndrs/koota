@@ -1,6 +1,6 @@
 import { type Entity, f32, f64, trait } from '@koota/core';
 import type { Archetype } from '../../archetypes/archetypes';
-import type { CardRow } from './cards';
+import type { measureCard } from './cards';
 import type { GraphRenderer } from './renderer';
 
 /** On a graph that is drawn. */
@@ -11,6 +11,9 @@ export const Marker = trait(() => null as HTMLElement | null);
 export const ViewSlide = trait({ from: f64([0, 0, 1]), to: f64([0, 0, 1]), start: 0 });
 /** The room that the view was made for. */
 export const LastRoom = trait({ width: 0, height: 0 });
+
+/** The corner to keep under the pointer through the next layout of a card. */
+export const HoldHeader = trait({ right: 0, top: 0 }).setStorage('sparse');
 
 /** Where a node slides from and to, in the layout of the shader. */
 export const Slide = trait({ path: f32([0, 0, 0, 0]) });
@@ -29,14 +32,17 @@ export const Circle = trait(() => ({
   isPinned: false,
 }));
 
-/** A node that is a table, with a row for each trait it names and for the others once it is open. */
+/** A node that is a table, with a row for each trait it names. */
 export const Card = trait(() => ({
   archetype: null as unknown as Archetype,
-  /** The part of its room that is used. */
+  /** Rows in use and total room, both relative to the largest table. */
   used: 0,
+  room: 0,
   label: '',
+  capacityLabel: '',
   /** What is told of it while the mouse rests on it. */
   title: '',
-  rows: [] as CardRow[],
-  allRows: [] as CardRow[],
+  rows: [] as ReturnType<typeof measureCard>['rows'],
+  full: null as ReturnType<typeof measureCard>['full'],
+  more: null as ReturnType<typeof measureCard>['more'],
 }));

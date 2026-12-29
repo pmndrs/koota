@@ -5,7 +5,6 @@ import { followTraits } from '../app-data';
 import { getAppWorld } from '../app-world';
 import { getNavigation } from '../navigation';
 import { getDevtools } from '../panel';
-import { SplitToggle } from '../split-toggle';
 import { Button } from '../ui/button';
 import { Filter } from '../ui/filter';
 import { FitIcon, GraphIcon, GroupIcon, TreeIcon } from '../ui/icons';
@@ -73,7 +72,6 @@ export function WorldRelations(isGraph: () => boolean): Child {
           ),
           Button({ icon: true, tooltip: 'Fit to view', onclick: () => fit() }, FitIcon()),
           RelationFilter(getRelations, names),
-          SplitToggle(),
         ],
         () =>
           when(

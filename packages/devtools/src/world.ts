@@ -22,7 +22,6 @@ interface WorldOptions {
   size?: { width: number; height: number };
   divider?: { list: number | null; graph: number | null };
   recordsSystems?: boolean;
-  splitsGraphs?: boolean;
 }
 
 /**
@@ -31,16 +30,7 @@ interface WorldOptions {
  */
 export function createWorld(
   apps: readonly World[],
-  {
-    isOpen = true,
-    tab,
-    editor,
-    scale = 1,
-    size,
-    divider,
-    recordsSystems = true,
-    splitsGraphs = true,
-  }: WorldOptions = {}
+  { isOpen = true, tab, editor, scale = 1, size, divider, recordsSystems = true }: WorldOptions = {}
 ): World {
   const world = createIsolatedWorld();
   const visibility = isOpen ? IsOpen : IsMinimized;
@@ -53,7 +43,6 @@ export function createWorld(
   subscribeHighlight(world);
   subscribeRecording(world);
   worldActions(world).list(apps);
-  navigationActions(world).splitGraphs(splitsGraphs);
   if (tab) navigationActions(world).showTab(tab);
   return world;
 }

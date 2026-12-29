@@ -29,8 +29,10 @@ import { replaceableTrait } from '@koota/core/src/trait/replace';
 import { IsDevtoolsHovered, IsDevtoolsInspecting, IsDevtoolsSelected } from '../src';
 import { createDevtools } from '../src/frontends/html';
 import { Devtools } from '../src/frontends/react/devtools';
+import { cardBox } from '../src/frontends/webgpu/cards';
 import type { mountGraph } from '../src/frontends/webgpu/main';
 import { Card, Circle } from '../src/frontends/webgpu/traits';
+import { graphActions } from '../src/graph/actions';
 import { Graph, Node, Revision } from '../src/graph/traits';
 import { compareTraitNames, getTraitName } from '../src/traits/trait-info';
 
@@ -38,14 +40,27 @@ import { compareTraitNames, getTraitName } from '../src/traits/trait-info';
 vi.mock('../src/frontends/webgpu/main', () => ({
   mountGraph: ((world, { canvas, onPick }) => {
     const nodes = canvas.parentElement!.appendChild(document.createElement('div'));
+    const { hover } = graphActions(world);
     const draw = () => {
       nodes.replaceChildren();
       for (const node of world.query(Node).toArray()) {
-        const { label, rows = [] } = { ...world.get(node, Circle), ...world.get(node, Card) };
+        const {
+          label,
+          capacityLabel = '',
+          more,
+        } = { ...world.get(node, Circle), ...world.get(node, Card) };
+        const rows = world.has(node, Card) ? cardBox(world, node).rows : [];
         const button = nodes.appendChild(document.createElement('button'));
         button.onclick = () => onPick(node);
-        for (const text of [label, ...rows.map(({ trait }) => getTraitName(trait))])
-          button.appendChild(document.createElement('span')).textContent = text!;
+        button.onmouseenter = () => hover(node);
+        button.onmouseleave = () => hover();
+        for (const text of [label + capacityLabel, ...rows.map(({ trait }) => getTraitName(trait))])
+          button.appendChild(document.createElement('span')).textContent = text;
+        if (more) {
+          const toggle = nodes.appendChild(document.createElement('button'));
+          toggle.setAttribute('aria-label', more.title);
+          toggle.onclick = () => onPick(node, 'more');
+        }
       }
     };
     draw();
@@ -776,12 +791,24 @@ describe('Devtools', () => {
     openTab('Archetypes');
 
     const [health, loot, shield, player] = [Health, Loot, Shield, IsPlayer].map(getTraitName);
-    const getTable = (trait: string) =>
-      within(screen.getByText(trait).closest<HTMLElement>('button')!);
+    const table = (trait: string) => screen.getByText(trait).closest<HTMLElement>('button')!;
+    const getTable = (trait: string) => within(table(trait));
+    expect(getTable(health).getByText('2/4')).toBeTruthy();
     expect(getTable(player).queryByText(loot)).toBeNull();
     expect(getTable(shield).getByText(loot)).toBeTruthy();
     // Only the first table lists the traits that all of them have.
     expect(screen.getAllByText(health)).toHaveLength(1);
+    fireEvent.mouseEnter(table(shield));
+    expect(getTable(shield).getByText(health)).toBeTruthy();
+    fireEvent.mouseLeave(table(shield));
+    expect(getTable(shield).queryByText(health)).toBeNull();
+
+    // Keep both sets of changes open to compare their shared traits.
+    fireEvent.click(screen.getByRole('button', { name: 'Show 2 more traits' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show 3 more traits' }));
+    expect(getTable(shield).getByText(health)).toBeTruthy();
+    expect(getTable(player).getByText(health)).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Show fewer traits' })).toHaveLength(2);
 
     fireEvent.click(screen.getByText(shield));
     expect(within(getFact('rows')).getByText('1')).toBeTruthy();
@@ -790,6 +817,58 @@ describe('Devtools', () => {
     expect(screen.getByLabelText('Fit to view')).toBeTruthy();
     fireEvent.click(screen.getByLabelText('List'));
     expect(screen.queryByLabelText('Fit to view')).toBeNull();
+  });
+
+  it('closes details to give the graph its full width again', () => {
+    const world = createWorld();
+    world.spawn(Health);
+    render(world);
+    resizeTo(500);
+    openTab('Archetypes');
+
+    const graph = screen.getByLabelText('The graph');
+    const health = getTraitName(Health);
+    expect(screen.queryByLabelText('Divider')).toBeNull();
+    fireEvent.click(screen.getByText(health));
+    expect(screen.getByLabelText('Divider')).toBeTruthy();
+    expect(screen.getByLabelText('Close details')).toBeTruthy();
+
+    fireEvent.click(screen.getAllByText(health)[1]);
+    expect(screen.getByLabelText(/^Back to Archetype /)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Close details'));
+    expect(screen.queryByLabelText('Divider')).toBeNull();
+    expect(screen.queryByLabelText('Close details')).toBeNull();
+    expect(screen.getByLabelText('The graph')).toBe(graph);
+  });
+
+  it('unfolds long trait lists in place on the graph and in the tree', () => {
+    const world = createWorld();
+    const traits = Array.from({ length: 10 }, () => trait());
+    world.spawn(...traits);
+    render(world);
+    openTab('Archetypes');
+
+    const last = getTraitName(traits[9]);
+    expect(screen.queryByText(last)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show 7 more traits' }));
+    expect(screen.getByText(last)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Show fewer traits' }));
+    expect(screen.queryByText(last)).toBeNull();
+
+    fireEvent.click(screen.getByLabelText('List'));
+    const row = screen.getByRole('button', { name: `${traits.map(getTraitName).join(', ')}, 1 row` });
+    expect(row.textContent).toContain(traits.slice(0, 3).map(getTraitName).join(' '));
+    expect(row.textContent).toContain('...');
+    expect(row.textContent).not.toContain(last);
+    const toggle = within(row).getByRole('button', { name: /Show \d+ more traits/ });
+    fireEvent.click(toggle);
+    expect(row.textContent).not.toContain('...');
+    expect(row.textContent).toContain(last);
+    expect(within(row).getByRole('button', { name: 'Show fewer traits' })).toBe(toggle);
+    fireEvent.click(toggle);
+    expect(row.textContent).not.toContain(last);
+    fireEvent.click(row);
+    expect(within(getFact('rows')).getByText('1')).toBeTruthy();
   });
 
   it('lists the tag that keeps the world out of queries, which cannot be removed', () => {

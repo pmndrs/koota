@@ -23,7 +23,6 @@ import {
   ShowsTrait,
   ShowsWorld,
   ShowsWorlds,
-  SplitsGraphs,
   type Tab,
   tabs,
   Trail,
@@ -75,12 +74,6 @@ export function getTab(world: World): Tab {
 
 export function isGraph(world: World, on: Entity): boolean {
   return [ShowsArchetypes, ShowsRelations].some((screen) => world.get(on, screen)?.isGraph);
-}
-
-/** Whether what pages start from stays beside them. A graph can have all of the room instead. */
-export function staysBeside(world: World, start: Entity): boolean {
-  const panel = getPanel(world);
-  return world.has(panel, IsWide) && (world.has(panel, SplitsGraphs) || !isGraph(world, start));
 }
 
 /** What the last page of a kind is about, for the list or drawing that pages start from to mark. */
@@ -163,6 +156,7 @@ function getScreenName(world: World, on: Entity): string {
 /** What going back leads to, for a screen that was opened from another. A list beside it is no way back. */
 export function getBackName(world: World, on = getPanel(world)): string | null {
   const last = getLastScreen(world, on);
-  if (last === undefined || (last === getStart(world) && staysBeside(world, last))) return null;
+  if (last === undefined || (last === getStart(world) && world.has(getPanel(world), IsWide)))
+    return null;
   return getScreenName(world, last);
 }

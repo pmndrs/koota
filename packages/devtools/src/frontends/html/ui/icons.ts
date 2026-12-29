@@ -1,3 +1,4 @@
+import { chevron } from '../../chevron';
 import { cx } from './cx';
 import { svg } from './element';
 import styles from './icons.module.css';
@@ -145,8 +146,6 @@ export const HideIcon = createIcon(
 export const FitIcon = createIcon(
   drawLines('M2.5 5.8V2.5h3.3M10.2 2.5h3.3v3.3M13.5 10.2v3.3h-3.3M5.8 13.5H2.5v-3.3')
 );
-/** A window with another pane at its side. */
-export const SplitIcon = createIcon(drawLines('M2.5 3h11v10h-11zM9.500 3v10'));
 export const ListIcon = createIcon(drawLines('M3 4h10M3 8h10M3 12h10'));
 export const TreeIcon = createIcon(drawLines('M2.5 3h7M4.5 3v9.5H7M4.5 7.8H7M9.5 7.8h4M9.5 12.5h4'));
 /** Entities inside of one circle, which is how the graph draws a group. */
@@ -170,7 +169,7 @@ export function UnfoldIcon(open: Live<boolean>): SVGElement {
   return icon;
 }
 
-const ChevronLines = createIcon(drawLines('M6.4 4.9l3.2 3.1-3.2 3.1', 1.4));
+const ChevronLines = createIcon(drawLines(chevron.path, chevron.strokeWidth));
 
 interface ChevronProps {
   open: Live<boolean>;

@@ -169,30 +169,27 @@ describe('navigation', () => {
     expect(getScreen(world)).toBe(states.entities);
   });
 
-  it('gives a graph all of the room when it is not split, with a way back to it', () => {
+  it('closes all pages beside a graph and keeps a way back to it on a narrow panel', () => {
     const app = createAppWorld();
     app.spawn(Position);
-    const [first, second] = app[$internal].archetypes.nodes;
+    const [first] = app[$internal].archetypes.nodes;
     const world = createWorld([app]);
-    const { showTab, splitGraphs, showGraph } = navigationActions(world);
+    const { showTab, openTrait, closePages, showGraph } = navigationActions(world);
     const { openArchetype } = listActions(world);
     panelActions(world).resize({ width: 500, height: 400 });
 
     showTab('archetypes');
     openArchetype(first);
     expect(getBackName(world)).toBeNull();
-    splitGraphs(false);
+    openTrait(Position);
+    closePages();
     expect(getScreen(world)).toBe(states.archetypes);
 
+    panelActions(world).resize({ width: 400, height: 400 });
     openArchetype(first);
-    openArchetype(second);
     expect(getBackName(world)).toBe('Archetypes');
     showGraph(true);
     expect(getScreen(world)).toBe(states.archetypes);
-    // A list stays beside its pages either way.
-    showGraph(false);
-    openArchetype(first);
-    expect(getBackName(world)).toBeNull();
   });
 
   it('goes back past what the app no longer has', () => {

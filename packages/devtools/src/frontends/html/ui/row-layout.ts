@@ -46,7 +46,7 @@ export function createUnevenRows(viewport: HTMLElement, getKeys: () => unknown[]
       const height = (target as HTMLElement).offsetHeight;
       const change = height - (heights.get(key) ?? ROW);
       if (height === 0 || change === 0) continue;
-      const isAbove = target.getBoundingClientRect().top < viewport.getBoundingClientRect().top;
+      const isAbove = target.getBoundingClientRect().bottom <= viewport.getBoundingClientRect().top;
       if (isAbove) above += change;
       heights.set(key, height);
     }

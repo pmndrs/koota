@@ -99,6 +99,7 @@ actions(world).spawnPlayer()
 
 - Mount `<Devtools world={world} />` from `koota/devtools/react`, or call `createDevtools(world)` from `koota/devtools` in an app without React. `world` takes one world or an array. Guard it with `import.meta.env.DEV` so Vite leaves it out of the production build.
 - Add the `koota()` Vite plugin to show traits and systems by name and link them to their source.
+- In a wide panel, picking a node in the Archetypes or Relations graph opens details beside it. Use the × in the details header to return to the full graph. In a narrow panel, use the back arrow.
 - To pick entities in the app, check `world.has(IsDevtoolsInspecting)` in the frontend's pointer handlers. Add `IsDevtoolsHovered` to the entity under the pointer, remove it when the pointer leaves, and add `IsDevtoolsSelected` to open the entity in the panel. See `docs/advanced/devtools.md` for the options and the tags.
 
 **Actions**

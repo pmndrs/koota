@@ -1,10 +1,12 @@
+import { chevron } from '../chevron';
+
 export interface Font {
   size: number;
   weight: number;
 }
 
-/** Where a letter is in the atlas, and its size in the graph. */
-export interface Letter {
+/** Where a glyph is in the atlas, and its size in the graph. */
+export interface Glyph {
   x: number;
   y: number;
   width: number;
@@ -12,7 +14,7 @@ export interface Letter {
 }
 
 /**
- * The letters that the graph uses, each drawn once by the browser. They are as large as they show,
+ * The glyphs that the graph uses, each drawn once by the browser. They are as large as they show,
  * so all of them are drawn again when the graph is zoomed far enough.
  */
 export function createAtlas(device: GPUDevice, family: string) {
@@ -25,11 +27,26 @@ export function createAtlas(device: GPUDevice, family: string) {
     format: 'r8unorm',
     usage: COPY_DST | RENDER_ATTACHMENT | TEXTURE_BINDING,
   });
-  const letters = new Map<string, Letter>();
+  const glyphs = new Map<string, Glyph>();
   let scale = 1;
   let [x, y] = [0, 0];
   let rowHeight = 0;
   let isSent = true;
+
+  const reserve = (key: string, width: number, height: number) => {
+    const columns = Math.ceil(width * scale) + 2;
+    const rows = Math.ceil(height * scale) + 2;
+    if (x + columns > size) {
+      y += rowHeight;
+      x = rowHeight = 0;
+    }
+    const glyph = { x: x + 1, y: y + 1, width, height };
+    glyphs.set(key, glyph);
+    x += columns;
+    rowHeight = Math.max(rowHeight, rows);
+    isSent = false;
+    return glyph;
+  };
 
   return {
     texture,
@@ -43,34 +60,40 @@ export function createAtlas(device: GPUDevice, family: string) {
       const step = Math.min(8, 1.25 ** Math.ceil(Math.log(next) / Math.log(1.25)));
       if (step === scale) return false;
       scale = step;
-      letters.clear();
+      glyphs.clear();
       x = y = rowHeight = 0;
       context.clearRect(0, 0, size, size);
       return true;
     },
 
-    getLetter(char: string, { size: fontSize, weight }: Font): Letter {
+    getLetter(char: string, { size: fontSize, weight }: Font): Glyph {
       const key = `${char}${weight}/${fontSize}`;
-      let letter = letters.get(key);
-      if (letter === undefined) {
-        context.font = `${weight} ${fontSize * scale}px ${family}`;
-        context.textBaseline = 'middle';
-        context.fillStyle = '#fff';
-        const width = context.measureText(char).width / scale;
-        const height = fontSize * 1.5;
-        const [columns, rows] = [Math.ceil(width * scale) + 2, Math.ceil(height * scale) + 2];
-        if (x + columns > size) {
-          y += rowHeight;
-          x = rowHeight = 0;
-        }
-        context.fillText(char, x + 1, y + 1 + (height * scale) / 2);
-        letter = { x: x + 1, y: y + 1, width, height };
-        letters.set(key, letter);
-        x += columns;
-        rowHeight = Math.max(rowHeight, rows);
-        isSent = false;
-      }
+      const cached = glyphs.get(key);
+      if (cached) return cached;
+      context.font = `${weight} ${fontSize * scale}px ${family}`;
+      context.textBaseline = 'middle';
+      context.fillStyle = '#fff';
+      const letter = reserve(key, context.measureText(char).width / scale, fontSize * 1.5);
+      context.fillText(char, letter.x, letter.y + (letter.height * scale) / 2);
       return letter;
+    },
+
+    getChevron(size: number, open: boolean): Glyph {
+      const key = `chevron/${size}/${open}`;
+      const cached = glyphs.get(key);
+      if (cached) return cached;
+      const icon = reserve(key, size, size);
+      const pixels = size * scale;
+      context.save();
+      context.translate(icon.x + (open ? pixels : 0), icon.y);
+      if (open) context.rotate(Math.PI / 2);
+      context.scale(pixels / 16, pixels / 16);
+      context.lineCap = context.lineJoin = 'round';
+      context.lineWidth = chevron.strokeWidth;
+      context.strokeStyle = '#fff';
+      context.stroke(new Path2D(chevron.path));
+      context.restore();
+      return icon;
     },
 
     send() {
