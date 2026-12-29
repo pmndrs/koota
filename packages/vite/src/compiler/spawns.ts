@@ -8,7 +8,7 @@ import { chained, method } from './uses.ts';
  * A spread, a getter or a computed key decides its fields when it runs. A function takes its
  * name from the field it is written in. Such a literal is passed whole.
  */
-function literalFields(node: ESTree.Expression) {
+export function literalFields(node: ESTree.Expression) {
   if (node.type !== 'ObjectExpression' || !node.properties.length) return;
   const fields = new Map<string, ESTree.Expression>();
   for (const property of node.properties) {
@@ -43,10 +43,8 @@ function isPath(node: ESTree.Expression | ESTree.Super): boolean {
  * This runs before any other rewrite around the call, since the others attach to the text
  * around the values.
  */
-export function compileSpawn(
-  { module, emit, positional, spawns }: Compilation,
-  call: ESTree.CallExpression
-) {
+export function compileSpawn(c: Compilation, call: ESTree.CallExpression) {
+  const { module, emit, spawns } = c;
   const { callee, arguments: args } = call;
   if (
     !args.length ||
@@ -92,8 +90,18 @@ export function compileSpawn(
   const lazy =
     names.some((name) => module.late.has(name)) || module.runsEarly(call as unknown as Node);
   const key = `${emit.helper('$compiler')}.createSpawner(${terms.join(', ')})`;
-  let from = call.start;
-  let code = `${emit.lift(start, key, undefined, lazy)}(${emit.text(callee.object)}`;
+  const code = `${emit.lift(start, key, undefined, lazy)}(${emit.text(callee.object)}`;
+  passValues(c, call.start, code, values, call.end);
+}
+
+/** Leaves the values of a call where they are and writes the code from from to end around them. */
+export function passValues(
+  { emit, positional }: Compilation,
+  from: number,
+  code: string,
+  values: Iterable<ESTree.Expression>,
+  end: number
+) {
   for (const value of values) {
     positional.add(value);
     // The range of a value leaves out its parentheses, which only a sequence needs here.
@@ -102,7 +110,7 @@ export function compileSpawn(
     from = value.end;
     code = sequence ? ')' : '';
   }
-  emit.output.overwrite(from, call.end, code + ')');
+  emit.output.overwrite(from, end, code + ')');
 }
 
 /**

@@ -5,7 +5,7 @@ import type { ESTree, Rolldown } from 'vite';
 import { hoistCallback, keepTotals } from './callbacks.ts';
 import { walkColumns, writeKernels } from './columns.ts';
 import { createEmitter } from './emitter.ts';
-import { callDirectly, convertForEach, readOwnRecords } from './entities.ts';
+import { addTrait, callDirectly, convertForEach, readOwnRecords } from './entities.ts';
 import { lookupOwners } from './lookups.ts';
 import { declared, learnDefinitions, readModule } from './module.ts';
 import { compileQuery, compileSelection } from './queries.ts';
@@ -85,7 +85,10 @@ export async function compileModule(
       enter(node) {
         if (on.spawns) compileSpawns(c, node);
         if (node.type !== 'CallExpression') return;
-        if (on.entities) callDirectly(c, node as unknown as ESTree.CallExpression);
+        if (on.entities) {
+          callDirectly(c, node as unknown as ESTree.CallExpression);
+          addTrait(c, node as unknown as ESTree.CallExpression);
+        }
         if (on.targets) queryByTarget(c, node as unknown as ESTree.CallExpression);
         if (on.lookups) lookupOwners(c, node as unknown as ESTree.CallExpression);
       },
