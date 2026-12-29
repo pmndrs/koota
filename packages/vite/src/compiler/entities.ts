@@ -1,10 +1,11 @@
 import type { Reference, Variable } from 'eslint-scope';
-import type { Node } from 'estree';
+import type { Node, VariableDeclaration, VariableDeclarator } from 'estree';
+import { walk } from 'estree-walker';
 import type { $compiler } from '@koota/core';
 import type { ESTree } from 'vite';
 import { literalFields, passValues } from './spawns.ts';
 import type { Compilation, Definition, Run, Slots } from './types.ts';
-import { chained, destructuresScalars, readPosition } from './uses.ts';
+import { chained, destructuresScalars, method, readPosition } from './uses.ts';
 import { walkSlots } from './views.ts';
 
 type Parents = WeakMap<Node, Node>;
@@ -242,10 +243,65 @@ function inspectGet(
   // Taking undefined apart throws where the record is read.
   const declarator = outer(call, parents);
   const optional = !(
-    declarator?.type === 'VariableDeclarator' && declarator.id.type === 'ObjectPattern'
+    declarator?.type === 'VariableDeclarator' &&
+    (declarator.id.type !== 'Identifier' || readFirst(declarator, parents, variables))
   );
   return { node: call, pick: usedFields(call, info, parents, variables), optional };
 }
+
+/**
+ * Whether the code goes on to read a field of the record in a variable, with nothing but reads
+ * before it. A missing record throws there, so it can as well throw where it is asked for. V8 then
+ * needs no object for the record, since it is never undefined.
+ */
+function readFirst(
+  declarator: VariableDeclarator,
+  parents: Parents,
+  variables: WeakMap<object, Variable>
+) {
+  const declaration = parents.get(declarator) as VariableDeclaration;
+  const block = parents.get(declaration);
+  const body: Node[] = block?.type === 'BlockStatement' ? block.body : [];
+  const { declarations } = declaration;
+  let found: boolean | undefined;
+  for (const next of [
+    ...declarations.slice(declarations.indexOf(declarator) + 1),
+    ...body.slice(body.indexOf(declaration) + 1),
+  ]) {
+    walk(next, {
+      enter(node, parent) {
+        if (
+          node.type === 'Identifier' &&
+          parent?.type === 'MemberExpression' &&
+          parent.object === node &&
+          !parent.optional &&
+          variables.get(node) === variables.get(declarator.id)
+        )
+          found ??= true;
+        else if (!evaluated.test(node.type)) found ??= false;
+        if (found !== undefined) this.skip();
+      },
+      leave(node, parent, key) {
+        // What follows a test may not run, and a call or a change can be noticed.
+        if (
+          key === 'test' ||
+          (key === 'left' && parent?.type === 'LogicalExpression') ||
+          node.type === 'AssignmentExpression' ||
+          (node.type === 'UnaryExpression' && node.operator === 'delete') ||
+          (node.type === 'CallExpression' &&
+            method(node.callee as unknown as ESTree.Expression) !== 'get')
+        )
+          found ??= false;
+      },
+    });
+    if (found !== undefined) return found;
+  }
+  return false;
+}
+
+/** The code whose parts run in the order they are written, or up to a test. */
+const evaluated =
+  /^(Identifier|Literal|Property|ObjectPattern|VariableDecl\w+|(Expression|Return|If)Statement|(Array|Assignment|Binary|Call|Conditional|Logical|Member|Object|Unary)Expression)$/;
 
 /** The fields the code reads of a record it takes apart at once or keeps in a variable. */
 function usedFields(

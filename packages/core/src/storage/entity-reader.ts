@@ -33,8 +33,9 @@ type Bound = { source?: unknown; read?: Reader; movedSource?: unknown; moved?: R
  * It takes the way get takes, by the accessors a world put on the trait, and reads the columns
  * they read through a function bound to them. V8 then knows the columns, as it does in get. The
  * reader is made before any world registers the trait, so it binds at the first read that finds
- * an accessor, and again when a hot edit replaced it. Each reader is a function of its own, so V8
- * sees only the values of those columns in it. Once some world stores the trait by entity id, an
+ * an accessor, and again when a hot edit replaced it. A read that is bound comes first and every
+ * other way is a function of its own, since V8 only builds so much code into one function of the
+ * app. Each reader is a function of its own too, so V8 sees only the values of those columns in it. Once some world stores the trait by entity id, an
  * undefined there is either no record or a field that holds undefined, which the code as written
  * tells apart where the difference matters.
  */
@@ -65,11 +66,18 @@ export function createEntityReader(
   }
 
   return compileFunction(
-    'args',
+    'trait',
+    '$read',
+    '$movedRead',
+    'bound',
+    'bind',
+    'bindMoved',
+    'mask',
+    'written',
+    'alive',
+    'owners',
     `${tag}
-    const [trait, $read, $movedRead, bound, bind, bindMoved, mask, written, alive, owners] = args;
-    return function (entity) {
-      ${assertsEnabled ? `alive(owners[(entity & ${ENTITY_ID_MASK}) >>> 10], entity);` : ''}
+    function other(entity) {
       const moved = trait[$movedRead];
       if (moved !== undefined) {
         if (moved !== bound.movedSource) bindMoved();
@@ -83,8 +91,15 @@ export function createEntityReader(
         return bound.read(entity);
       }
       return written(entity);
+    }
+    return function (entity) {
+      ${assertsEnabled ? `alive(owners[(entity & ${ENTITY_ID_MASK}) >>> 10], entity);` : ''}
+      const source = trait[$read];
+      if (source !== undefined && source === bound.source && trait[$movedRead] === undefined)
+        return bound.read(entity);
+      return other(entity);
     };`
-  )([
+  )(
     trait,
     $read,
     $movedRead,
@@ -94,8 +109,8 @@ export function createEntityReader(
     context.sharedMask,
     written,
     assertEntityAllocated,
-    sharedPageOwners,
-  ]) as Reader;
+    sharedPageOwners
+  ) as Reader;
 }
 
 /**
