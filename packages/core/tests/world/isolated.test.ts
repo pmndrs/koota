@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createActions, identifier, machine, relation, trait, type Entity } from '../../src';
+import { createActions, identifier, machine, ordered, relation, trait, type Entity } from '../../src';
 import { createWorld } from '../../src/isolated';
 import { hasNativeGc, waitForFinalization } from '../utils/gc';
 
@@ -198,6 +198,23 @@ describe('Isolated worlds', () => {
           const parent = world.spawn();
           world.spawn(ChildOf(parent));
           world.query(ChildOf('*')).each((targets) => registry.register(targets, 'targets'));
+        })
+      ).resolves.toBe(true);
+    },
+    20_000
+  );
+
+  it.skipIf(!hasNativeGc())(
+    'releases an ordered list that was walked when the world is dropped',
+    async () => {
+      await expect(
+        waitForFinalization((registry) => {
+          const world = createWorld();
+          const Children = ordered(relation());
+          const children = world.get(world.spawn(Children), Children)!;
+          children.add(world.spawn());
+          children.each(() => {});
+          registry.register(children, 'children');
         })
       ).resolves.toBe(true);
     },

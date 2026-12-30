@@ -31,7 +31,6 @@ import type {
   Callback,
   EntityComparator,
   EntitySource,
-  IterationBufferPool,
   IterationBuffers,
   Lookup,
   LookupState,
@@ -101,7 +100,6 @@ class View implements QueryView<any> {
   binding: ViewBinding;
   source: EntitySource;
   guard: WalkGuard;
-  pool: IterationBufferPool;
   query: QueryInstance;
   /**
    * The view's lookup by entity, compiled with the view so that reading it is a plain load. It
@@ -117,7 +115,6 @@ class View implements QueryView<any> {
     this.binding = binding;
     this.source = query.exposed;
     this.guard = query;
-    this.pool = binding;
     this.query = query;
     this.lookupState = undefined;
     this.get = createLookup(this);
@@ -271,8 +268,8 @@ function walkKernel(
   inner?: Table[][]
 ) {
   if (kernel !== undefined && view instanceof RowView) {
-    const { ctx, binding, pool, query } = view;
-    const buffers = takeIterationBuffers(pool, binding);
+    const { ctx, binding, query } = view;
+    const buffers = takeIterationBuffers(binding);
     // Each is read by its own name, since V8 is slow to read by a name that changes.
     const bound = rows === 'marked' ? buffers.marked : buffers.columns;
     const walk = bound ?? bindKernelWalk(query, binding, buffers, rows);
@@ -289,7 +286,7 @@ function walkKernel(
       endRowWalk(ctx, buffers);
       return view;
     }
-    pool.walkDepth--;
+    binding.walkDepth--;
   }
   return view.each(callback);
 }
@@ -397,8 +394,8 @@ class RowView extends View {
    * tracks changes, goes list by list.
    */
   each(callback: Callback) {
-    const { ctx, binding, pool, query } = this;
-    const buffers = takeIterationBuffers(pool, binding);
+    const { ctx, binding, query } = this;
+    const buffers = takeIterationBuffers(binding);
     const layout = ensureSelectionLayout(query, binding);
     const iterators = buffers.iterators!;
     if (layout.packed && iterators.ranged && binding.untracked === ctx.trackingRevision) {
@@ -434,12 +431,12 @@ class RowView extends View {
  */
 class WorldView extends RowView {
   each(callback: Callback) {
-    const { ctx, binding, pool } = this;
+    const { ctx, binding } = this;
     const { projection } = binding;
     if (projection.length === 0 || !projection.every(isWorldProjection)) {
       return super.each(callback);
     }
-    const buffers = takeIterationBuffers(pool, binding);
+    const buffers = takeIterationBuffers(binding);
     beginDefer(ctx);
     // The walk reads no entity for these arguments, so one step needs no list. It ends itself
     // when the callback throws.
@@ -526,16 +523,13 @@ class TargetView extends View {
     const { ctx, shape, binding } = this;
     const bucket = this.sources();
     if (bucket.length === 0) return this;
-    const buffers = takeIterationBuffers(this.pool, binding);
+    const buffers = takeIterationBuffers(binding);
+    buffers.stepped = this;
     // The sources that pass are gathered into a list of the walk's buffers, which a walk of one
     // list of entities leaves unused.
     const entities = takesEvery(ctx, shape, bucket)
       ? bucket
       : gatherPassing(ctx, shape, bucket, (buffers.lists[0] ??= []) as Entity[]);
-    // A round ends when a walk comes round again, which is asked of this view alone. The binding
-    // is handed back as it was, since this walk may be inside one of another target.
-    const outer = binding.round;
-    binding.round = this.round;
     beginDefer(ctx);
     if (binding.untracked === ctx.trackingRevision) {
       // The untracked walk ends itself when the callback throws.
@@ -544,8 +538,6 @@ class TargetView extends View {
     } else {
       walkDetecting(ctx, binding, entities, entities.length, callback, buffers);
     }
-    this.round = binding.round;
-    binding.round = outer;
     return this;
   }
 
