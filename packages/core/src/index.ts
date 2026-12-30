@@ -44,6 +44,7 @@ export type {
   Modifier,
   Query,
   QueryModifier,
+  RemovedModifierFactory,
   TrackingModifierFactory,
   QueryParameter,
   QueryView,

@@ -645,6 +645,16 @@ describe('Query modifiers', () => {
     expect(toggled().length).toBe(0);
   });
 
+  it('offers what an entity already holds to an Added beside a Removed', () => {
+    const Added = createAdded();
+    const Removed = createRemoved();
+    const entity = world.spawn(Foo, Bar);
+    expect(world.query(Added(Foo), Removed(Bar)).length).toBe(0);
+
+    entity.remove(Bar);
+    expect(world.query(Added(Foo), Removed(Bar)).first).toBe(entity);
+  });
+
   it('Removed reads plain traits only', () => {
     const Removed = createRemoved();
     const ChildOf = relation();

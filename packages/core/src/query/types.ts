@@ -29,15 +29,18 @@ import type {
 import type { WorldContext } from '../world/types';
 import type { $modifier, $parameters, $query } from './query';
 
-/**
- * A tracking reader returned by createAdded, createChanged or createRemoved. A Removed term takes
- * plain traits and selects no data, since the entity no longer holds them.
- */
-export type TrackingModifierFactory<Type extends 'added' | 'changed' | 'removed'> = {
+/** A tracking reader returned by createAdded or createChanged. */
+export type TrackingModifierFactory<Type extends 'added' | 'changed'> = {
   readonly meta?: DefinitionMeta;
-  <T extends (Type extends 'removed' ? TraitInput[] : (TraitInput | RelationPair)[])>(
+  <T extends (TraitInput | RelationPair)[]>(
     ...inputs: T
-  ): Modifier<Type extends 'removed' ? [] : ExtractModifierTraits<T>, `${Type}-${number}`>;
+  ): Modifier<ExtractModifierTraits<T>, `${Type}-${number}`>;
+};
+
+/** A tracking reader returned by createRemoved. The entity no longer has the data, so it selects none. */
+export type RemovedModifierFactory = {
+  readonly meta?: DefinitionMeta;
+  (...traits: Trait[]): Modifier<[], `removed-${number}`>;
 };
 
 export type QueryModifier = (...components: Trait[]) => Modifier;
@@ -309,9 +312,8 @@ export type TrackingGroup = {
    */
   pairs: ResolvedRelationFilter[] | null;
   /**
-   * The read count the group reads from. Added and Changed start at 0, below every stamp, so a
-   * new reader is offered what its entities already hold. Removed starts at the count its reader
-   * was created at, since a loss from before then is not its to report.
+   * The group never reads from below this count. It is 0 for Added and Changed, which are offered
+   * what happened before their reader existed, and the count the reader was created at for Removed.
    */
   from: number;
 };

@@ -235,8 +235,7 @@ function matchesTrackingBranch(
 
 /**
  * Every trait or pair of the group is held and has its event after the count. Added reads when
- * it was gained and Changed when it was gained or written. Removed reads when the loss tag was
- * gained, and holds only while the trait it stands for is still away.
+ * it was gained and Changed when it was gained or written.
  */
 export function matchesTrackingGroup(
   ctx: WorldContext,
@@ -261,7 +260,6 @@ export function matchesTrackingGroup(
       const stamps = type === 'add' ? instance.addedStamps : instance.changedStamps;
       if (stamps === null || !holdsTrait(ctx, eid, instance)) return false;
       if (readStamp(stamps, eid) <= since) return false;
-      if (instance.lossOf !== null && holdsTrait(ctx, eid, instance.lossOf)) return false;
     }
   }
   return true;

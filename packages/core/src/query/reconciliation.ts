@@ -7,7 +7,7 @@ import type { IdentifierKey, IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { hasTargetInPages } from '../relation/target-pages';
 import { getRelationSources, getStoredRelationTargets } from '../relation/targets';
-import { holdEntityMembership, holdsTrait, stampTrait } from '../trait/membership';
+import { holdsTrait, stampTrait } from '../trait/membership';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { matchesArchetype } from './archetypes';
@@ -933,22 +933,10 @@ export function reconcileTrackingQueries(
 ) {
   stampTrait(ctx, instance, getEntityId(entity), eventType);
   const trackingQueries = instance.trackingQueries;
-  const gained = eventType === 'add' ? instance : undefined;
+  const gained = eventType === 'add' ? instance : instance.loss;
   for (let i = 0; i < trackingQueries.length; i++) {
     refreshTrackingMembership(ctx, trackingQueries[i], entity, gained);
   }
-  if (eventType === 'remove' && instance.loss !== null) recordLoss(ctx, entity, instance.loss);
-}
-
-/**
- * Records that a living entity lost a trait a Removed query reads. The entity gains the trait's
- * loss tag, or gains it anew when it holds one from an earlier loss. A dying entity never comes
- * here, so destroy leaves no record.
- */
-function recordLoss(ctx: WorldContext, entity: Entity, loss: TraitInstance) {
-  const eid = getEntityId(entity);
-  if (!holdsTrait(ctx, eid, loss)) holdEntityMembership(eid, loss);
-  reconcileTrackingQueries(ctx, entity, loss, 'add');
 }
 
 /**

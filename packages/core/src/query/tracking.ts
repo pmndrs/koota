@@ -27,7 +27,7 @@ import {
   matchesTrackingGroup,
 } from './matching';
 import { detachWalkedSet } from './membership';
-import { getTrackingType, isRemovedModifier, isTrackingModifier, Not } from './modifiers';
+import { getTrackingType, isTrackingModifier } from './modifiers';
 import { isModifier } from './query';
 import { ensureInlineQuery } from './registry';
 import { countMarkedRows, readQueryEntities } from './sources';
@@ -46,17 +46,13 @@ import type {
  *
  *   Added    the entity holds the trait or pair and gained it after the count
  *   Changed  the entity holds it and it was gained or written after the count
- *   Removed  the entity does not hold the trait and lost it after the count
- *
- * A loss is recorded on the entity as a tag it gains, so a Removed term is an Added term on that
- * tag. Only a living entity can gain one. A destroyed entity leaves nothing to read.
+ *   Removed  the same as Added, for the tag that says the entity lost the trait
  *
  * The count is the one at which the reader last reported that entity. For an entity it has never
  * reported, it is the count the reader was created at, so what happened since is held for the
  * entity until it is reported. Entities that pass the reader's static terms when it is created
  * are the exception. They are tested against a count below every stamp once, which offers the
- * reader what they held before it existed. A Removed term is never offered a loss from before its
- * reader existed.
+ * reader what they held before it existed. A loss from before then is not offered.
  *
  * A run reads the reader's batch. A query with enter or exit subscribers also keeps, between
  * runs, the entities it would report now, so they hear of a change when it happens.
@@ -94,24 +90,21 @@ export function createTrackingReader(
     additional: null,
   };
   const groups = query.trackingGroups;
-  // A required Removed term cannot hold before the reader exists, so nothing is offered.
-  let offers = true;
   for (let i = 0; i < groups.length; i++) {
-    const group = groups[i];
-    const { bitmasks, pairs, type } = group;
-    if (group.from !== 0) {
-      group.from = born;
-      if (group.logic === 'and') offers = false;
-    }
+    const { bitmasks, pairs, type } = groups[i];
     for (let g = 0; g < bitmasks.length; g++) {
       for (let bits = bitmasks[g] ?? 0; bits !== 0; bits &= bits - 1) {
-        startStamps(ctx, ctx.traitsByBit[g][31 - Math.clz32(bits & -bits)], type);
+        const instance = ctx.traitsByBit[g][31 - Math.clz32(bits & -bits)];
+        if (instance.trait[$internal].lossOf !== undefined) groups[i].from = born;
+        startStamps(ctx, instance, type);
       }
     }
     for (let p = 0; pairs !== null && p < pairs.length; p++) pairs[p].stamps = createStamps();
   }
   if (plain !== null) bindTrackingStamps(ctx, query, query.reader);
-  for (let c = 0; offers && c < count; c++) {
+  // Removed terms have no past to offer, so a reader with no other starts with nothing.
+  if (groups.every((group) => group.from !== 0)) count = 0;
+  for (let c = 0; c < count; c++) {
     const entity = candidates[c];
     if (query.identifierFilters !== undefined && !matchesQuery(ctx, query, entity)) continue;
     const eid = getEntityId(entity);
@@ -150,9 +143,8 @@ function matchesStaticGroups(ctx: WorldContext, groups: OrGroup[], entity: Entit
 
 /**
  * The plain terms every entity of a batch passes. An Added or Changed modifier means the entity
- * holds what it names. A Removed modifier means it holds the loss tag and not the trait. An Or
- * with tracked alternatives says nothing an ordinary query can test, so it is left to the stamps.
- * Null when nothing is left.
+ * holds what it names. An Or with tracked alternatives says nothing an ordinary query can test,
+ * so it is left to the stamps. Null when nothing is left.
  */
 function findCandidateTerms(params: QueryParameter[]): QueryParameter[] | null {
   const plain: QueryParameter[] = [];
@@ -165,9 +157,6 @@ function findCandidateTerms(params: QueryParameter[]): QueryParameter[] | null {
     if (getTrackingType(param) !== null) {
       plain.push(...param.traits);
       if (param.pairs !== null) plain.push(...param.pairs);
-      if (isRemovedModifier(param)) {
-        plain.push(Not(...param.traits.map((tag) => tag[$internal].lossOf!)));
-      }
     } else if (param.modifiers === null || !param.modifiers.some(isTrackingModifier)) {
       plain.push(param);
     }

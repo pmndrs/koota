@@ -67,9 +67,8 @@ function createTrait(
 export const trait = createTrait;
 
 /**
- * The tag that records the loss of a trait, made once for each trait a Removed names. A living
- * entity gains it when it loses the trait and keeps it from then on. It is stored by entity id,
- * so gaining it moves no row, and destroy clears it like any other trait the entity holds.
+ * The tag a living entity holds from the moment it loses a trait until it gains the trait back.
+ * It is stored by entity id, so it moves no row, and destroy clears it with the entity's traits.
  */
 export function ensureLossTag(source: Trait): Trait {
   const context = source[$internal];

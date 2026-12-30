@@ -15,6 +15,7 @@ import type {
   OrParameter,
   ReadModifier,
   ReadTerm,
+  RemovedModifierFactory,
   RowModifier,
   SelfModifier,
   SelectionModifier,
@@ -114,15 +115,6 @@ function createModifier<TType extends string>(
   if (count !== inputs.length) inputs.length = count;
 
   const traits = inputs as Trait[];
-  if (type.startsWith('removed')) {
-    const plain = traits.every((trait) => trait[$internal].kind === 'trait');
-    if (pairs !== null || modifiers !== null || !plain) {
-      throw new Error(
-        'Koota: [REMOVED_TERM] Removed reads plain traits. Use onRemove for a relation, an identifier or a machine.'
-      );
-    }
-    for (let i = 0; i < traits.length; i++) traits[i] = ensureLossTag(traits[i]);
-  }
   // The type comes first in every modifier literal. A literal that starts with a computed key
   // keeps only four properties in the object.
   return {
@@ -140,16 +132,10 @@ function createModifier<TType extends string>(
 
 /** Check if a modifier is a tracking modifier (added, changed or removed) */
 export function isTrackingModifier(modifier: Modifier): boolean {
-  const { type } = modifier;
-  return type.includes('added') || type.includes('changed') || type.includes('removed');
+  return getTrackingType(modifier) !== null;
 }
 
-/** A Removed modifier, whose traits are the loss tags of the traits it was given. */
-export function isRemovedModifier(modifier: Modifier): boolean {
-  return modifier.type.startsWith('removed');
-}
-
-/** Get the tracking type from a modifier. A Removed reads when its loss tags were gained. */
+/** Get the tracking type from a modifier. Removed reads when its loss tags were added. */
 export function getTrackingType(modifier: Modifier): 'add' | 'change' | null {
   const { type } = modifier;
   if (type.includes('added') || type.includes('removed')) return 'add';
@@ -172,21 +158,6 @@ export function createAdded(): TrackingModifierFactory<'added'> {
   };
 }
 
-/**
- * Removed names the traits a living entity has lost and does not hold now. A loss is recorded on
- * the entity as a tag, so the modifier reads tags and hands no value. Only a plain trait leaves
- * one. A destroyed entity is gone with everything it held, tags included.
- */
-export function createRemoved(): TrackingModifierFactory<'removed'> {
-  const id = createTrackingId();
-  const type = `removed-${id}` as const;
-  const cache: ModifierCache = new WeakMap();
-
-  return <T extends TraitInput[]>(...inputs: T): Modifier<[], `removed-${number}`> => {
-    return internModifier(cache, type, id, inputs) as Modifier<[], `removed-${number}`>;
-  };
-}
-
 export function createChanged(): TrackingModifierFactory<'changed'> {
   const id = createTrackingId();
   const type = `changed-${id}` as const;
@@ -199,6 +170,28 @@ export function createChanged(): TrackingModifierFactory<'changed'> {
       ExtractModifierTraits<T>,
       `changed-${number}`
     >;
+  };
+}
+
+/**
+ * A Removed is an Added on the loss tag of each trait it is given. The tag says that a living entity
+ * lost the trait and has not gained it back, and a tag hands a walk nothing.
+ */
+export function createRemoved(): RemovedModifierFactory {
+  const id = createTrackingId();
+  const type = `removed-${id}` as const;
+  const cache: ModifierCache = new WeakMap();
+
+  return (...traits) => {
+    for (let i = 0; i < traits.length; i++) {
+      if (assertsEnabled && traits[i][$internal]?.kind !== 'trait') {
+        throw new Error(
+          'Koota: [REMOVED_TERM] Removed reads plain traits. Use onRemove for a relation, an identifier or a machine.'
+        );
+      }
+      traits[i] = ensureLossTag(traits[i]);
+    }
+    return internModifier(cache, type, id, traits) as Modifier<[], `removed-${number}`>;
   };
 }
 

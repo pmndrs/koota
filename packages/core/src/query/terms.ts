@@ -119,15 +119,12 @@ function addTrackingModifier(
       const genId = instance.generationId;
       group.bitmasks[genId] = (group.bitmasks[genId] || 0) | instance.bitflag;
 
-      // A Removed tracks the loss tag. The query also reads the trait itself, whose loss leaves
-      // the tag and whose return ends the match. The reader sets the count it reads from.
-      const lost = trait[$internal].lossOf;
-      if (lost === undefined) continue;
-      const source = ensureTraitInstance(ctx, lost);
-      source.loss = instance;
-      instance.lossOf = source;
-      query.traitInstances.push(source);
-      group.from = Infinity;
+      // The trait a loss tag stands for keeps the tag and tells the query of each change to it.
+      const source = trait[$internal].lossOf;
+      if (source === undefined) continue;
+      const sourceInstance = ensureTraitInstance(ctx, source);
+      sourceInstance.loss = instance;
+      query.traitInstances.push(sourceInstance);
     }
   }
 
