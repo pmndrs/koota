@@ -48,6 +48,8 @@ export type Definition = {
   /** The members that are numbers, when the record is an object the schema writes out. */
   members?: Set<string>;
   tag?: boolean;
+  /** Whether the record is held by reference: one a function makes, or a table. */
+  held?: boolean;
   /** The storage a trait declares, where it is written out. */
   storage?: unknown;
   /** What a relation stores with each pair, as the definition of a trait with that schema. */
@@ -139,6 +141,8 @@ export type Emitter = {
   declare: (start: number, value: string) => string;
   /** Writes a function once and returns its name. It can be called before the module runs. */
   wrap: (params: string, body: string) => string;
+  /** A variable declared at a place in a function, for a value used where it is read and no longer. */
+  slot: (start: number) => string;
   /** Leaves an edit until every other one is in. */
   last: (edit: () => void) => void;
   /** Runs the edits left for last and imports what was named. */

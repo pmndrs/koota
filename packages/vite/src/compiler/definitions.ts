@@ -157,8 +157,12 @@ function stored(
     (node.type === 'Identifier' && !!functions?.has(node.name)) ||
     (node.type === 'CallExpression' && imports.name(node.callee) === 'required');
   // A function makes a record for each entity, so the trait holds data whatever it returns.
-  if (fills(schema)) return { kind, tag: false, members: made(schema, functions) };
-  if (schema.type !== 'ObjectExpression') return { kind };
+  if (fills(schema)) {
+    const held = schema.type !== 'CallExpression';
+    return { kind, tag: false, held, members: made(schema, functions) };
+  }
+  // A schema in an array is that of a table, which is one object for as long as it is held.
+  if (schema.type !== 'ObjectExpression') return { kind, held: schema.type === 'ArrayExpression' };
   const keys = new Set<string>();
   const fields = new Set<string>();
   const tuples = new Map<string, number>();

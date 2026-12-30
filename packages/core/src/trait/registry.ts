@@ -60,6 +60,8 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
     traitCtx.storage === 'table' ? ensureTraitTable(ctx.archetypes.space, trait) : undefined;
   const data: TraitInstance = {
     version: 0,
+    own: undefined,
+    ownAt: -1,
     removes: 0,
     reviewAt: 1,
     held: 0,

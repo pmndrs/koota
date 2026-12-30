@@ -274,6 +274,12 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   /** Revision for possible writes and membership changes, even without change events. */
   version: number;
   /**
+   * The record the world holds of the trait for itself, where it holds one by reference, and the
+   * version it was read at. It stands while the version does.
+   */
+  own: unknown;
+  ownAt: number;
+  /**
    * How often a living entity has lost the trait while it was stored in tables, the count at
    * which its storage is next looked at, and the most entities that held it as its removals were
    * counted. A steady trait is never removed, so it is never reviewed. The count and the holders

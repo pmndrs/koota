@@ -67,3 +67,63 @@ it.each(['production', 'development'])('asks about entities as written in %s', a
     expect(await run(true, createWorld)).toEqual(written);
   }
 });
+
+it.each(['production', 'development'])('reads what a world holds as written in %s', async (mode) => {
+  vi.stubEnv('NODE_ENV', mode);
+  vi.resetModules();
+  const core = await import('@koota/core');
+  const isolated = await import('@koota/core/src/isolated');
+  const compile = compileWith(core);
+  const source = `
+    import {trait, type World} from 'koota'
+    export const Clock=trait(() => ({now:3})), Nodes=trait([{ref:0}])
+    export const now=(world: World) => world.get(Clock)!.now
+    export const count=(world: World) => world.get(Nodes)!.count
+    export function tick(world: World) { world.get(Clock)!.now++; return world.get(Clock)!.now }
+    export function later(world: World, by = world.get(Clock)!.now) {
+      count(world)
+      world.get(Clock)
+      return world.get(Clock)!.now + by
+    }
+  `;
+  const run = async (optimize: boolean, createWorld: () => ReturnType<typeof core.createWorld>) => {
+    const app = await compile(source, undefined, optimize);
+    const worlds = [createWorld(), createWorld()];
+    const [world, other] = worlds;
+    const answers: unknown[] = [];
+    const ask = () => {
+      for (const each of worlds) {
+        try {
+          answers.push([app.now(each), app.count(each), app.later(each)]);
+        } catch {
+          answers.push('nothing');
+        }
+      }
+    };
+    ask();
+    world.add(app.Clock, app.Nodes);
+    other.add(app.Clock({ now: 1 }), app.Nodes);
+    ask();
+    ask();
+    // A change in place, a new record and a table that grows are all read.
+    answers.push(app.tick(world));
+    ask();
+    world.set(app.Clock, { now: 9 });
+    world.get(app.Nodes)!.resize(5);
+    ask();
+    // Nothing is read from a world that no longer holds the trait.
+    world.remove(app.Clock);
+    ask();
+    world.reset();
+    ask();
+    world.add(app.Clock, app.Nodes);
+    ask();
+    for (const each of worlds) each.destroy();
+    return answers;
+  };
+  for (const createWorld of [core.createWorld, isolated.createWorld]) {
+    const written = await run(false, createWorld);
+    expect(written).toEqual(expect.arrayContaining([[9, 5, 18], [1, 0, 2], 'nothing', [3, 0, 6]]));
+    expect(await run(true, createWorld)).toEqual(written);
+  }
+});

@@ -28,7 +28,9 @@ import type { Subscriber } from '../hook/types';
 import { lookupAllIdentifiers, lookupIdentifier } from '../identifier/lookup';
 import { lookupArgumentsScope, lookupScopedKey, lookupScopeStart } from '../identifier/scope';
 import type { Identifier, IdentifierPair } from '../identifier/types';
-import { $entity, $internal, $movedRead, $movedWrite, $read, $write } from '../internal';
+import { compileFunction } from '../compile-function';
+import { createEntityReader } from '../storage/entity-reader';
+import { $entity, $instances, $internal, $movedRead, $movedWrite, $read, $write } from '../internal';
 import { subscribeTransition } from '../machine/hooks';
 import type { Machine, TransitionSubscriber } from '../machine/types';
 import { dropQuerySubscriptions, subscribeEnter, subscribeExit } from '../query/hooks';
@@ -95,6 +97,7 @@ function createWorldWithAllocator(allocator: PageAllocator): World {
   return Object.create(worldMethods, {
     [$internal]: { value: ctx },
     [$entity]: { value: getDirectEntity(ctx), writable: true },
+    [$instances]: { value: ctx.traitInstances },
     id: { value: id, enumerable: true },
     traits: { value: ctx.traits, enumerable: true },
     entities: { get: getEntities, enumerable: true },
@@ -104,6 +107,40 @@ function createWorldWithAllocator(allocator: PageAllocator): World {
 /** The code the Vite plugin puts in place of world.has(entity). It is no public API. */
 export function hasEntity(world: World, entity: Entity): boolean {
   return isEntityAlive(world[$internal].entityIndex, entity);
+}
+
+/**
+ * The code the Vite plugin calls where world.get(Trait) has no record at hand. A world holds the
+ * record of such a trait by reference, so what is read stays the answer until the trait is next
+ * written or the world gains or loses it, which the version of the trait in the world tells. The
+ * record is kept beside that version, and the code takes it from there for as long as the two
+ * agree. It is no public API.
+ */
+export function createWorldReader(
+  trait: Trait,
+  written: (entity: Entity) => unknown,
+  optional: boolean
+): (world: World) => unknown {
+  const read = createEntityReader(trait, written, optional);
+  // Each trait gets a function of its own, so V8 sees one reader in it and can build it in.
+  return compileFunction(
+    'read',
+    'trait',
+    '$entity',
+    '$instances',
+    `// ${trait.id} own
+    return function (world) {
+      const entity = world[$entity];
+      const value = typeof entity === 'number' ? read(entity) : world.get(trait);
+      const instance = world[$instances][${trait.id}];
+      // A hot edit can make the record one that is copied for each read, which is not kept.
+      if (instance !== undefined && value !== undefined && instance.context.type === 'aos') {
+        instance.own = value;
+        instance.ownAt = instance.version;
+      }
+      return value;
+    };`
+  )(read, trait, $entity, $instances) as (world: World) => unknown;
 }
 
 /**
