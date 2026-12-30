@@ -931,9 +931,10 @@ const stopped = world.query(Removed(Position, Velocity))
 
 > 👉 **Note**<br>
 >
+> - A destroyed entity reports nothing, even when it lost the trait before it was destroyed. To hear of a trait that leaves with its entity, use [`onRemove`](#reading-removed-data).
 > - A `Removed` query starts empty and reports the removals that follow its first run.
-> - A destroyed entity is never reported, and neither is a trait that was added back before the query ran.
-> - `Removed` takes plain traits. For a relation, an identifier or a machine, or to read the value that was removed, use [`onRemove`](#reading-removed-data).
+> - A trait that was added back before the query ran is not reported.
+> - `Removed` takes plain traits. For a relation, an identifier or a machine, or to read the value that was removed, use `onRemove` too.
 
 ### Query lifecycle
 
