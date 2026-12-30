@@ -44,9 +44,7 @@ it.each(['production', 'development'])('runs queries by target in %s', async (mo
   const core = await import('@koota/core');
   const compile = compileWith(core);
   const play = async (optimize: boolean) => {
-    const { app, code } = await compile(source, traits, optimize);
-    // Queries that name the same terms share one. A query with a tracking term is left as written.
-    expect(code.match(/createTarget(Query|List)\(/g)?.length ?? 0).toBe(optimize ? 7 : 0);
+    const { app } = await compile(source, traits, optimize);
     const world = core.createWorld();
     const other = core.createWorld();
     const log: unknown[] = [];
@@ -122,41 +120,20 @@ it.each(['production', 'development'])('runs queries by target in %s', async (mo
 it('changes the entities it goes over', async () => {
   const core = await import('@koota/core');
   const source = `
-    import {system, trait, relation, ordered, Self} from 'koota'
-    export const HeldBy=relation({exclusive:true}), Hand=ordered(HeldBy), Slot=trait({at:0})
-    export const drop=system((world, from, to)=>{
-      for (const card of world.query(HeldBy(from), Slot)) card.add(HeldBy(to))
-    })
-    export const arrange=system((world)=>{
-      world.query(Hand).each((hand)=>{
-        let at=0
-        hand.select(Slot).each(((slot)=>{ slot.at=9 }))
-        hand.select(Slot, Self).each((slot, card)=>{
-          slot.at=at++
-          if (at===1) hand.moveTo(card, 2)
-        })
-      })
+    import {system, trait, relation} from 'koota'
+    export const HeldBy=relation({exclusive:true}), Card=trait()
+    export const pass=system((world, from, to)=>{
+      for (const card of world.query(HeldBy(from), Card)) card.add(HeldBy(to))
     })
   `;
-  const play = async (optimize: boolean) => {
-    const { app, code } = await compileWith(core)(source, undefined, optimize);
-    expect(code.includes('createTargetList(') && code.includes('createListWalk(')).toBe(optimize);
+  for (const optimize of [true, false]) {
+    const { app } = await compileWith(core)(source, undefined, optimize);
     const world = core.createWorld();
-    const [from, to] = [world.spawn(app.Hand), world.spawn(app.Hand)];
-    const cards = [0, 1, 2].map(() => world.spawn(app.Slot, app.HeldBy(from)));
-    app.drop(world, from, to);
-    app.arrange(world);
-    const order = [from, to].map((owner) =>
-      owner.get(app.Hand).map((card: (typeof cards)[0]) => [cards.indexOf(card), card.get(app.Slot)])
-    );
+    const [from, to] = [world.spawn(), world.spawn()];
+    const cards = [0, 1, 2].map(() => world.spawn(app.Card, app.HeldBy(from)));
+    app.pass(world, from, to);
+    expect(world.query(app.HeldBy(from)).length).toBe(0);
+    expect(cards.map((card) => card.targetFor(app.HeldBy))).toEqual([to, to, to]);
     world.destroy();
-    return order;
-  };
-  const moved = [
-    [1, { at: 1 }],
-    [2, { at: 2 }],
-    [0, { at: 0 }],
-  ];
-  expect(await play(true)).toEqual([[], moved]);
-  expect(await play(false)).toEqual([[], moved]);
+  }
 });

@@ -112,7 +112,7 @@ export function selectViewBinding(view: EntityView, params: QueryParameter[]): V
  * A query caches one binding per system and projection. Lists have no scope to keep theirs, so the
  * world does, and every list walked with the same selection shares a binding and its walk.
  */
-export function ensureViewBinding(
+function ensureViewBinding(
   ctx: WorldContext,
   scope: ViewScope | null,
   params: QueryParameter[],
@@ -134,7 +134,7 @@ export function ensureViewBinding(
     if (binding.system !== system || binding.own !== own) continue;
     // A list that belongs to one place in the code shares its binding with no other list. It
     // only takes over the binding of a list that went with the code of a replaced system.
-    if (own && binding.params !== params && ownParameters.has(binding.params)) continue;
+    if (own && ownParameters.has(binding.params)) continue;
     if (!matchesViewBinding(ctx, scope, params, binding)) continue;
     if (own) {
       binding.params = params;

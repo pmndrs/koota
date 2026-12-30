@@ -3,7 +3,7 @@ import type { Node } from 'estree';
 import type { ESTree } from 'vite';
 import type { Compilation, Definition, Host, Kernel, Module } from './types.ts';
 import { destructuresScalars, method, readPosition } from './uses.ts';
-import { opensWalk, siteQuery } from './queries.ts';
+import { siteQuery } from './queries.ts';
 import { filters, recordTerms, viewOf } from './views.ts';
 
 /**
@@ -667,7 +667,8 @@ export function walkColumns(
   const { emit } = c;
   const callee = call.callee as ESTree.MemberExpression;
   const [callback] = call.arguments;
-  if (!opensWalk(emit, callee.object, callback)) return;
+  if (!/^\s*\.\s*each\s*\(\s*$/.test(emit.output.original.slice(callee.object.end, callback.start)))
+    return;
   const terms = recordTerms(c, source.arguments);
   const kernel = readKernel(c, host, callback, terms, filters(c, host, source));
   if (!kernel) return;

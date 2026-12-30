@@ -10,18 +10,15 @@ import {
   destroyViewEntities,
   removeTraitsFromView,
 } from '../query/bulk';
-import { ownParameters } from '../query/query';
 import type { QueryParameter, QueryView } from '../query/types';
 import { ensureTraitInstance } from '../trait/registry';
 import type { RelationPair } from '../relation/types';
 import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { storageEpoch } from '../trait/trait';
-import { ensureViewBinding, entityBinding, matchesViewBinding, selectViewBinding } from './binding';
+import { entityBinding, matchesViewBinding, selectViewBinding } from './binding';
 import { EntityView } from './entity-view';
-import { endEach, takeIterationBuffers, walkDetecting } from './iteration';
 import type {
-  Callback,
   EntityComparator,
   EntitySource,
   Lookup,
@@ -150,42 +147,6 @@ export class ListView extends EntityView {
     source.views.push(view);
     return view;
   }
-}
-
-/**
- * Walks an ordered relation's list with a selection written out at one place in the code. The
- * place keeps the binding of the world and the system that ran it last, so no view of the list
- * is looked for. It is no public API.
- */
-export function createListWalk(...parameters: QueryParameter[]) {
-  ownParameters.add(parameters);
-  let root: WorldContext['inlineQueries'] | null = null;
-  let system: ViewBinding['system'] = null;
-  let binding: ViewBinding;
-  return (list: ListView, callback: Callback) => {
-    const { ctx } = list;
-    if (root !== ctx.inlineQueries || system !== ctx.system) {
-      binding = ensureViewBinding(ctx, null, parameters, ctx.system, true);
-      root = ctx.inlineQueries;
-      system = ctx.system;
-    }
-    // A walk that steps the world's schedule keeps its round on the view of its list.
-    if (ctx.deferDepth === 0 && binding.written.length !== 0) {
-      list.select(...parameters).each(callback);
-      return;
-    }
-    const { dense } = list.getSource();
-    if (dense.length === 0) return;
-    const buffers = takeIterationBuffers(binding);
-    beginDefer(ctx);
-    if (binding.untracked === ctx.trackingRevision) {
-      // The untracked walk ends itself when the callback throws.
-      buffers.iterators!.each(ctx, dense, dense.length, callback, buffers, binding.stores);
-      endEach(ctx, buffers);
-    } else {
-      walkDetecting(ctx, binding, dense, dense.length, callback, buffers);
-    }
-  };
 }
 
 class SortedView extends ListView implements OrderedView<any> {

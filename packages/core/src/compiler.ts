@@ -19,7 +19,6 @@ import { columnLength, readsCopies } from './storage/schema';
 import { createTraitAdder } from './trait/adder';
 import { createTraitCheck } from './trait/has';
 import { createSpawner } from './trait/spawner';
-import { createListWalk } from './view/ordered-view';
 import { hasEntity } from './world/world';
 
 /**
@@ -30,7 +29,6 @@ export const $compiler = {
   $entity,
   columnLength,
   createEntityReader,
-  createListWalk,
   createOwnParameters,
   createOwnersReader,
   createPairAdder,

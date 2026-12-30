@@ -1,9 +1,8 @@
 import type { Node } from 'estree';
 import type { ESTree } from 'vite';
-import { keptReads, markedTerm, noteCallbackReads } from './reads.ts';
-import type { Compilation, Host, Run, Slots } from './types.ts';
+import { keptReads, markedTerm } from './reads.ts';
+import type { Compilation, Host } from './types.ts';
 import { method } from './uses.ts';
-import { recordTerms } from './views.ts';
 
 /**
  * Makes a query written out with fixed terms once. A walk has settled by now what the query is
@@ -55,54 +54,6 @@ export function compileQuery(
 export function siteQuery({ emit }: Compilation, host: Host, place: number, terms: string) {
   const made = `${emit.helper('$compiler')}.createSiteQuery(${terms})`;
   return emit.lift(host.start, made, place, host.lazy);
-}
-
-/**
- * Walks an ordered relation's list with a selection through a function made for its terms, when
- * the list is an argument of a walk's callback and nothing is done with the view of the selection.
- */
-export function walkOrdered(c: Compilation, host: Host, callback: Run, { records }: Slots) {
-  const { module, emit } = c;
-  for (const [info, { index }] of records) {
-    const param = callback.params[index];
-    const list = info.kind === 'ordered' && param ? module.variables.get(param) : undefined;
-    if (!list || list.references.some((ref) => ref.isWrite())) continue;
-    for (const { identifier } of list.references) {
-      const above = (node: unknown) => module.parents.get(node as Node) as ESTree.Node | undefined;
-      const select = above(above(identifier));
-      const each = above(select);
-      const walk = above(each);
-      if (
-        select?.type !== 'CallExpression' ||
-        method(select.callee) !== 'select' ||
-        (select.callee as ESTree.MemberExpression).object !== (identifier as unknown) ||
-        select.optional ||
-        !select.arguments.length ||
-        !select.arguments.every(module.constant) ||
-        each?.type !== 'MemberExpression' ||
-        method(each) !== 'each' ||
-        walk?.type !== 'CallExpression' ||
-        walk.callee !== each ||
-        walk.optional ||
-        walk.arguments.length !== 1 ||
-        above(walk)?.type !== 'ExpressionStatement'
-      )
-        continue;
-      const [visit] = walk.arguments;
-      if (visit.type === 'SpreadElement' || !opensWalk(emit, select, visit)) continue;
-      if (visit.type === 'ArrowFunctionExpression' || visit.type === 'FunctionExpression')
-        noteCallbackReads(c, visit, recordTerms(c, select.arguments), c.inputs);
-      const terms = select.arguments.map((term) => markedTerm(c, term)).join(', ');
-      const made = `${emit.helper('$compiler')}.createListWalk(${terms})`;
-      const site = emit.lift(host.start, made, walk.start, host.lazy);
-      emit.output.overwrite(walk.start, visit.start, `${site}(${identifier.name}, `);
-    }
-  }
-}
-
-/** Whether a view and the callback of its walk have nothing but `.each(` between them. */
-export function opensWalk({ output }: Compilation['emit'], view: ESTree.Node, callback: ESTree.Node) {
-  return /^\s*\.\s*each\s*\(\s*$/.test(output.original.slice(view.end, callback.start));
 }
 
 /**
