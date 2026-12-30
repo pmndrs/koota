@@ -1,54 +1,45 @@
-import { Global, R, system } from 'koota';
-import { visitBodies } from '../bodies';
+import { Global, Index, Not, R, system } from 'koota';
+import { Circle, Position, Velocity } from '../../bodies/traits';
+import { Repulsor } from '../../repulsors/traits';
 import { WebGPURenderer } from './traits';
 
+/** Packs one instance per body into a buffer. Repulsors come last, so they draw on top. */
 export const uploadBodies = system((world) => {
   const renderer = world.get(WebGPURenderer)!;
-  const {
-    device: { queue },
-    positions,
-    velocities,
-    radii,
-    maxBodies,
-    maxRepulsors,
-  } = renderer;
-  renderer.bodyCount = 0;
-  renderer.repulsorCount = 0;
+  const { device, instances, data } = renderer;
 
-  // Destination offsets are bytes. Source lengths count float32 elements.
-  visitBodies(world, ({ columns: { position, velocity, radius }, count }, repulsor) => {
-    const offset = repulsor ? maxBodies + renderer.repulsorCount : renderer.bodyCount;
-    const available = repulsor
-      ? maxRepulsors - renderer.repulsorCount
-      : maxBodies - renderer.bodyCount;
-    const rows = Math.min(count, available);
-    if (rows === 0) return;
-    queue.writeBuffer(positions, offset * 8, position, 0, rows * 2);
-    queue.writeBuffer(radii, offset * 4, radius, 0, rows);
-    if (repulsor) renderer.repulsorCount += rows;
-    else {
-      queue.writeBuffer(velocities, offset * 8, velocity, 0, rows * 2);
-      renderer.bodyCount += rows;
-    }
+  const bodies = world.query(R(Position, Velocity, Circle), Not(Repulsor), Index);
+  bodies.each((position, velocity, circle, index) => {
+    // Faster bodies are brighter.
+    const intensity = Math.min(Math.hypot(velocity.x, velocity.y) / 800, 1);
+    const i = index * 6;
+    data[i] = position.x;
+    data[i + 1] = position.y;
+    data[i + 2] = circle.radius;
+    data[i + 3] = Math.max(0, intensity - 0.2) / 0.8;
+    data[i + 4] = Math.max(0, intensity - 0.7) / 0.3;
+    data[i + 5] = 0.4 + intensity * 0.6;
   });
+
+  const repulsors = world.query(R(Position, Circle), Index, Repulsor);
+  repulsors.each((position, circle, index) => {
+    const i = (bodies.length + index) * 6;
+    data[i] = position.x;
+    data[i + 1] = position.y;
+    data[i + 2] = circle.radius;
+    data[i + 3] = 1;
+    data[i + 4] = 0;
+    data[i + 5] = 0;
+  });
+
+  renderer.count = Math.min(bodies.length + repulsors.length, data.length / 6);
+  device.queue.writeBuffer(instances, 0, data, 0, renderer.count * 6);
 });
 
 export const renderBodies = system((world) => {
   world.query(R(Global(WebGPURenderer))).each((renderer) => {
-    const {
-      device,
-      context,
-      pipeline,
-      camera,
-      targetView,
-      targetFormat,
-      positions,
-      velocities,
-      radii,
-      bodyCount,
-      repulsorCount,
-      maxBodies,
-    } = renderer;
+    const { device, context, pipeline, camera, targetView, targetFormat, instances, count } =
+      renderer;
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginRenderPass({
       colorAttachments: [
@@ -63,11 +54,8 @@ export const renderBodies = system((world) => {
     });
     pass.setPipeline(pipeline);
     pass.setBindGroup(0, camera);
-    pass.setVertexBuffer(0, positions);
-    pass.setVertexBuffer(1, velocities);
-    pass.setVertexBuffer(2, radii);
-    pass.draw(12 * 3, bodyCount);
-    if (repulsorCount) pass.draw(12 * 3, repulsorCount, 0, maxBodies);
+    pass.setVertexBuffer(0, instances);
+    pass.draw(12 * 3, count);
     pass.end();
     device.queue.submit([encoder.finish()]);
   });

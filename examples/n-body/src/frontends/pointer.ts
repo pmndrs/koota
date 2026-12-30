@@ -1,7 +1,8 @@
 import type { World } from 'koota';
 import { repulsorActions } from '../repulsors/actions';
+import { viewHeight } from './viewport';
 
-export function attachPointer(world: World, canvas: HTMLCanvasElement, frustumSize: number) {
+export function attachPointer(world: World, canvas: HTMLCanvasElement) {
   const repulsors = repulsorActions(world);
   let isPointerDown = false;
   let lastSpawnTime = 0;
@@ -11,8 +12,8 @@ export function attachPointer(world: World, canvas: HTMLCanvasElement, frustumSi
     lastSpawnTime = timeStamp;
 
     const { innerWidth: width, innerHeight: height } = window;
-    const x = (clientX / width - 0.5) * frustumSize * (width / height);
-    const y = (0.5 - clientY / height) * frustumSize;
+    const x = (clientX / width - 0.5) * viewHeight * (width / height);
+    const y = (0.5 - clientY / height) * viewHeight;
     repulsors.spawn({ x, y });
   }
   function press(event: PointerEvent) {

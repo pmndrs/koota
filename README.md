@@ -1130,7 +1130,7 @@ for (const { table, offset } of world.query(R(Position2D)).tables()) {
 >
 > - **A whole column at once**, such as an upload to a GPU buffer or a `fill`.
 > - **A tight numeric loop over many entities**, where a loop over arrays is the fastest walk there is.
-> - **Rows indexed freely**, such as visiting each pair of entities once.
+> - **Rows indexed freely**, such as visiting each pair of entities once, as [gravity in the N-body example](examples/n-body/src/bodies/systems.ts) does.
 >
 > The query has to match whole tables, so it cannot use traits declared sparse, `Where` or tracking modifiers. A sorted view hands out its tables in storage order. Column writes skip change detection. Tables are good until entities enter, leave or move, so wrap a loop that spawns, adds, removes or destroys in `world.defer`. A query's first call can [move rows](#specifying-storage).
 
@@ -1418,7 +1418,7 @@ function updateMovement(world) {
 }
 ```
 
-In a nested walk, write the inner callback inline if you use the [Vite plugin](docs/frameworks/vite.md#nested-walks), which turns both walks into one loop. Without the plugin, create the inner callback once and keep the outer entity's values in an object for it to read. The [N-body example](examples/n-body/src/bodies/systems.ts) visits each pair once across the tables returned by the query and the table of orbiters owned by the central mass.
+In a nested walk, write the inner callback inline if you use the [Vite plugin](docs/frameworks/vite.md#nested-walks), which turns both walks into one loop. Without the plugin, create the inner callback once and keep the outer entity's values in an object for it to read. To visit each pair once, [walk the tables](#walking-tables) instead, as gravity in the [N-body example](examples/n-body/src/bodies/systems.ts) does.
 
 #### Use `for...of` to break early
 

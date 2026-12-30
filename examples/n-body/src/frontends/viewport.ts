@@ -1,3 +1,4 @@
+/** How much of the world fits between the top and the bottom of the screen. */
 export const viewHeight = 8000;
 
 /**

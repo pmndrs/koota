@@ -1,48 +1,40 @@
-import { Global, R, system } from 'koota';
-import { SPEED } from '../../bodies/config';
-import { visitBodies } from '../bodies';
+import { Global, Index, Not, R, system } from 'koota';
+import { Color, Matrix4 } from 'three';
+import { Circle, Position, Velocity } from '../../bodies/traits';
+import { Repulsor } from '../../repulsors/traits';
 import { InstancedMesh, ThreeScene } from './traits';
 
-/**
- * Writes one instance per body into the mesh, bodies first and repulsors after them. An instance
- * is a column-major matrix that scales and places a circle, and a color.
- */
+/** Places one instance of the circle per body. Repulsors come last, so they draw on top. */
 export const syncInstances = system((world) => {
   const mesh = world.get(InstancedMesh);
   if (!mesh) return;
-  const matrices = mesh.instanceMatrix.array;
-  const colors = mesh.instanceColor!.array;
-  const capacity = mesh.instanceMatrix.count;
-  mesh.count = 0;
-  visitBodies(world, ({ columns: { position, velocity, radius }, count }, repulsor) => {
-    const rows = Math.min(count, capacity - mesh.count);
-    for (let row = 0; row < rows; row++) {
-      const instance = mesh.count++;
-      const m = instance * 16;
-      const scale = radius[row] / 60;
-      matrices[m] = scale;
-      matrices[m + 5] = scale;
-      matrices[m + 10] = scale;
-      matrices[m + 12] = position[row * 2];
-      matrices[m + 13] = position[row * 2 + 1];
-      matrices[m + 15] = 1;
+  const matrix = new Matrix4();
+  const color = new Color();
 
-      const c = instance * 3;
-      if (repulsor) {
-        colors[c] = 1;
-        colors[c + 1] = 0;
-        colors[c + 2] = 0;
-        continue;
-      }
+  const place = (index: number, { x, y }: { x: number; y: number }, radius: number) => {
+    matrix.makeScale(radius, radius, 1).setPosition(x, y, 0);
+    mesh.setMatrixAt(index, matrix);
+  };
 
-      // Faster bodies are brighter.
-      const speed = Math.hypot(velocity[row * 2], velocity[row * 2 + 1]);
-      const intensity = Math.min((speed / 8) * Math.sqrt(SPEED), 1);
-      colors[c] = Math.floor((Math.max(0, intensity - 0.2) / 0.8) * 255) / 255;
-      colors[c + 1] = Math.floor((Math.max(0, intensity - 0.7) / 0.3) * 255) / 255;
-      colors[c + 2] = Math.floor(intensity * 155 + 100) / 255;
-    }
+  const bodies = world.query(R(Position, Velocity, Circle), Not(Repulsor), Index);
+  bodies.each((position, velocity, circle, index) => {
+    // Faster bodies are brighter.
+    const intensity = Math.min(Math.hypot(velocity.x, velocity.y) / 800, 1);
+    color.r = Math.max(0, intensity - 0.2) / 0.8;
+    color.g = Math.max(0, intensity - 0.7) / 0.3;
+    color.b = 0.4 + intensity * 0.6;
+    place(index, position, circle.radius);
+    mesh.setColorAt(index, color);
   });
+
+  const repulsors = world.query(R(Position, Circle), Index, Repulsor);
+  color.setRGB(1, 0, 0);
+  repulsors.each((position, circle, index) => {
+    place(bodies.length + index, position, circle.radius);
+    mesh.setColorAt(bodies.length + index, color);
+  });
+
+  mesh.count = Math.min(bodies.length + repulsors.length, mesh.instanceMatrix.count);
   mesh.instanceMatrix.needsUpdate = true;
   mesh.instanceColor!.needsUpdate = true;
 });

@@ -2,17 +2,17 @@
   import { T, useTask, useThrelte } from '@threlte/core';
   import { useActions, useWorld } from 'koota/svelte';
   import { onMount } from 'svelte';
-  import { BODY_COUNT, MAX_RADIUS } from '../../bodies/config';
+  import { BODY_COUNT } from '../../bodies/config';
   import { attachPointer } from '../pointer';
-  import { renderFrame } from './schedule';
   import { meshActions } from '../three/actions';
+  import { viewHeight } from '../viewport';
+  import { renderFrame } from './schedule';
 
-  const frustumSize = 7000;
   const world = useWorld();
   const { setMesh } = useActions(meshActions);
   const { canvas, size } = useThrelte();
 
-  onMount(() => attachPointer(world, canvas, frustumSize));
+  onMount(() => attachPointer(world, canvas));
 
   useTask(() => renderFrame(world, performance.now()));
 </script>
@@ -22,16 +22,16 @@
   near={0.1}
   far={500}
   position.z={100}
-  zoom={size.current.height / frustumSize}
+  zoom={size.current.height / viewHeight}
 />
 
 <T.InstancedMesh
-  args={[undefined, undefined, BODY_COUNT + 500]}
+  args={[undefined, undefined, BODY_COUNT + 200]}
   oncreate={(mesh) => {
     setMesh(mesh);
     return () => setMesh(null);
   }}
 >
-  <T.CircleGeometry args={[MAX_RADIUS / 1.5, 12]} />
+  <T.CircleGeometry args={[1, 12]} />
   <T.MeshBasicMaterial />
 </T.InstancedMesh>
