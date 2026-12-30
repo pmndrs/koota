@@ -72,6 +72,7 @@ import {
 import {
   countPassing,
   findFirstPassing,
+  copyPassing,
   gatherPassing,
   gatherTargetSources,
   readTargetSources,
@@ -795,7 +796,7 @@ export function createTargetList(terms: TargetTerms) {
     }
     const shape = site.shape!;
     const bucket = readTargetSources(ctx, shape, target);
-    return bucket.length === 0 ? bucket : gatherPassing(ctx, shape, bucket, []);
+    return bucket.length === 0 ? bucket : copyPassing(ctx, shape, bucket);
   };
 }
 

@@ -874,6 +874,8 @@ export function endEach(ctx: WorldContext, buffers: IterationBuffers) {
     if (stepped.round === ctx.round) ctx.round++;
     stepped.round = ctx.round;
   }
+  // A binding can outlive the view, and the one for walks of entities alone outlives every world.
+  buffers.stepped = binding;
   binding.walkDepth--;
   endDefer(ctx);
 }

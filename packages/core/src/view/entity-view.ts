@@ -136,7 +136,7 @@ export class EntityView {
     buffers.reading = dense;
     guard.readers++;
     guard.iterating++;
-    buffers.stepped = binding.scope === null ? this : binding;
+    if (binding.scope === null) buffers.stepped = this;
     beginDefer(ctx);
     if (binding.untracked === ctx.trackingRevision) {
       // The untracked walk ends itself when the callback throws.

@@ -144,6 +144,15 @@ export function gatherTargetSources(
   return gatherPassing(ctx, shape, readTargetSources(ctx, shape, target), into);
 }
 
+/** The sources that pass in a list of their own, which is copied at once when all of them do. */
+export function copyPassing(
+  ctx: WorldContext,
+  shape: TargetShape,
+  bucket: RelationSources
+): Entity[] {
+  return takesEvery(ctx, shape, bucket) ? bucket.slice() : gatherPassing(ctx, shape, bucket, []);
+}
+
 /** The sources that pass, written into a list from its start. */
 export function gatherPassing(
   ctx: WorldContext,
