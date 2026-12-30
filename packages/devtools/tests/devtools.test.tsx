@@ -1179,6 +1179,23 @@ describe('Devtools', () => {
     expect(screen.getAllByLabelText('Expand')).toHaveLength(1);
   });
 
+  it('keeps groups that relate as they are while a trait of what they target comes and goes', () => {
+    const world = createWorld();
+    const [Targeting, IsDrone, Shield] = [relation(), trait(), trait()];
+    const player = world.spawn(IsPlayer);
+    const enemies = Array.from({ length: 5 }, () => world.spawn(Health, Targeting(player)));
+    for (const enemy of enemies.slice(0, 2)) world.spawn(IsDrone, Targeting(enemy));
+    render(world);
+    openTab('Relations');
+
+    for (let i = 0; i < 3; i++) {
+      if (i % 2 === 0) player.add(Shield);
+      else player.remove(Shield);
+      refresh();
+      expect(screen.getAllByText('3')).toHaveLength(1);
+    }
+  });
+
   it('groups entities that relate by archetype when there are too many kinds to draw', () => {
     const world = createWorld();
     const Targeting = relation();

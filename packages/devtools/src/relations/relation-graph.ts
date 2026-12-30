@@ -1,6 +1,6 @@
 import type { Entity, Relation, Trait, World } from '@koota/core';
 import { $internal } from '@koota/core';
-import { sortArchetypeTraits } from '../archetypes/archetype-groups';
+import { rank, sortArchetypeTraits } from '../archetypes/archetype-groups';
 import { type Archetype, getEntityArchetype } from '../archetypes/archetypes';
 import { readLinkedEntities } from '../entities/entity-data';
 import { getWorldEntity } from '../worlds/world-info';
@@ -46,12 +46,15 @@ function getShape(world: World, entity: Entity): string {
   return traits.map((trait) => trait.id).join();
 }
 
-/** The traits of an entity's shape, in the order its archetype goes by and then the sparse ones. */
+/**
+ * The traits of an entity's shape, in the order its archetype goes by and then the sparse ones. Tags
+ * come before all others, since a label can be too short for more than what the entity is.
+ */
 function readShapeTraits(world: World, entity: Entity, withSparse: boolean): Trait[] {
   const stored = sortArchetypeTraits(world, getEntityArchetype(world, entity));
   const others = withSparse ? readEntityTraits(world, entity) : [];
   const sparse = others.filter((trait) => !stored.includes(trait));
-  return [...stored, ...sparse].filter(isShapeTrait);
+  return [...stored, ...sparse].filter(isShapeTrait).sort((a, b) => rank(a) - rank(b));
 }
 
 /* Entity graph: entities that relate, merged when they are structurally identical ---------- */
@@ -174,25 +177,45 @@ export function buildEntityGraph(
   // and nodes jump. A lone entity is its own identity: its traits may change under it (a
   // blinking tag, a temporary state) without it becoming a different node. A group is defined
   // by what its members share, so it goes by its kind. Only when one kind splits into several
-  // groups does what they relate to tell them apart.
-  const groupsPerKind = new Map<string, number>();
-  for (const members of groups.values()) {
-    if (members.length === 1) continue;
-    const own = kind.get(members[0])!;
-    groupsPerKind.set(own, (groupsPerKind.get(own) ?? 0) + 1);
+  // groups do the ids of what they relate to tell them apart, which hold when a trait of a lone
+  // entity among those changes.
+  const kindIdOf = new Map<string, string>();
+  for (const [key, [first, ...others]] of groups) {
+    kindIdOf.set(key, others.length === 0 ? `ent:${first}` : `grp:${kind.get(first)}`);
   }
+  const foldIds = (ids: Map<string, string>) => {
+    const neighbors = new Map<string, Set<string>>();
+    for (const key of groups.keys()) neighbors.set(key, new Set());
+    for (const { source, relation, target } of pairs) {
+      const [from, to] = [color.get(source)!, color.get(target)!];
+      neighbors.get(from)!.add(`${relation.trait.id}>${ids.get(to)}`);
+      neighbors.get(to)!.add(`${relation.trait.id}<${ids.get(from)}`);
+    }
+    return new Map(
+      [...kindIdOf].map(([key, id]) => [
+        key,
+        groups.get(key)!.length === 1
+          ? id
+          : `${id}:${hash([...neighbors.get(key)!].sort().join('|'))}`,
+      ])
+    );
+  };
+  const splitIdOf = foldIds(foldIds(kindIdOf));
+  const countIds = (ids: Map<string, string>) => {
+    const counts = new Map<string, number>();
+    for (const id of ids.values()) counts.set(id, (counts.get(id) ?? 0) + 1);
+    return counts;
+  };
+  const [groupsPerKind, groupsPerSplit] = [countIds(kindIdOf), countIds(splitIdOf)];
 
   const nodeIdOf = new Map<Entity, string>();
   const nodes: EntityGroup[] = [];
   for (const [key, members] of groups) {
     members.sort((a, b) => a - b);
     const isLone = members.length === 1;
-    const own = kind.get(members[0])!;
-    const id = isLone
-      ? `ent:${members[0]}`
-      : groupsPerKind.get(own)! > 1
-        ? `grp:${own}:${key}`
-        : `grp:${own}`;
+    let id = kindIdOf.get(key)!;
+    if (groupsPerKind.get(id)! > 1) id = splitIdOf.get(key)!;
+    if (groupsPerSplit.get(id)! > 1) id = `${id}:${key}`;
     for (const entity of members) nodeIdOf.set(entity, id);
     nodes.push({
       id,
