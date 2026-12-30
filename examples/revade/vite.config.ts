@@ -8,7 +8,7 @@ export default defineConfig({
   appType: 'mpa',
   plugins: [react(), svelte(), koota()],
   build: {
-    rolldownOptions: { input: ['index.html', 'svelte/index.html'] },
+    rolldownOptions: { input: ['index.html', 'svelte/index.html', 'pixi3d/index.html'] },
   },
   server: {
     headers: {

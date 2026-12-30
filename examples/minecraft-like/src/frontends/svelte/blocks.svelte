@@ -7,7 +7,8 @@
   import { Mining } from '../../items/traits';
   import { Player } from '../../player/traits';
   import { BlockBatch } from '../blocks/batch';
-  import { createBlockTextures, TEXTURE_URLS } from '../blocks/materials';
+  import { createBlockTextures } from '../blocks/materials';
+  import { TEXTURE_URLS } from '../blocks/textures';
   import { BlockInstances } from '../traits';
 
   type BlockEvent = IntersectionEvent<PointerEvent> & { block?: Entity };
