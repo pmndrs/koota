@@ -71,6 +71,7 @@ import {
 import {
   countPassing,
   findFirstPassing,
+  copyPassing,
   gatherPassing,
   gatherTargetSources,
   readTargetSources,
@@ -749,6 +750,24 @@ export function runTargetQuery(
   site.shape = node.shape;
   site.binding = binding;
   return ensureTargetView(ctx, node.shape, binding, target);
+}
+
+/**
+ * Lists the entities of a target for a loop at a place in the code that uses the query for nothing
+ * else, so no view is made or looked for. The list holds still. It is no public API.
+ */
+export function createTargetList(terms: TargetTerms) {
+  const site: TargetSite = { root: null, system: null, shape: null, binding: null };
+  return (world: World, target: Entity): readonly Entity[] => {
+    const ctx = typeof target === 'number' ? world[$internal] : undefined;
+    if (ctx === undefined) return [...world.query(...terms(target))];
+    if (site.root !== ctx.inlineQueries || site.system !== ctx.system) {
+      return runTargetQuery(ctx, terms, target, site).toArray();
+    }
+    const shape = site.shape!;
+    const bucket = readTargetSources(ctx, shape, target);
+    return bucket.length === 0 ? bucket : copyPassing(ctx, shape, bucket);
+  };
 }
 
 /** The relation is given when the pair is the only term, which needs no query of its own. */

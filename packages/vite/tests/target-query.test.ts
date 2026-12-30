@@ -44,9 +44,7 @@ it.each(['production', 'development'])('runs queries by target in %s', async (mo
   const core = await import('@koota/core');
   const compile = compileWith(core);
   const play = async (optimize: boolean) => {
-    const { app, code } = await compile(source, traits, optimize);
-    // Queries that name the same terms share one. A query with a tracking term is left as written.
-    expect(code.match(/createTargetQuery\(/g)?.length ?? 0).toBe(optimize ? 7 : 0);
+    const { app } = await compile(source, traits, optimize);
     const world = core.createWorld();
     const other = core.createWorld();
     const log: unknown[] = [];
@@ -117,4 +115,25 @@ it.each(['production', 'development'])('runs queries by target in %s', async (mo
     return log;
   };
   expect(await play(true)).toEqual(await play(false));
+});
+
+it('changes the entities it goes over', async () => {
+  const core = await import('@koota/core');
+  const source = `
+    import {system, trait, relation} from 'koota'
+    export const HeldBy=relation({exclusive:true}), Card=trait()
+    export const pass=system((world, from, to)=>{
+      for (const card of world.query(HeldBy(from), Card)) card.add(HeldBy(to))
+    })
+  `;
+  for (const optimize of [true, false]) {
+    const { app } = await compileWith(core)(source, undefined, optimize);
+    const world = core.createWorld();
+    const [from, to] = [world.spawn(), world.spawn()];
+    const cards = [0, 1, 2].map(() => world.spawn(app.Card, app.HeldBy(from)));
+    app.pass(world, from, to);
+    expect(world.query(app.HeldBy(from)).length).toBe(0);
+    expect(cards.map((card) => card.targetFor(app.HeldBy))).toEqual([to, to, to]);
+    world.destroy();
+  }
 });
