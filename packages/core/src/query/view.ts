@@ -102,7 +102,6 @@ class View implements QueryView<any> {
   source: EntitySource;
   guard: WalkGuard;
   query: QueryInstance;
-  round: number;
   /**
    * The view's lookup by entity, compiled with the view so that reading it is a plain load. It
    * is a function of the view's own, so a call site that reads one view sees one function. See
@@ -118,7 +117,6 @@ class View implements QueryView<any> {
     this.source = query.exposed;
     this.guard = query;
     this.query = query;
-    this.round = -1;
     this.lookupState = undefined;
     this.get = createLookup(this);
   }
@@ -458,11 +456,14 @@ class WorldView extends RowView {
 class TargetView extends View {
   shape: TargetShape;
   target: Entity;
+  /** The round of this view's last walk. The binding is shared by the views of every target. */
+  round: number;
 
   constructor(ctx: WorldContext, shape: TargetShape, binding: ViewBinding, target: Entity) {
     super(ctx, shape.query, binding);
     this.shape = shape;
     this.target = target;
+    this.round = -1;
   }
 
   sources() {
@@ -523,12 +524,7 @@ class TargetView extends View {
     const { ctx, shape, binding } = this;
     const bucket = this.sources();
     if (bucket.length === 0) return this;
-    // As in EntityView, the round belongs to this view and not to the binding.
-    const outer = binding.round;
-    binding.round = this.round;
-    walkSources(ctx, shape, binding, bucket, callback);
-    this.round = binding.round;
-    binding.round = outer;
+    walkSources(ctx, shape, binding, bucket, callback, this);
     return this;
   }
 
@@ -552,9 +548,11 @@ class TargetView extends View {
   shape: TargetShape,
   binding: ViewBinding,
   bucket: RelationSources,
-  callback: Callback
+  callback: Callback,
+  stepped: IterationBuffers['stepped']
 ) {
   const buffers = takeIterationBuffers(binding);
+  buffers.stepped = stepped;
   const entities = takesEvery(ctx, shape, bucket)
     ? bucket
     : gatherPassing(ctx, shape, bucket, (buffers.lists[0] ??= []) as Entity[]);
@@ -780,7 +778,9 @@ export function createTargetWalk(terms: TargetTerms) {
     }
     const shape = site.shape!;
     const bucket = readTargetSources(ctx, shape, target);
-    if (bucket.length !== 0) walkSources(ctx, shape, site.binding!, bucket, callback);
+    if (bucket.length !== 0) {
+      walkSources(ctx, shape, site.binding!, bucket, callback, site.binding!);
+    }
   };
 }
 

@@ -861,7 +861,7 @@ export function observesWalk(ctx: WorldContext, binding: ViewBinding, buffers: I
  * before the deferred structural changes apply.
  */
 export function endEach(ctx: WorldContext, buffers: IterationBuffers) {
-  const { guard, binding } = buffers;
+  const { guard, binding, stepped } = buffers;
   if (guard) {
     guard.iterating--;
     releaseWalkReader(buffers);
@@ -871,8 +871,8 @@ export function endEach(ctx: WorldContext, buffers: IterationBuffers) {
   // A walk that may write is a step of the world's schedule, and a round ends when a step comes
   // round again. A walk inside another walk, a hook or a defer scope is part of that one's step.
   if (binding.written.length !== 0 && ctx.deferDepth === 1) {
-    if (binding.round === ctx.round) ctx.round++;
-    binding.round = ctx.round;
+    if (stepped.round === ctx.round) ctx.round++;
+    stepped.round = ctx.round;
   }
   binding.walkDepth--;
   endDefer(ctx);
@@ -911,6 +911,7 @@ function bumpVersions(instances: TraitInstance[]) {
 function addIterationBuffers(binding: ViewBinding): IterationBuffers {
   return (binding.walkBuffers[binding.walkDepth - 1] = {
     binding,
+    stepped: binding,
     built: -1,
     dense: undefined,
     denseTracked: undefined,

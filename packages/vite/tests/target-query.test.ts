@@ -126,6 +126,7 @@ it('changes the entities it goes over', async () => {
     export const HeldBy=relation({exclusive:true}), Hand=ordered(HeldBy), Slot=trait({at:0})
     export const drop=system((world, from, to)=>{
       for (const card of world.query(HeldBy(from), Slot)) card.add(HeldBy(to))
+      world.query(HeldBy(to), Slot).each(((slot)=>{ slot.at=9 }))
     })
     export const arrange=system((world)=>{
       world.query(Hand).each((hand)=>{

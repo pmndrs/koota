@@ -1,6 +1,7 @@
 import type { Node } from 'estree';
 import { walk } from 'estree-walker';
 import type { ESTree } from 'vite';
+import { opensWalk } from './queries.ts';
 import { markedTerm } from './reads.ts';
 import type { Compilation, Module } from './types.ts';
 import { method } from './uses.ts';
@@ -37,7 +38,7 @@ export function queryByTarget(c: Compilation, call: ESTree.CallExpression) {
   const relation = pair.callee.name;
   // The parameter carries the prefix, so it hides no trait or relation of the module.
   const held = `${emit.prefix}Target`;
-  const walked = name === 'query' ? walkOf(module, call) : undefined;
+  const walked = name === 'query' ? walkOf(c, call) : undefined;
   const loop =
     name === 'query' && args.every((term) => term === pair || testsTraits(module, term))
       ? loopOf(module, call)
@@ -83,12 +84,14 @@ export function queryByTarget(c: Compilation, call: ESTree.CallExpression) {
 }
 
 /** The walk a query is written with, when nothing is done with the view it returns. */
-function walkOf({ parents }: Module, call: ESTree.CallExpression) {
+function walkOf({ module, emit }: Compilation, call: ESTree.CallExpression) {
+  const { parents } = module;
   const member = parents.get(call as unknown as Node) as ESTree.Node | undefined;
   if (member?.type !== 'MemberExpression' || member.optional || method(member) !== 'each') return;
   const walk = parents.get(member as Node) as ESTree.Node | undefined;
   if (walk?.type !== 'CallExpression' || walk.callee !== member || walk.optional) return;
   if (walk.arguments.length !== 1 || walk.arguments[0].type === 'SpreadElement') return;
+  if (!opensWalk(emit, call, walk.arguments[0])) return;
   if (parents.get(walk as unknown as Node)?.type === 'ExpressionStatement') return walk;
 }
 

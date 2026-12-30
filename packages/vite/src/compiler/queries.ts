@@ -89,7 +89,7 @@ export function walkOrdered(c: Compilation, host: Host, callback: Run, { records
       )
         continue;
       const [visit] = walk.arguments;
-      if (visit.type === 'SpreadElement') continue;
+      if (visit.type === 'SpreadElement' || !opensWalk(emit, select, visit)) continue;
       if (visit.type === 'ArrowFunctionExpression' || visit.type === 'FunctionExpression')
         noteCallbackReads(c, visit, recordTerms(c, select.arguments), c.inputs);
       const terms = select.arguments.map((term) => markedTerm(c, term)).join(', ');
@@ -98,6 +98,11 @@ export function walkOrdered(c: Compilation, host: Host, callback: Run, { records
       emit.output.overwrite(walk.start, visit.start, `${site}(${identifier.name}, `);
     }
   }
+}
+
+/** Whether a view and the callback of its walk have nothing but `.each(` between them. */
+export function opensWalk({ output }: Compilation['emit'], view: ESTree.Node, callback: ESTree.Node) {
+  return /^\s*\.\s*each\s*\(\s*$/.test(output.original.slice(view.end, callback.start));
 }
 
 /**

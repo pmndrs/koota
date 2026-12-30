@@ -16,7 +16,7 @@ export class EntityView {
   source: EntitySource;
   /** Null when nothing else can change the sequence while it is read. */
   guard: WalkGuard;
-  /** The round of this view's last walk. The views of many lists or targets share a binding. */
+  /** The round of the last walk of a list, which shares its binding with other lists. */
   round = -1;
 
   constructor(ctx: WorldContext, binding: ViewBinding, source: EntitySource, guard: WalkGuard) {
@@ -136,10 +136,7 @@ export class EntityView {
     buffers.reading = dense;
     guard.readers++;
     guard.iterating++;
-    // A round ends when a walk comes round again, which is asked of this view alone. The binding
-    // is handed back as it was, since this walk may be inside one of another view.
-    const outer = binding.round;
-    binding.round = this.round;
+    buffers.stepped = binding.scope === null ? this : binding;
     beginDefer(ctx);
     if (binding.untracked === ctx.trackingRevision) {
       // The untracked walk ends itself when the callback throws.
@@ -148,8 +145,6 @@ export class EntityView {
     } else {
       walkDetecting(ctx, binding, entities, length, callback, buffers);
     }
-    this.round = binding.round;
-    binding.round = outer;
     return this;
   }
 }

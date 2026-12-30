@@ -419,6 +419,8 @@ export type IterationBuffers = {
   inner: Table[][] | undefined;
   /** The binding the buffers belong to. */
   binding: ViewBinding;
+  /** Whose round the walk steps. The views of many lists or targets share a binding. */
+  stepped: { round: number };
   /** The cursors of each SoA trait by kind, undefined for other traits. */
   cursors: (CursorSet | undefined)[];
   /** Reusable filtered target arrays for this active walk, indexed by projection position. */
