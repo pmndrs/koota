@@ -961,9 +961,10 @@ function reconcileLoss(
   const eid = getEntityId(entity);
   const held = holdsTrait(ctx, eid, loss);
   if (eventType === 'remove') {
-    // Nobody takes the tag back while no query reads it, so one can be left from an earlier reader.
-    if (!held) holdEntityMembership(eid, loss);
     stampTrait(ctx, loss, eid, 'add');
+    // Nobody takes the tag back while no query reads it, so one can be left from an earlier reader.
+    if (held) return;
+    holdEntityMembership(eid, loss);
   } else if (held) dropEntityMembership(eid, loss);
   else return;
   reconcileQueries(ctx, entity, loss.queries, loss.generationId, loss.bitflag);

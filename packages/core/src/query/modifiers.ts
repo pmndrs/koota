@@ -148,18 +148,16 @@ function createTracking<Kind extends 'added' | 'changed' | 'removed'>(kind: Kind
   const id = createTrackingId();
   const type = `${kind}-${id}` as const;
   const cache: ModifierCache = new WeakMap();
-  return (inputs: ModifierInput[]) =>
+  return (...inputs: ModifierInput[]) =>
     internModifier(cache, type, id, inputs) as Modifier<any, typeof type>;
 }
 
 export function createAdded(): TrackingModifierFactory<'added'> {
-  const create = createTracking('added');
-  return (...inputs) => create(inputs);
+  return createTracking('added');
 }
 
 export function createChanged(): TrackingModifierFactory<'changed'> {
-  const create = createTracking('changed');
-  return (...inputs) => create(inputs);
+  return createTracking('changed');
 }
 
 /**
@@ -177,7 +175,7 @@ export function createRemoved(): RemovedModifierFactory {
       }
       traits[i] = ensureLossTag(traits[i]);
     }
-    return create(traits);
+    return create(...traits);
   };
 }
 
