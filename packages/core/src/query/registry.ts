@@ -1,7 +1,7 @@
 import { syncTraitQuiet } from '../archetype/graph';
 import { runAtRest } from '../command/buffer';
 import { listeners } from '../hook/hook';
-import { SparseSet } from '@koota/collections';
+import { SparseSet } from './sparse-set';
 import { warningsEnabled } from '../build-flags';
 import { getEntityId } from '../entity/handle';
 import { createSlotPage, setPage } from '../entity/page-table';

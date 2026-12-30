@@ -1,4 +1,4 @@
-import { SparseSet } from '@koota/collections';
+import { SparseSet } from './sparse-set';
 import { deferCommand } from '../command/buffer';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';

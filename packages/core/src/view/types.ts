@@ -1,4 +1,4 @@
-import type { SparseSet } from '@koota/collections';
+import type { SparseSet } from '../query/sparse-set';
 import type { MarkTest } from '../archetype/types';
 import type { Entity } from '../entity/types';
 import type { $internal } from '../internal';

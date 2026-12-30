@@ -1,6 +1,6 @@
 import type { $internal, $stable } from '../internal';
 import type { DefinitionMeta } from '../meta';
-import type { SparseSet } from '@koota/collections';
+import type { SparseSet } from './sparse-set';
 import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { Relation, RelationPair } from '../relation/types';

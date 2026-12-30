@@ -1,4 +1,4 @@
-import { SparseSet } from '@koota/collections';
+import { SparseSet } from './sparse-set';
 import { getMatchWords } from '../archetype/rows';
 import { assertsEnabled } from '../build-flags';
 import { getEntityId } from '../entity/handle';

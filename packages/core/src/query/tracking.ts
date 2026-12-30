@@ -1,4 +1,4 @@
-import type { SparseSet } from '@koota/collections';
+import type { SparseSet } from './sparse-set';
 import { readArchetypeId, readRow } from '../archetype/entity-rows';
 import { getMatchWords } from '../archetype/rows';
 import { getEntityId } from '../entity/handle';

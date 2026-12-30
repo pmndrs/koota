@@ -180,35 +180,6 @@ export class SparseSet {
     return false;
   }
 
-  /** Adds a run of values at once. One the fast path cannot take goes through add. */
-  append(values: readonly number[], count: number): void {
-    for (let i = 0; i < count;) {
-      if (this.links === undefined && this.blocks !== NO_BLOCKS) i = this.appendRun(values, i, count);
-      if (i < count) this.add(values[i++]);
-    }
-  }
-
-  /** Adds values for as long as their pages have blocks and none collides. Where it stopped. */
-  private appendRun(values: readonly number[], i: number, count: number): number {
-    const { dense, blocks, sparse } = this;
-    const held = blocks.length;
-    let length = this.length;
-    for (; i < count; i++) {
-      const val = values[i];
-      const key = val & 0xffffff;
-      const pageId = key >>> 10;
-      const block = pageId < held ? blocks[pageId] : 0;
-      if (block === 0) break;
-      const bucket = ((block - 1) << 10) | (key & 1023);
-      const head = sparse[bucket];
-      if (head < length && (dense[head] & 0xffffff) === key) break;
-      sparse[bucket] = length;
-      dense[length++] = val;
-    }
-    this.length = length;
-    return i;
-  }
-
   remove(val: number): void {
     const index = this.getIndex(val);
     if (index === -1) return;
@@ -249,15 +220,6 @@ export class SparseSet {
     this.links = undefined;
   }
 
-  sort(): void {
-    this.dense.length = this.length;
-    this.dense.sort((a, b) => a - b);
-    this.length = 0;
-    for (let i = 0; i < this.dense.length; i++) {
-      this.add(this.dense[i]);
-    }
-  }
-
   /** Returns the live dense index, or -1 when absent. */
   getIndex(val: number): number {
     const pageId = (val >>> 10) & 0x3fff;
@@ -287,10 +249,5 @@ export class SparseSet {
   /** Moves the live entries to a fresh array, so a reader holding the old one keeps its contents. */
   detach(): void {
     this.dense = this.dense.slice(0, this.length);
-  }
-
-  /** Copies the current contents into an independent array. */
-  toArray(): number[] {
-    return this.dense.slice(0, this.length);
   }
 }

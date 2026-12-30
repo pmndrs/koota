@@ -1,4 +1,4 @@
-import type { SparseSet } from '@koota/collections';
+import type { SparseSet } from '../query/sparse-set';
 import { compileMarkedRows, readRowMarks } from '../archetype/marks';
 import { compileRowBlocks } from '../archetype/row-blocks';
 import { compileRowLookup } from '../archetype/entity-rows';

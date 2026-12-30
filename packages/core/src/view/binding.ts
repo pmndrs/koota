@@ -1,4 +1,4 @@
-import type { SparseSet } from '@koota/collections';
+import type { SparseSet } from '../query/sparse-set';
 import { isIdentifier, isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
 import { isGlobalModifier, isReadModifier } from '../query/modifiers';
