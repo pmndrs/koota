@@ -1,4 +1,5 @@
 import { fpsActions } from '@examples/fps';
+import { createDevtools } from 'koota/devtools';
 import { CircleGeometry, InstancedMesh, MeshBasicMaterial } from 'three';
 import { bodyActions } from '../../bodies/actions';
 import { BODY_COUNT } from '../../bodies/config';
@@ -22,6 +23,7 @@ const app = document.getElementById('app')!;
 app.append(view.renderer.domElement);
 attachPointer(world, view.renderer.domElement);
 fpsActions(world).mount(app);
+if (import.meta.env.DEV) createDevtools(world);
 
 function frame(now: number) {
   renderFrame(world, now);

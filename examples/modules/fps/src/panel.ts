@@ -12,7 +12,7 @@ export function createPanel() {
   canvas.width = 80 * ratio;
   canvas.height = 48 * ratio;
   canvas.style.cssText =
-    'position:fixed;top:0;left:0;width:80px;height:48px;opacity:0.9;z-index:10000;pointer-events:none';
+    'position:fixed;bottom:0;left:0;width:80px;height:48px;opacity:0.9;z-index:10000;pointer-events:none';
 
   const context = canvas.getContext('2d')!;
   context.scale(ratio, ratio);

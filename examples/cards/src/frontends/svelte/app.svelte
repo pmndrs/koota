@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { createDevtools } from 'koota/devtools';
   import { provideWorld } from 'koota/svelte';
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { handActions } from '../../hands/actions';
   import { createWorld } from '../../world';
   import { initializeSpellRenderer } from '../spell-art/renderer';
@@ -14,6 +15,7 @@
     if (!controller.signal.aborted) console.warn('Spell art is using its static rendering.', error);
   });
 
+  if (import.meta.env.DEV) onMount(() => createDevtools(world).unmount);
   onDestroy(() => {
     controller.abort();
     world.destroy();
