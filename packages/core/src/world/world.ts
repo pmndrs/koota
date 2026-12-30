@@ -28,6 +28,7 @@ import type { Subscriber } from '../hook/types';
 import { lookupAllIdentifiers, lookupIdentifier } from '../identifier/lookup';
 import { lookupArgumentsScope, lookupScopedKey, lookupScopeStart } from '../identifier/scope';
 import type { Identifier, IdentifierPair } from '../identifier/types';
+import { compileFunction } from '../compile-function';
 import { createEntityReader } from '../storage/entity-reader';
 import { $entity, $instances, $internal, $movedRead, $movedWrite, $read, $write } from '../internal';
 import { subscribeTransition } from '../machine/hooks';
@@ -121,18 +122,25 @@ export function createWorldReader(
   optional: boolean
 ): (world: World) => unknown {
   const read = createEntityReader(trait, written, optional);
-  const held = trait[$internal].type === 'aos';
-  const id = trait.id;
-  return (world) => {
-    const entity = world[$entity];
-    const value = typeof entity === 'number' ? read(entity) : world.get(trait);
-    const instance = world[$instances][id];
-    if (held && instance !== undefined && value !== undefined) {
-      instance.own = value;
-      instance.ownAt = instance.version;
-    }
-    return value;
-  };
+  // Each trait gets a function of its own, so V8 sees one reader in it and can build it in.
+  return compileFunction(
+    'read',
+    'trait',
+    '$entity',
+    '$instances',
+    `// ${trait.id} own
+    return function (world) {
+      const entity = world[$entity];
+      const value = typeof entity === 'number' ? read(entity) : world.get(trait);
+      const instance = world[$instances][${trait.id}];
+      // A hot edit can make the record one that is copied for each read, which is not kept.
+      if (instance !== undefined && value !== undefined && instance.context.type === 'aos') {
+        instance.own = value;
+        instance.ownAt = instance.version;
+      }
+      return value;
+    };`
+  )(read, trait, $entity, $instances) as (world: World) => unknown;
 }
 
 /**

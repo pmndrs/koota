@@ -80,6 +80,11 @@ it.each(['production', 'development'])('reads what a world holds as written in %
     export const now=(world: World) => world.get(Clock)!.now
     export const count=(world: World) => world.get(Nodes)!.count
     export function tick(world: World) { world.get(Clock)!.now++; return world.get(Clock)!.now }
+    export function later(world: World, by = world.get(Clock)!.now) {
+      count(world)
+      world.get(Clock)
+      return world.get(Clock)!.now + by
+    }
   `;
   const run = async (optimize: boolean, createWorld: () => ReturnType<typeof core.createWorld>) => {
     const app = await compile(source, undefined, optimize);
@@ -89,7 +94,7 @@ it.each(['production', 'development'])('reads what a world holds as written in %
     const ask = () => {
       for (const each of worlds) {
         try {
-          answers.push([app.now(each), app.count(each)]);
+          answers.push([app.now(each), app.count(each), app.later(each)]);
         } catch {
           answers.push('nothing');
         }
@@ -118,7 +123,7 @@ it.each(['production', 'development'])('reads what a world holds as written in %
   };
   for (const createWorld of [core.createWorld, isolated.createWorld]) {
     const written = await run(false, createWorld);
-    expect(written).toEqual(expect.arrayContaining([[9, 5], [1, 0], 'nothing', [3, 0]]));
+    expect(written).toEqual(expect.arrayContaining([[9, 5, 18], [1, 0, 2], 'nothing', [3, 0, 6]]));
     expect(await run(true, createWorld)).toEqual(written);
   }
 });

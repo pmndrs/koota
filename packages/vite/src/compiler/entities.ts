@@ -446,12 +446,19 @@ function formOf(c: Compilation, method: string, args: ESTree.Argument[]): Form |
   return { form, term: pair?.relation ?? last, entity, target: pair?.target };
 }
 
-/** Where the statements of the function around a node start, after its directives. */
+/**
+ * Where the statements of the function around a node start, after its directives. A node among
+ * the parameters has no such place, since a variable of the body is out of their reach.
+ */
 function firstStatement(node: Node, parents: Parents) {
+  let inner = node;
   let parent = parents.get(node);
-  while (parent && !/^(Function|ArrowFunction)/.test(parent.type)) parent = parents.get(parent);
+  while (parent && !/^(Function|ArrowFunction)/.test(parent.type)) {
+    inner = parent;
+    parent = parents.get(parent);
+  }
   const body = (parent as ESTree.Function | undefined)?.body;
-  if (body?.type !== 'BlockStatement') return;
+  if (body?.type !== 'BlockStatement' || (body as unknown) !== inner) return;
   return body.body.find((statement) => !('directive' in statement && statement.directive))?.start;
 }
 
@@ -523,7 +530,14 @@ export function callDirectly(c: Compilation, call: ESTree.CallExpression) {
     if (!read || read.node.range![0] !== call.start) return;
     node = read.node;
     use.push(read.optional, ...[read.pick, read.element].filter((part) => part !== undefined));
-    held = world && !entity && !target && !!info.held && node === (call as unknown as Node);
+    // A read that is a statement by itself uses nothing, so it stays the call it is.
+    held =
+      world &&
+      !entity &&
+      !target &&
+      !!info.held &&
+      node === (call as unknown as Node) &&
+      outer(node, parents)?.type !== 'ExpressionStatement';
   } else if (optional) return;
 
   const end = node.range![1];
@@ -553,13 +567,15 @@ export function callDirectly(c: Compilation, call: ESTree.CallExpression) {
   };
 
   // A world holds such a record by reference and keeps what it last read of it, which stands while
-  // the version it was read at does. The code takes it from there without a call. What keeps it is
-  // found once for a variable of the function, which costs nothing where one of the module does.
-  const kept = (on: string, start?: number) => {
-    const from = `${on}[${core}.$instances][${name}.id]`;
-    const own = start === undefined ? from : emit.slot(start);
-    const found = start === undefined ? from : `(${own} = ${from})`;
-    return `${found} !== undefined && ${own}.ownAt === ${own}.version ? ${own}.own : ${ask}(`;
+  // the version it was read at does. The code takes it from there, and calls only when it does not
+  // stand. What keeps it is found once where the function has a variable for it, since a variable
+  // of the module costs more than the read.
+  const kept = (on: string, own?: string) => {
+    const instances = emit.lift(module.readyAt([]), `${core}.$instances`);
+    const from = `${on}[${instances}][${emit.lift(module.readyAt([name]), `${name}.id`)}]`;
+    const found = own ? `(${own} = ${from})` : from;
+    own ??= from;
+    return `${found} !== undefined && ${own}.ownAt === ${own}.version ? ${own}.own : `;
   };
 
   const parts = [receiver, entity, target].filter((part) => part !== undefined);
@@ -570,7 +586,9 @@ export function callDirectly(c: Compilation, call: ESTree.CallExpression) {
       outer(node, parents)?.type === 'ExpressionStatement' ? ['', ''] : ['(', ')'];
     const text = (part?: ESTree.Node) => part && emit.text(part);
     if (held) {
-      output.appendLeft(call.start, `(${kept(text(receiver)!, firstStatement(node, parents))}`);
+      const start = firstStatement(node, parents);
+      const own = start === undefined ? undefined : emit.slot(start);
+      output.appendLeft(call.start, `(${kept(text(receiver)!, own)}${ask}(`);
       output.overwrite(receiver.end, end, '))');
       return;
     }
@@ -579,11 +597,13 @@ export function callDirectly(c: Compilation, call: ESTree.CallExpression) {
     return;
   }
   // The check names each part again, so any other part is passed to a function that makes it.
-  const params = [on, entity && about, target && to].filter(Boolean).join(', ');
+  // A parameter that is given nothing is the variable of a read that goes through a function.
+  const slot = `${emit.prefix}Slot`;
+  const params = [on, entity && about, target && to, held && slot].filter(Boolean).join(', ');
   const asked = emit.wrap(
     params,
     held
-      ? `${kept(on)}${on})`
+      ? `${kept(on, slot)}${ask}(${on})`
       : check(on, entity && about, target && to) + written(on, entity && about, to)
   );
   output.appendLeft(call.start, asked + '(');
