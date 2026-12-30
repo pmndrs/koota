@@ -597,6 +597,27 @@ describe('Query', () => {
     ]);
   });
 
+  it.each([
+    ['most', 1],
+    ['a few', 150],
+  ])('follows %s of many entities as they start and stop matching', (_, step) => {
+    const player = world.spawn(IsPlayer);
+    const entities = Array.from({ length: 3000 }, () => world.spawn());
+    const children = entities.filter((_, i) => i % step === 0);
+    const query = world.query(ChildOf(IsPlayer));
+    for (const child of children) child.add(ChildOf(player));
+    expect(members(query)).toEqual(members(children));
+
+    const gone = children.filter((_, i) => i % 2 === 0);
+    for (const child of gone) child.remove(ChildOf(player));
+    const kept = new Set(children.filter((_, i) => i % 2 === 1));
+    expect(members(query)).toEqual(members(kept));
+    expect(entities.filter((entity) => query.has(entity))).toEqual([...kept]);
+
+    for (const child of gone) child.add(ChildOf(player));
+    expect(members(query)).toEqual(members(children));
+  });
+
   it('visits every entity once when it walks thousands of them', () => {
     const Moving = trait({ x: 0 }).setStorage('table');
     const Awake = trait().setStorage('sparse');

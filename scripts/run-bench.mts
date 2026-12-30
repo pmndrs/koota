@@ -113,7 +113,7 @@ function linkDependencies(root: string) {
     const link = join(root, dir, 'node_modules');
     if (existsSync(target) && !existsSync(link)) symlinkSync(target, link, 'dir');
   }
-  for (const dir of ['packages/publish', 'packages/core', 'packages/react', 'packages/collections']) {
+  for (const dir of ['packages/publish', 'packages/core', 'packages/react']) {
     const target = join(repoDir, dir, 'node_modules');
     const link = join(root, dir, 'node_modules');
     if (!existsSync(target) || existsSync(link)) continue;

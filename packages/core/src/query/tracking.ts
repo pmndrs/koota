@@ -1,4 +1,4 @@
-import type { SparseSet } from '@koota/collections';
+import type { EntitySet } from './entity-set';
 import { readArchetypeId, readRow } from '../archetype/entity-rows';
 import { getMatchWords } from '../archetype/rows';
 import { getEntityId } from '../entity/handle';
@@ -252,14 +252,14 @@ export function matchesTrackingQuery(ctx: WorldContext, query: QueryInstance, en
 function testCandidates(
   ctx: WorldContext,
   query: QueryInstance,
-  dense: readonly number[],
+  dense: readonly Entity[],
   length: number,
-  into: SparseSet
+  into: EntitySet
 ) {
   const { born, seen, first, additional } = query.reader!;
   if (first === null) {
     for (let i = 0; i < length; i++) {
-      const entity = dense[i] as Entity;
+      const entity = dense[i];
       const eid = getEntityId(entity);
       const reported = readStamp(seen, eid);
       if (matchesTerms(ctx, query, entity, eid, reported !== 0 ? reported : born)) into.add(entity);
@@ -270,7 +270,7 @@ function testCandidates(
   let stampPage: Float64Array | undefined;
   let seenPage: Float64Array | undefined;
   for (let i = 0; i < length; i++) {
-    const entity = dense[i] as Entity;
+    const entity = dense[i];
     const eid = getEntityId(entity);
     if (eid >>> 10 !== pageId) {
       pageId = eid >>> 10;
@@ -294,7 +294,7 @@ function testMarked(
   reader: TrackingReader,
   first: Stamps,
   candidates: QueryInstance,
-  into: SparseSet
+  into: EntitySet
 ) {
   const { born, seen, marks, additional } = reader;
   const { byId, rows, leavingId } = ctx.archetypes;
@@ -347,7 +347,7 @@ function clearMarks(marks: Uint32Array[], held: number[]) {
  * entity when there are no such terms. After the first run it tests only the marked entities while
  * they are fewer than half of those lists. Reporting advances each entity's read count.
  */
-function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: SparseSet) {
+function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: EntitySet) {
   const reader = query.reader!;
   let candidates = reader.candidates;
   if (candidates === null) {
@@ -394,7 +394,7 @@ function readTrackingBatch(ctx: WorldContext, query: QueryInstance, into: Sparse
   const now = ctx.reads;
   const seen = reader.seen;
   const batch = into.dense;
-  for (let i = 0; i < into.length; i++) setStamp(seen, getEntityId(batch[i] as Entity), now);
+  for (let i = 0; i < into.length; i++) setStamp(seen, getEntityId(batch[i]), now);
   reader.last = now;
   ctx.reads = now + 1;
 }
@@ -412,7 +412,7 @@ export function consumeTrackingBatch(query: QueryInstance) {
   // Reading consumes the tracked branches of an Or. A plain branch can still hold membership.
   if (query.watched && query.filters?.keepStaticMatches) {
     for (let i = 0; i < exposed.length; i++) {
-      const entity = exposed.dense[i] as Entity;
+      const entity = exposed.dense[i];
       if (matchesTrackingQuery(query.ctx, query, entity)) query.entities.add(entity);
     }
   }

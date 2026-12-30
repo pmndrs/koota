@@ -1,4 +1,4 @@
-import type { SparseSet } from '@koota/collections';
+import type { EntitySet } from '../query/entity-set';
 import type { MarkTest } from '../archetype/types';
 import type { Entity } from '../entity/types';
 import type { $internal } from '../internal';
@@ -206,7 +206,7 @@ export type ViewBinding = {
   /** Data traits, targets, world traits, Row, Self and Index in query order. All but world tags are callback arguments. */
   projection: (Trait | Projection)[];
   /** Per projection position, the target query match set a pair reads, else undefined. */
-  targets: (SparseSet | undefined)[];
+  targets: (EntitySet | undefined)[];
   /** What the query last laid out for this selection, made on first use. */
   layout: SelectionLayout | null;
   /** The live view a supplier keeps for this selection, created on first use. */
@@ -284,7 +284,7 @@ export type TargetFilter = {
   relation: Relation<any>;
   targetQuery?: readonly unknown[];
   resolvedTargetQuery: Query<QueryParameter[]> | undefined;
-  targetQueryMatches: SparseSet | undefined;
+  targetQueryMatches: EntitySet | undefined;
 };
 
 /**
@@ -312,7 +312,7 @@ export type TargetedView = LookupView & { readonly target: Entity };
 
 /** The live prefix of an entity sequence. Storage stays indexed by entity id. */
 export type EntitySource = {
-  readonly dense: readonly number[];
+  readonly dense: readonly Entity[];
   readonly length: number;
 };
 
@@ -331,7 +331,7 @@ export type Callback = (...args: any[]) => void;
 export interface ViewIterator extends IterableIterator<Entity> {
   index: number;
   readonly length: number;
-  readonly dense: readonly number[];
+  readonly dense: readonly Entity[];
   readonly source: EntitySource;
   readonly guard: { readers: number };
   readonly result: { value: Entity; done: boolean };

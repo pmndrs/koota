@@ -625,7 +625,7 @@ function runQueryFirst(query: QueryInstance): Entity | undefined {
     return undefined;
   }
   const { dense, length } = readQueryEntities(query);
-  return length !== 0 ? (dense[0] as Entity) : undefined;
+  return length !== 0 ? dense[0] : undefined;
 }
 
 /** Run a reusable query with its declared projection order. */

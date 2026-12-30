@@ -131,7 +131,7 @@ export class ListView extends EntityView {
     const { dense, length } = this.getSource();
     index = Math.trunc(index) || 0;
     if (index < 0) index += length;
-    return index >= 0 && index < length ? (dense[index] as Entity) : undefined;
+    return index >= 0 && index < length ? dense[index] : undefined;
   }
 
   select(this: SortedView, ...params: QueryParameter[]): SortedView;
@@ -345,7 +345,7 @@ class SortedKeys {
     } else {
       const { dense } = source;
       count = source.length;
-      for (let i = 0; i < count; i++) entities[i] = dense[i] as Entity;
+      for (let i = 0; i < count; i++) entities[i] = dense[i];
       while (entities.length > count) entities.pop();
     }
     beginDefer(this.ctx);
