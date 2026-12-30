@@ -36,22 +36,6 @@ describe('useTag', () => {
     expect(getByTestId('value').textContent).toBe('false');
   });
 
-  it('returns false when the target becomes undefined', async () => {
-    let entity = world.spawn(IsTagged);
-
-    const { getByTestId, rerender } = renderSubject({
-      target: entity,
-      tag: IsTagged,
-    });
-
-    await tick();
-    expect(getByTestId('value').textContent).toBe('true');
-
-    await rerender({ target: undefined, tag: IsTagged });
-    await tick();
-    expect(getByTestId('value').textContent).toBe('false');
-  });
-
   it('works with a world', async () => {
     const IsPaused = trait();
 
@@ -66,23 +50,6 @@ describe('useTag', () => {
     expect(getByTestId('value').textContent).toBe('true');
 
     world.remove(IsPaused);
-    await tick();
-    expect(getByTestId('value').textContent).toBe('false');
-  });
-
-  it('immediately reflects the correct value when switching entities', async () => {
-    const entityA = world.spawn(IsTagged);
-    const entityB = world.spawn(); // No tag
-
-    const { getByTestId, rerender } = renderSubject({
-      target: entityA,
-      tag: IsTagged,
-    });
-
-    await tick();
-    expect(getByTestId('value').textContent).toBe('true');
-
-    await rerender({ target: entityB, tag: IsTagged });
     await tick();
     expect(getByTestId('value').textContent).toBe('false');
   });

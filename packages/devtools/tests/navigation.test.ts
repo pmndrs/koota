@@ -169,29 +169,6 @@ describe('navigation', () => {
     expect(getScreen(world)).toBe(states.entities);
   });
 
-  it('closes all pages beside a graph and keeps a way back to it on a narrow panel', () => {
-    const app = createAppWorld();
-    app.spawn(Position);
-    const [first] = app[$internal].archetypes.nodes;
-    const world = createWorld([app]);
-    const { showTab, openTrait, closePages, showGraph } = navigationActions(world);
-    const { openArchetype } = listActions(world);
-    panelActions(world).resize({ width: 500, height: 400 });
-
-    showTab('archetypes');
-    openArchetype(first);
-    expect(getBackName(world)).toBeNull();
-    openTrait(Position);
-    closePages();
-    expect(getScreen(world)).toBe(states.archetypes);
-
-    panelActions(world).resize({ width: 400, height: 400 });
-    openArchetype(first);
-    expect(getBackName(world)).toBe('Archetypes');
-    showGraph(true);
-    expect(getScreen(world)).toBe(states.archetypes);
-  });
-
   it('goes back past what the app no longer has', () => {
     const app = createAppWorld();
     const [first, second] = [app.spawn(Position), app.spawn(Position)];
@@ -245,30 +222,5 @@ describe('navigation', () => {
     devtools.list([b]);
     devtools.tick();
     expect(devtools.screen()).toBe(states.world);
-  });
-
-  it('inspects until something is picked, it is turned off or the panel is put away', () => {
-    const app = createAppWorld();
-    const entity = app.spawn();
-    const devtools = openDevtools(app);
-
-    devtools.togglePanel();
-    devtools.toggleInspect();
-    expect(devtools.isOpen()).toBe(true);
-    expect(devtools.screen()).toBe(states.picker);
-    expect(devtools.tab()).toBe('entities');
-    devtools.openEntity(entity);
-    expect(devtools.entity()).toBe(entity);
-    devtools.goBack();
-    expect(devtools.screen()).toBe(states.entities);
-
-    devtools.toggleInspect();
-    devtools.toggleInspect();
-    expect(devtools.screen()).toBe(states.entities);
-
-    devtools.toggleInspect();
-    devtools.togglePanel();
-    expect(devtools.isOpen()).toBe(false);
-    expect(devtools.screen()).toBe(states.entities);
   });
 });

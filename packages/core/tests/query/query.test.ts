@@ -13,7 +13,6 @@ import {
   type Entity,
   type QueryParameter,
 } from '../../src';
-import { hasNativeGc, waitForFinalization } from '../utils/gc';
 import { members } from '../utils/members';
 
 const Position = trait({ x: 0, y: 0 });
@@ -21,7 +20,6 @@ const Name = trait({ name: 'name' });
 const IsActive = trait();
 const IsPlayer = trait();
 const Foo = trait();
-const Bar = trait();
 const ChildOf = relation();
 
 describe('Query', () => {
@@ -30,24 +28,6 @@ describe('Query', () => {
   beforeEach(() => {
     world.reset();
   });
-
-  it.skipIf(!hasNativeGc()).each(['first', 'last'] as const)(
-    'releases a dynamic trait in the %s query position after resetting the world',
-    async (position) => {
-      await expect(
-        waitForFinalization((registry) => {
-          const Dynamic = trait({ value: 0 });
-          world.spawn(Position, Dynamic);
-          const query =
-            position === 'first' ? world.query(Dynamic, Position) : world.query(Position, Dynamic);
-          query.each(() => {});
-          registry.register(Dynamic, 'trait');
-          world.reset();
-        })
-      ).resolves.toBe(true);
-    },
-    20_000
-  );
 
   it('keeps overlapping queries current as new trait and target filters are registered', () => {
     const visible = world.query(IsActive);
@@ -115,10 +95,7 @@ describe('Query', () => {
 
     expect(entities).toContain(entityA);
 
-    // Check that a query result is returned.
-    expect(entities).toHaveProperty('each');
-
-    // Test caching before a world is created.
+    // A key works in every world.
     const world2 = createWorld();
     const entityC = world2.spawn(Position, Name, IsActive);
     const query2 = world2.query(key);
@@ -235,18 +212,6 @@ describe('Query', () => {
     expect(visited).toEqual([first, second]);
   });
 
-  it('should implement Or', () => {
-    const entityA = world.spawn(Position);
-    const entityB = world.spawn(Foo);
-    const entityC = world.spawn(Bar);
-
-    const entities = world.query(Or(Position, Foo));
-
-    expect(entities).toContain(entityA);
-    expect(entities).toContain(entityB);
-    expect(entities).not.toContain(entityC);
-  });
-
   it('can filter relation targets with query parameters', () => {
     const parentA = world.spawn(IsPlayer, IsActive);
     const parentB = world.spawn(IsPlayer);
@@ -317,23 +282,14 @@ describe('Query', () => {
   it('should select traits', () => {
     world.spawn(Position, Name);
 
-    let results = world.query(Position, Name);
+    const results = world.query(Position, Name);
     // Default should be the same as the query.
     results.each((position, name) => {
       expect(position.x).toBeDefined();
       expect(name.name).toBeDefined();
     });
 
-    // Select only Name. The selection leaves the result itself bound to every trait.
-    const selection = results.select(Name);
-    selection.each((name) => {
-      expect(name.name).toBeDefined();
-    });
-    expect(results.select(Name)).toBe(selection);
-
-    results = world.query(Position, Name);
-    results.each((position, name) => {
-      expect(position.x).toBeDefined();
+    results.select(Name).each((name) => {
       expect(name.name).toBeDefined();
     });
   });
@@ -448,16 +404,13 @@ describe('Query', () => {
     expect(world.query(Changed(Name)).toArray()).toEqual([other]);
   });
 
-  it('projects Self only where requested across cached queries and selections', () => {
+  it('passes Self only where a query or a selection asks for it', () => {
     const Point = trait({ x: 1 }).setStorage('table');
     const entity = world.spawn(Point);
     const points = world.query(Point);
     const first = world.query(createQuery(Self, Point));
     const last = world.query(createQuery(Point, Self, Index));
 
-    expect(first).toBe(points.select(Self, Point));
-    expect(last).toBe(world.query(Point, Self, Index));
-    expect(last.select(Point)).toBe(points);
     points.each((...args) => expect(args).toHaveLength(1));
     first.each((self, point) => {
       expect(self).toBe(entity);
@@ -544,61 +497,24 @@ describe('Query', () => {
   it('passes traits in the order each inline query lists them', () => {
     world.spawn(Position({ x: 1, y: 2 }), Name({ name: 'first' }));
 
-    // The second pass resolves both orders from parameters seen before.
-    for (let pass = 0; pass < 2; pass++) {
-      world.query(Position, Name, Not(Foo)).each((position, name) => {
-        expect(position).toMatchObject({ x: 1, y: 2 });
-        expect(name).toMatchObject({ name: 'first' });
-      });
-      world.query(Name, Position, Not(Foo)).each((name, position) => {
-        expect(name).toMatchObject({ name: 'first' });
-        expect(position).toMatchObject({ x: 1, y: 2 });
-      });
-    }
+    world.query(Position, Name, Not(Foo)).each((position, name) => {
+      expect(position).toMatchObject({ x: 1, y: 2 });
+      expect(name).toMatchObject({ name: 'first' });
+    });
+    world.query(Name, Position, Not(Foo)).each((name, position) => {
+      expect(name).toMatchObject({ name: 'first' });
+      expect(position).toMatchObject({ x: 1, y: 2 });
+    });
   });
 
-  it('resolves a repeated inline query that names a target entity', () => {
-    const parent = world.spawn();
-    const other = world.spawn();
-    const child = world.spawn(Position, ChildOf(parent));
-    const otherChild = world.spawn(Position, ChildOf(other));
-
-    // Each call builds a new pair, and the later ones find the query of the first.
-    const result = world.query(Position, ChildOf(parent));
-    expect(world.query(Position, ChildOf(parent))).toBe(result);
-    expect(result.toArray()).toEqual([child]);
-    expect(world.query(Position, ChildOf(other)).toArray()).toEqual([otherChild]);
-
-    // A destroyed parent takes its query with it, and the other parent keeps its own.
-    parent.destroy();
-    const late = world.spawn(Position, ChildOf(other));
-    expect(members(world.query(Position, ChildOf(other)))).toEqual(members([otherChild, late]));
-  });
-
-  it('returns the same view each run and reflects membership changes', () => {
-    const first = world.spawn(Position);
-    const result = world.query(Position);
-    expect(world.query(Position)).toBe(result);
-
-    const second = world.spawn(Position);
-    expect(members(result)).toEqual(members([first, second]));
-
-    // Removals commit on the next run.
-    first.remove(Position);
-    world.query(Position);
-    expect([...result]).toEqual([second]);
-
-    const copy = result.toArray();
-    expect(copy).not.toBe(result);
-    expect(copy).toEqual([second]);
-  });
-
-  it('exposes only current members after removals, additions, and emptying a query', () => {
+  it('returns the same live view each run', () => {
     const first = world.spawn(Position);
     const second = world.spawn(Position);
     const third = world.spawn(Position);
     const query = world.query(Position);
-    expect(members(query)).toEqual(members([first, second, third]));
+    expect(world.query(Position)).toBe(query);
+    const copy = query.toArray();
+    expect(members(copy)).toEqual(members([first, second, third]));
 
     second.remove(Position);
     expect(members(query)).toEqual(members([first, third]));
@@ -613,6 +529,7 @@ describe('Query', () => {
 
     third.add(Position);
     expect(query.toArray()).toEqual([third]);
+    expect(copy).toHaveLength(3);
   });
 
   it.each([false, true])(

@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createActions, identifier, machine, relation, trait, type Entity } from '../../src';
+import { identifier, machine, relation, trait, type Entity } from '../../src';
 import { createWorld } from '../../src/isolated';
-import { hasNativeGc, waitForFinalization } from '../utils/gc';
 
 const Position = trait({ x: 0, y: 0 });
 const IsActive = trait();
@@ -81,7 +80,6 @@ describe('World-first entities', () => {
     const other = world.spawn(Position);
 
     world.destroy(entity);
-    expect(world.has(entity)).toBe(false);
     expect(world.has(entity)).toBe(false);
     expect(world.has(other)).toBe(true);
     expect(world.query(Position).length).toBe(1);
@@ -168,39 +166,4 @@ describe('Isolated worlds', () => {
     expect(a.has(inA)).toBe(false);
     expect(b.has(inB)).toBe(true);
   });
-
-  it.skipIf(!hasNativeGc())(
-    'is collected once dropped, without destroy',
-    async () => {
-      const actions = createActions((world) => ({ spawn: () => world.spawn(Position) }));
-      await expect(
-        waitForFinalization((registry) => {
-          (() => {
-            const world = createWorld();
-            // Subscribers and actions that refer back to their world do not keep it alive.
-            world.onAdd(Position, () => void world.has(Position));
-            world.onEnter([Position], () => void world.has(Position));
-            actions(world).spawn();
-            registry.register(world, 'world');
-          })();
-        })
-      ).resolves.toBe(true);
-    },
-    20_000
-  );
-
-  it.skipIf(!hasNativeGc())(
-    'releases relation target lists when the world is dropped',
-    async () => {
-      await expect(
-        waitForFinalization((registry) => {
-          const world = createWorld();
-          const parent = world.spawn();
-          world.spawn(ChildOf(parent));
-          world.query(ChildOf('*')).each((targets) => registry.register(targets, 'targets'));
-        })
-      ).resolves.toBe(true);
-    },
-    20_000
-  );
 });

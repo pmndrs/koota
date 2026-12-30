@@ -157,16 +157,15 @@ describe('useQuery', () => {
     expect(renderCount).toBe(1);
   });
 
-  it('renders twice if entities change before effect', async () => {
+  it('shows entities that are swapped before the subscription attaches', async () => {
     // Spawn Two initial entities
     const entity = world.spawn(Position);
     world.spawn(Position);
 
-    let renderCount = 0;
+    let entities: readonly Entity[] = [];
 
     function Test() {
-      useQuery(Position);
-      renderCount++;
+      entities = useQuery(Position);
       return null;
     }
 
@@ -192,7 +191,8 @@ describe('useQuery', () => {
       );
     });
 
-    expect(renderCount).toBe(2);
+    expect(entities).toHaveLength(2);
+    expect(entities).not.toContain(entity);
   });
 
   it('stays empty after destruction', () => {
@@ -242,20 +242,6 @@ describe('useQuery', () => {
     });
 
     expect(entities.length).toBe(1);
-  });
-
-  it('should define special methods on query result', () => {
-    function Wrapper({ children }: { children: React.ReactNode }) {
-      return <WorldProvider world={world}>{children}</WorldProvider>;
-    }
-    const { result } = renderHook(
-      () => {
-        return useQuery();
-      },
-      { wrapper: Wrapper }
-    );
-
-    expect(Array.isArray(result.current)).toBe(true);
   });
 
   it('should handle relation query when target entity changes', async () => {

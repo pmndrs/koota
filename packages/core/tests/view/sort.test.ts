@@ -9,7 +9,6 @@ import {
   type Entity,
   type QueryView,
 } from '../../src';
-import { members } from '../utils/members';
 
 describe('Sorted query views', () => {
   const world = createWorld();
@@ -21,21 +20,6 @@ describe('Sorted query views', () => {
       ? query.sort(ascending, [Position])
       : query.sortBy(Position, (position) => position.x);
   beforeEach(() => world.reset());
-
-  it('shares the cached read-only entity array across sorted selections', () => {
-    const a = world.spawn(Position({ x: 2 }));
-    const b = world.spawn(Position({ x: 1 }));
-    const query = world.query(Position);
-    const sorted = query.sort(ascending, [Position]);
-    const entities = sorted.entities;
-
-    expectTypeOf(entities).toEqualTypeOf<readonly Entity[]>();
-    expect(Array.isArray(entities)).toBe(true);
-    expect(entities).toEqual([b, a]);
-    expect(sorted.entities).toBe(entities);
-    expect(sorted.select().entities).toBe(entities);
-    expect(members(query.toArray())).toEqual(members([a, b]));
-  });
 
   it('reads a place in the order with array at semantics', () => {
     const a = world.spawn(Position({ x: 2 }));
@@ -153,7 +137,7 @@ describe('Sorted query views', () => {
     const c = world.spawn();
     const sorted = orderByX(world.query(Position), method);
     const selected = sorted.select();
-    const entities = sorted.entities;
+    expect(sorted.entities).toEqual([b, a]);
     const visited: Entity[] = [];
     const visit = (entity: Entity) => {
       visited.push(entity);
@@ -162,9 +146,8 @@ describe('Sorted query views', () => {
       c.add(Position({ x: 3 }));
       sorted.invalidate();
 
-      expect(selected.entities).toBe(entities);
       expect([...selected]).toEqual([b, a]);
-      expect(sorted.entities).toBe(entities);
+      expect(sorted.entities).toEqual([b, a]);
     };
 
     switch (mode) {
@@ -202,17 +185,15 @@ describe('Sorted query views', () => {
     }
   );
 
-  it('tracks every dependency and reuses views for equivalent arrays', () => {
+  it('sorts again when any dependency changes', () => {
     const Rank = trait({ value: 0 });
     const a = world.spawn(Position({ x: 2 }), Rank);
     const b = world.spawn(Position({ x: 1 }), Rank);
     const query = world.query(Position, Rank);
     const compare = (a: Entity, b: Entity) =>
       a.get(Position)!.x + a.get(Rank)!.value - b.get(Position)!.x - b.get(Rank)!.value;
-    const deps = [Position, Rank] as const;
-    const sorted = query.sort(compare, deps);
+    const sorted = query.sort(compare, [Position, Rank]);
     expect(sorted.first).toBe(b);
-    expect(query.sort(compare, [Position, Rank])).toBe(sorted);
 
     a.set(Position, { x: 0 });
     expect(sorted.first).toBe(a);

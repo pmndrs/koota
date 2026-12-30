@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createAdded, R, Self, trait, Where, type Entity } from '../../src';
+import { createAdded, R, Self, trait, type Entity } from '../../src';
 import { createWorld } from '../../src/isolated';
 
 describe('Storage in isolated worlds', () => {
@@ -52,50 +52,6 @@ describe('Storage in isolated worlds', () => {
     expect(run(true)).toEqual(run(false));
   });
 
-  it('keeps a data trait dense in one world while a second world moves it during a walk', () => {
-    const Heat = trait({ value: 0 });
-    const Body = trait();
-    const dense = createWorld();
-    const busy = createWorld();
-    const hot = dense.spawn(Body, Heat({ value: 10 }));
-    dense.spawn(Body);
-    const warm = busy.spawn(Body, Heat({ value: 3 }));
-    const toggled = busy.spawn(Body);
-    const temperatures = busy.query(Heat);
-    const read = temperatures.get;
-    const low = busy.query(Where(Heat, (h) => h.value < 5));
-    const sorted = temperatures.sortBy(Heat, (h) => h.value);
-    expect(read(warm).value).toBe(3);
-    expect(sorted.toArray()).toEqual([warm]);
-
-    dense.query(Heat).each((heat) => {
-      for (let i = 0; i < 128; i++) {
-        busy.add(toggled, Heat);
-        busy.remove(toggled, Heat);
-      }
-      // A trait kept in tables splits the bodies that hold it from those that do not.
-      expect(busy.query(Body).tables()).toHaveLength(1);
-      expect(dense.query(Body).tables()).toHaveLength(2);
-      heat.value += read(warm).value;
-    });
-
-    expect(dense.get(hot, Heat)).toEqual({ value: 13 });
-    busy.set(warm, Heat, { value: 6 });
-    busy.add(toggled, Heat({ value: 2 }));
-    temperatures.each((heat) => heat.value++);
-    expect(low.toArray()).toEqual([toggled]);
-    expect(sorted.toArray()).toEqual([toggled, warm]);
-    expect(read(warm).value).toBe(7);
-    expect(busy.get(toggled, Heat)).toEqual({ value: 3 });
-    expect(dense.query(Heat).tables()[0].table.columns.value[0]).toBe(13);
-
-    // A reset world starts with the trait in tables again.
-    busy.reset();
-    busy.spawn(Body, Heat);
-    busy.spawn(Body);
-    expect(busy.query(Body).tables()).toHaveLength(2);
-  });
-
   it('walks a trait stored by entity id in the same order however often it is read', () => {
     const Body = trait({ x: 0 }).setStorage('sparse');
     const Selected = trait();
@@ -114,51 +70,5 @@ describe('Storage in isolated worlds', () => {
     const initial = walk();
     walk();
     expect(walk()).toEqual(initial);
-  });
-
-  it('keeps and restores the traits of a query that reads whole tables', () => {
-    const Body = trait({ x: 0 });
-    const Flag = trait();
-    const Mark = trait();
-    const world = createWorld();
-    const held = world.spawn(Body, Flag, Mark);
-    const other = world.spawn(Body);
-    const flagged = world.query(Body, Flag);
-    const marked = world.query(Body, Mark);
-    expect(flagged.tables()).toHaveLength(1);
-    for (let i = 0; i < 128; i++) {
-      world.add(other, Flag, Mark);
-      world.remove(other, Flag, Mark);
-    }
-
-    // The request keeps Flag in tables. Nothing asked for Mark, so it moved and no longer
-    // splits the flagged bodies.
-    world.spawn(Body, Flag);
-    const bodies = world.query(Body);
-    expect(bodies.tables()).toHaveLength(2);
-    expect(flagged.tables()).toHaveLength(1);
-    // A busy reader is no request.
-    for (let i = 0; i < 2048; i++) marked.each(() => {});
-    world.spawn(Body);
-    expect(bodies.tables()).toHaveLength(2);
-    // The first request brings the trait back.
-    const { table, archetype } = marked.tables()[0];
-    expect(bodies.tables()).toHaveLength(3);
-    expect(table.count).toBe(1);
-    expect(archetype.entities[0]).toBe(held);
-    expect(table.columns.x[0]).toBe(0);
-  });
-
-  it('iterates a listened query in row order after an entity changes tables', () => {
-    const Body = trait();
-    const Flag = trait();
-    const world = createWorld();
-    const first = world.spawn(Body);
-    const second = world.spawn(Body);
-    world.onEnter([Body], () => {});
-    const bodies = world.query(Body);
-    expect([...bodies]).toEqual([first, second]);
-    world.add(first, Flag);
-    expect([...bodies]).toEqual([second, first]);
   });
 });

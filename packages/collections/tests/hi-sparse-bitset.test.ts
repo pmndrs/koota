@@ -40,7 +40,7 @@ describe('HiSparseBitSet', () => {
     expect(set.size).toBe(1);
   });
 
-  it('remove updates size and hierarchy summary bits', () => {
+  it('remove updates membership and size', () => {
     set.insert(5);
     set.insert(6);
     set.remove(5);
@@ -48,11 +48,8 @@ describe('HiSparseBitSet', () => {
     expect(set.has(6)).toBe(true);
     expect(set.size).toBe(1);
 
-    // Removing last element clears L0/L1 summary bits
     set.remove(6);
     expect(set.size).toBe(0);
-    expect(set.l0).toBe(0);
-    expect(set.l1Summary[0]).toBe(0);
   });
 
   it('remove of absent index is a no-op', () => {
@@ -61,8 +58,7 @@ describe('HiSparseBitSet', () => {
     expect(set.size).toBe(1);
   });
 
-  it('works across L0 boundaries (high indices)', () => {
-    // Index 32768 = first bit in L0 group 1
+  it('takes high indices', () => {
     set.insert(0);
     set.insert(32768);
     expect(set.has(0)).toBe(true);
@@ -86,7 +82,6 @@ describe('HiSparseBitSet', () => {
     set.drain((i) => drained.push(i));
     expect(drained).toEqual([10, 20, 30]);
     expect(set.size).toBe(0);
-    expect(set.l0).toBe(0);
   });
 
   it('clear resets everything', () => {

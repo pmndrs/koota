@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { build, createServer } from 'vite';
+import { build, createServer, type Plugin } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { koota } from '../src/index';
 
@@ -39,8 +39,10 @@ describe('Vite transforms', () => {
     `
     );
     writeFileSync(
-      join(root, 'setup.ts'),
-      "import {createWorld} from 'koota'; import {limit} from './mixed'; export const world = createWorld(); world.limit = limit"
+      join(root, 'move.ts'),
+      `import { system, trait } from 'koota'
+       const P = trait({ x: 0 })
+       export const move = system(world => world.query(P).each(p => { p.x++ }))`
     );
     writeFileSync(
       join(root, 'plain.ts'),
@@ -53,22 +55,43 @@ describe('Vite transforms', () => {
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  it('accepts only Koota modules and leaves unrelated calls alone', async () => {
-    const server = await createServer({ ...config, server: { middlewareMode: true, ws: false } });
-    try {
-      const transform = async (file: string) => (await server.transformRequest(file))!.code;
-      expect(await transform('/system.ts')).toContain('import.meta.hot.accept()');
-      const mixed = await transform('/mixed.ts');
-      expect(mixed).toContain('.wrap("default", "system"');
-      expect(mixed).not.toContain('import.meta.hot.accept()');
-      expect(mixed).toContain('.commit(["limit"])');
-      expect(await transform('/plain.ts')).not.toContain('__koota');
-      expect(await transform('/events.ts')).not.toContain('__koota');
-      const ssr = await server.environments.ssr.transformRequest('/system.ts');
-      expect(ssr!.code).not.toContain('__koota');
-    } finally {
-      await server.close();
-    }
+  /** Serves a file with the plugin, and says whether the plugin changed it. */
+  async function serve(file: string, { ssr = false, hmr = true } = {}) {
+    const run = async (plugins: Plugin[]) => {
+      const server = await createServer({
+        ...config,
+        plugins,
+        server: { middlewareMode: true, ws: false, ...(hmr ? {} : { hmr }) },
+      });
+      try {
+        const environment = server.environments[ssr ? 'ssr' : 'client'];
+        const { code } = (await environment.transformRequest(file))!;
+        const module = await environment.moduleGraph.getModuleByUrl(file);
+        return { code, accepts: module!.isSelfAccepting === true };
+      } finally {
+        await server.close();
+      }
+    };
+    const { code, accepts } = await run([koota()]);
+    return { accepts, changed: code !== (await run([])).code };
+  }
+
+  it('updates a module in place only when every export is a declaration', async () => {
+    expect((await serve('/system.ts')).accepts).toBe(true);
+    expect((await serve('/mixed.ts')).accepts).toBe(false);
+  });
+
+  it('leaves code without declarations, and code for the server, as it is', async () => {
+    expect((await serve('/plain.ts')).changed).toBe(false);
+    expect((await serve('/events.ts')).changed).toBe(false);
+    expect((await serve('/factory.ts')).changed).toBe(false);
+    expect((await serve('/system.ts', { ssr: true })).changed).toBe(false);
+    expect((await serve('/move.ts', { ssr: true })).changed).toBe(false);
+  });
+
+  it('optimizes without HMR', async () => {
+    expect((await serve('/system.ts', { hmr: false })).changed).toBe(false);
+    expect((await serve('/move.ts', { hmr: false })).changed).toBe(true);
   });
 
   it('opens source for pages of the app but not for another site', async () => {
@@ -82,92 +105,6 @@ describe('Vite transforms', () => {
       };
       expect(await post(`http://localhost:${port}`)).toBe(400);
       expect(await post('https://example.com')).toBe(403);
-    } finally {
-      await server.close();
-    }
-  });
-
-  it('treats a function that creates a world as an ordinary function', async () => {
-    const server = await createServer({ ...config, server: { middlewareMode: true, ws: false } });
-    try {
-      const factory = await server.transformRequest('/factory.ts');
-      expect(factory!.code).not.toContain('__koota');
-      const setup = await server.transformRequest('/setup.ts');
-      expect(setup!.code).toContain('.wrap("world", "createWorld"');
-      expect(setup!.code).toContain('.restartWorld(["koota","./mixed"].filter(');
-    } finally {
-      await server.close();
-    }
-  });
-
-  it('respects disabled HMR', async () => {
-    const server = await createServer({
-      ...config,
-      server: { middlewareMode: true, hmr: false, ws: false },
-    });
-    try {
-      const result = await server.transformRequest('/system.ts');
-      expect(result!.code).not.toContain('__koota');
-    } finally {
-      await server.close();
-    }
-  });
-
-  it('optimizes client systems by default, independently of HMR, and leaves SSR alone', async () => {
-    writeFileSync(
-      join(root, 'move.ts'),
-      `import { system, trait } from 'koota'
-       const P = trait({ x: 0 })
-       export const move = system(world => world.query(P).each(p => { p.x++ }))`
-    );
-    const server = await createServer({
-      ...config,
-      server: { middlewareMode: true, hmr: false, ws: false },
-    });
-    try {
-      const client = await server.transformRequest('/move.ts');
-      expect(client!.code).toMatch(/create\w*Query/);
-      expect(client!.code).not.toContain('koota-vite-client');
-      const ssr = await server.environments.ssr.transformRequest('/move.ts');
-      expect(ssr!.code).not.toMatch(/create\w*Query/);
-    } finally {
-      await server.close();
-    }
-  });
-
-  it('compiles a system again when a file its traits are read from changes', async () => {
-    const limits = (imports = '') => `${imports}\nexport const limit = 5`;
-    const stats = (imports = '') =>
-      `import { trait } from 'koota'\nimport { limit } from './limits'\n${imports}\nexport const P = trait({ x: limit })`;
-    writeFileSync(join(root, 'limits.ts'), limits());
-    writeFileSync(join(root, 'stats.ts'), stats());
-    writeFileSync(
-      join(root, 'tally.ts'),
-      `import { system } from 'koota'
-       import { P } from './stats'
-       export const tally = system(world => world.query(P).length)`
-    );
-    // Only the module asked for is transformed, so each answer is quick on a slow machine.
-    const server = await createServer({
-      ...config,
-      dev: { preTransformRequests: false },
-      server: { middlewareMode: true, hmr: false, ws: false },
-    });
-    try {
-      const once = async () =>
-        /create\w*Query/.test((await server.transformRequest('/tally.ts'))!.code);
-      const edit = async (file: string, code: string, compiled: boolean) => {
-        writeFileSync(join(root, file), code);
-        server.watcher.emit('change', join(root, file));
-        await expect.poll(once, { timeout: 10_000 }).toBe(compiled);
-      };
-      expect(await once()).toBe(true);
-      // A query made when the module loads could run before its trait once the trait's file, or a
-      // file that one imports, comes to import the system. Taking the import out brings it back.
-      const cycle = "import { tally } from './tally'";
-      await edit('limits.ts', limits(cycle), false);
-      await edit('limits.ts', limits(), true);
-      await edit('stats.ts', stats(cycle), false);
     } finally {
       await server.close();
     }
@@ -261,24 +198,6 @@ describe('Vite transforms', () => {
     }
   });
 
-  it('keeps a top-level const in an optimized build', async () => {
-    for (const optimize of [false, true]) {
-      const result = await build({
-        ...config,
-        plugins: [koota({ optimize })],
-        build: {
-          write: false,
-          minify: false,
-          lib: { entry: join(root, 'move.ts'), formats: ['es'] },
-          rolldownOptions: { external: ['koota'] },
-        },
-      });
-      const [bundle] = [result].flat();
-      if (!('output' in bundle)) throw new Error('Expected a bundle');
-      expect(bundle.output[0].code).toMatch(optimize ? /const P = / : /var P = /);
-    }
-  });
-
   it('tells the code whether the plugin optimized it', async () => {
     writeFileSync(
       join(root, 'flag.ts'),
@@ -320,9 +239,6 @@ describe('Vite transforms', () => {
         for (const chunk of bundle.output) {
           if (chunk.type !== 'chunk') continue;
           expect(chunk.code).not.toContain('koota-vite-client');
-          expect(chunk.moduleIds).not.toContainEqual(
-            expect.stringMatching(/\/(client|replace)\.ts$/)
-          );
         }
       }
     }

@@ -44,7 +44,7 @@ it.each(['production', 'development'])('runs queries by target in %s', async (mo
   const core = await import('@koota/core');
   const compile = compileWith(core);
   const play = async (optimize: boolean) => {
-    const { app } = await compile(source, traits, optimize);
+    const app = await compile(source, traits, optimize);
     const world = core.createWorld();
     const other = core.createWorld();
     const log: unknown[] = [];
@@ -127,7 +127,7 @@ it('changes the entities it goes over', async () => {
     })
   `;
   for (const optimize of [true, false]) {
-    const { app } = await compileWith(core)(source, undefined, optimize);
+    const app = await compileWith(core)(source, undefined, optimize);
     const world = core.createWorld();
     const [from, to] = [world.spawn(), world.spawn()];
     const cards = [0, 1, 2].map(() => world.spawn(app.Card, app.HeldBy(from)));

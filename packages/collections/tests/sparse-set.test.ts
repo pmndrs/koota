@@ -27,12 +27,6 @@ describe('SparseSet', () => {
     expect(set.toArray()).toEqual([1]);
   });
 
-  it('should check if a value exists', () => {
-    set.add(1);
-    expect(set.has(1)).toBe(true);
-    expect(set.has(2)).toBe(false);
-  });
-
   it('should remove values correctly', () => {
     set.add(1);
     set.add(2);

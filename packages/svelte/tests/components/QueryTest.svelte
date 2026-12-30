@@ -16,7 +16,3 @@
 <span data-testid="count">
   {result.current.length}
 </span>
-
-<span data-testid="is-array">
-  {Array.isArray(result.current)}
-</span>

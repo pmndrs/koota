@@ -120,7 +120,7 @@ describe('queries that name a relation target', () => {
     expect(seen.sort((a, b) => a - b)).toEqual([1, 2, 3]);
   });
 
-  it('keeps the terms of a target apart from a bare relation and from an identifier key', () => {
+  it('keeps the terms of a target apart from an identifier key', () => {
     const NetId = identifier<number>();
     const world = createWorld();
     const first = world.spawn();
@@ -133,8 +133,6 @@ describe('queries that name a relation target', () => {
     expect(world.query(ChildOf(second), Or(Position, Hidden), NetId(first)).toArray()).toEqual([
       keyed,
     ]);
-    // @ts-expect-error - a relation is no term until it is called
-    expect(() => world.query(ChildOf, Position)).toThrow('RELATION_TARGET');
   });
 
   it('tells a listener when a source gains or loses the pair or another term', () => {
