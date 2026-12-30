@@ -392,8 +392,6 @@ export type ViewIterators = {
    * trait is a schema trait the query requires in its tables.
    */
   columns: ((buffers: IterationBuffers, stores: unknown[]) => DenseWalk<void>) | undefined;
-  /** The same for a kernel that reads typed columns. Undefined when no trait has one. */
-  typed: ((buffers: IterationBuffers, stores: unknown[]) => DenseWalk<void>) | undefined;
   /** The same for a kernel that takes the rows which pass a test of marks, 32 at a time. */
   marked: ((buffers: IterationBuffers, stores: unknown[]) => DenseWalk<void>) | undefined;
 };
@@ -417,8 +415,6 @@ export type IterationBuffers = {
   paged: PagedWalk | undefined;
   /** The walk that hands a kernel the columns of each run, bound like the counted walkers. */
   columns: DenseWalk<void> | undefined;
-  /** The same walk for a kernel that reads typed columns. */
-  typed: DenseWalk<void> | undefined;
   /** The same walk for a kernel that takes its rows as words of marks. */
   marked: DenseWalk<void> | undefined;
   /** The rows a kernel is given as words of marks, each after the first row it stands for. */
