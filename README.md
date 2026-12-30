@@ -905,7 +905,7 @@ const eitherChanged = world.query(Or(Changed(Position), Changed(Velocity)))
 
 #### Removed
 
-`Removed` tracks the living entities that have lost the specified traits since the last time the query was run and do not hold them now. The value is gone, so it reports the entity and hands the walk nothing. Create a separate modifier for each independent reader.
+`Removed` tracks the living entities that have lost the specified traits since the last time the query was run and do not hold them now. The value is gone, so it reports the entity and hands the walk nothing. To read the value too, [copy it to another trait](#pulling-with-living-entities). Create a separate modifier for each independent reader.
 
 When multiple traits are passed to `Removed` it uses logical `AND`. Only entities where **all** specified traits have been removed will be returned.
 
@@ -931,10 +931,10 @@ const stopped = world.query(Removed(Position, Velocity))
 
 > 👉 **Note**<br>
 >
-> - A destroyed entity reports nothing, even when it lost the trait before it was destroyed. To hear of a trait that leaves with its entity, use [`onRemove`](#reading-removed-data).
+> - A destroyed entity reports nothing, even when it lost the trait before it was destroyed. To pull those removals, fill a queue from `onRemove`. See [Pulling with destroyed entities](#pulling-with-destroyed-entities).
 > - A `Removed` query starts empty and reports the removals that follow its first run.
 > - A trait that was added back before the query ran is not reported.
-> - `Removed` takes plain traits. For a relation, an identifier or a machine, or to read the value that was removed, use `onRemove` too.
+> - `Removed` takes plain traits. For a relation, an identifier or a machine, use `onRemove`.
 
 ### Query lifecycle
 
@@ -1062,29 +1062,11 @@ world.onRemove(Mesh, (entity) => {
 })
 ```
 
-To handle removals in a batch, collect them in a world trait and read the list in a system.
+A hook pushes each removal to you as it happens. To pull removals from a system instead, keep the data yourself from the hook. Where to keep it depends on whether the entity lives on.
 
-```js
-const LostMeshes = trait(() => [])
+#### Pulling with living entities
 
-// The world holds the list, and the hook fills it
-world.add(LostMeshes)
-world.onRemove(Mesh, (entity) => {
-  world.get(LostMeshes).push(entity.get(Mesh))
-})
-
-// A system reads the list and empties it
-function disposeMeshes(world) {
-  const lost = world.get(LostMeshes)
-  for (const mesh of lost) mesh.dispose()
-  lost.length = 0
-}
-```
-
-> 👉 **Note**<br>
-> Copy what you need inside the hook. The entity can be gone by the time the list is read.
-
-A [`Removed`](#removed) query reports which living entities lost a trait, without its value. To read the value there, keep it on the entity from the hook.
+Copy the data to another trait of the entity, then read it beside a [`Removed`](#removed) query.
 
 ```js
 const LastPosition = trait({ x: 0, y: 0 })
@@ -1094,11 +1076,37 @@ world.onRemove(Position, (entity) => {
   entity.upsert(LastPosition, entity.get(Position))
 })
 
-// A system reads it beside the removal
-world.query(LastPosition, Removed(Position)).each((last) => {
-  leaveTrail(last.x, last.y)
-})
+// A system reads the copy of each entity that lost its Position
+function leaveTrails(world) {
+  world.query(LastPosition, Removed(Position)).each((last) => {
+    leaveTrail(last.x, last.y)
+  })
+}
 ```
+
+#### Pulling with destroyed entities
+
+A destroyed entity takes all of its traits with it, the copy included, and no query reports it, `Removed` included. Put the data in a queue on the world instead.
+
+```js
+const MeshQueue = trait(() => [])
+
+// The world holds the queue, and the hook fills it
+world.add(MeshQueue)
+world.onRemove(Mesh, (entity) => {
+  world.get(MeshQueue).push(entity.get(Mesh))
+})
+
+// A system reads the queue and empties it
+function disposeMeshes(world) {
+  const queue = world.get(MeshQueue)
+  for (const mesh of queue) mesh.dispose()
+  queue.length = 0
+}
+```
+
+> 👉 **Note**<br>
+> The queue also gets the data of a trait removed from a living entity, so it covers both cases. Queue the data and not the entity, which can be gone by the time the queue is read.
 
 ### Query views
 

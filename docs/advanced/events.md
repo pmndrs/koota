@@ -47,7 +47,7 @@ unsub()
 
 ## Reading removed data
 
-A removed trait's value is gone once the removal completes, and a destroyed entity keeps nothing. `onRemove` runs before that, so it is where the value is read one last time.
+A removed trait's value is gone once the removal completes, and a destroyed entity keeps nothing. `onRemove` runs before that, for both `entity.remove()` and `entity.destroy()`, so it is where the value is read one last time.
 
 ```js
 // Clean up as it happens
@@ -56,29 +56,11 @@ world.onRemove(Mesh, (entity) => {
 })
 ```
 
-To handle removals in a batch, collect them in a [world trait](../world/introduction.md) and read the list in a system.
+A hook pushes each removal to you as it happens. To pull removals from a system instead, keep the data yourself from the hook. Where to keep it depends on whether the entity lives on.
 
-```js
-const LostMeshes = trait(() => [])
+### Pulling with living entities
 
-// The world holds the list, and the hook fills it
-world.add(LostMeshes)
-world.onRemove(Mesh, (entity) => {
-  world.get(LostMeshes).push(entity.get(Mesh))
-})
-
-// A system reads the list and empties it
-function disposeMeshes(world) {
-  const lost = world.get(LostMeshes)
-  for (const mesh of lost) mesh.dispose()
-  lost.length = 0
-}
-```
-
-> [!NOTE]
-> Copy what you need inside the hook. The entity can be gone by the time the list is read.
-
-A [`Removed`](query-modifiers.md#removed) query reports which living entities lost a trait, without its value. To read the value there, keep it on the entity from the hook.
+Copy the data to another trait of the entity, then read it beside a [`Removed`](query-modifiers.md#removed) query.
 
 ```js
 const LastPosition = trait({ x: 0, y: 0 })
@@ -88,11 +70,37 @@ world.onRemove(Position, (entity) => {
   entity.upsert(LastPosition, entity.get(Position))
 })
 
-// A system reads it beside the removal
-world.query(LastPosition, Removed(Position)).each((last) => {
-  leaveTrail(last.x, last.y)
-})
+// A system reads the copy of each entity that lost its Position
+function leaveTrails(world) {
+  world.query(LastPosition, Removed(Position)).each((last) => {
+    leaveTrail(last.x, last.y)
+  })
+}
 ```
+
+### Pulling with destroyed entities
+
+A destroyed entity takes all of its traits with it, the copy included, and no query reports it, `Removed` included. Put the data in a queue on the world instead, held in a [world trait](../world/introduction.md).
+
+```js
+const MeshQueue = trait(() => [])
+
+// The world holds the queue, and the hook fills it
+world.add(MeshQueue)
+world.onRemove(Mesh, (entity) => {
+  world.get(MeshQueue).push(entity.get(Mesh))
+})
+
+// A system reads the queue and empties it
+function disposeMeshes(world) {
+  const queue = world.get(MeshQueue)
+  for (const mesh of queue) mesh.dispose()
+  queue.length = 0
+}
+```
+
+> [!NOTE]
+> The queue also gets the data of a trait removed from a living entity, so it covers both cases. Queue the data and not the entity, which can be gone by the time the queue is read.
 
 ## Per-entity events
 

@@ -355,7 +355,7 @@ const eitherChanged = world.query(Or(Changed(Position), Changed(Velocity)))
 
 ### Removed
 
-`Removed` tracks the living entities that have lost the specified traits since the last time the query was run and do not hold them now. The value is gone, so it reports the entity and hands the walk nothing. Create a separate modifier for each independent reader.
+`Removed` tracks the living entities that have lost the specified traits since the last time the query was run and do not hold them now. The value is gone, so it reports the entity and hands the walk nothing. To read the value too, [copy it to another trait](events.md#pulling-with-living-entities). Create a separate modifier for each independent reader.
 
 When multiple traits are passed to `Removed` it uses logical `AND`. Only entities where **all** specified traits have been removed will be returned.
 
@@ -381,10 +381,10 @@ const stopped = world.query(Removed(Position, Velocity))
 
 > [!NOTE]
 >
-> - A destroyed entity reports nothing, even when it lost the trait before it was destroyed. To hear of a trait that leaves with its entity, use [`onRemove`](events.md#reading-removed-data).
+> - A destroyed entity reports nothing, even when it lost the trait before it was destroyed. To pull those removals, fill a queue from `onRemove`. See [Pulling with destroyed entities](events.md#pulling-with-destroyed-entities).
 > - A `Removed` query starts empty and reports the removals that follow its first run.
 > - A trait that was added back before the query ran is not reported.
-> - `Removed` takes plain traits. For a relation, an identifier or a machine, or to read the value that was removed, use `onRemove` too.
+> - `Removed` takes plain traits. For a relation, an identifier or a machine, use `onRemove`.
 
 ### Tracking relation pairs
 
