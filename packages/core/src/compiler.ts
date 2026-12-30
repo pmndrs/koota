@@ -5,7 +5,6 @@ import { $entity } from './internal';
 import {
   createSiteQuery,
   createTargetList,
-  createTargetWalk,
   eachColumns,
   eachMarked,
   eachNested,
@@ -43,7 +42,6 @@ export const $compiler = {
   createTargetList,
   createTargetQuery,
   createTargetReader,
-  createTargetWalk,
   createTraitAdder,
   createTraitCheck,
   createTupleCopy,

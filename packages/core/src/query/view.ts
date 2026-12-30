@@ -9,7 +9,7 @@ import { $internal } from '../internal';
 import { isRelationPair } from '../relation/relation';
 import { hasTargetInPages } from '../relation/target-pages';
 import { getRelationSources } from '../relation/targets';
-import type { Relation, RelationPair, RelationSources } from '../relation/types';
+import type { Relation, RelationPair } from '../relation/types';
 import type { Table } from '../storage/types';
 import { hasTraitMembership } from '../trait/membership';
 import type { ConfigurableTrait, Trait } from '../trait/types';
@@ -22,8 +22,7 @@ import {
   guardWalk,
   observesWalk,
   takeIterationBuffers,
-  stepsRound,
-  walkEntities,
+  walkDetecting,
   walkLists,
 } from '../view/iteration';
 import { createLookup } from '../view/lookup';
@@ -525,7 +524,21 @@ class TargetView extends View {
     const { ctx, shape, binding } = this;
     const bucket = this.sources();
     if (bucket.length === 0) return this;
-    walkSources(ctx, shape, binding, bucket, callback, this);
+    const buffers = takeIterationBuffers(binding);
+    buffers.stepped = this;
+    // The sources that pass are gathered into a list of the walk's buffers, which a walk of one
+    // list of entities leaves unused.
+    const entities = takesEvery(ctx, shape, bucket)
+      ? bucket
+      : gatherPassing(ctx, shape, bucket, (buffers.lists[0] ??= []) as Entity[]);
+    beginDefer(ctx);
+    if (binding.untracked === ctx.trackingRevision) {
+      // The untracked walk ends itself when the callback throws.
+      buffers.iterators!.each(ctx, entities, entities.length, callback, buffers, binding.stores);
+      endEach(ctx, buffers);
+    } else {
+      walkDetecting(ctx, binding, entities, entities.length, callback, buffers);
+    }
     return this;
   }
 
@@ -538,26 +551,6 @@ class TargetView extends View {
     const { ctx, shape, target } = this;
     return ensureTargetView(ctx, shape, binding, target);
   }
-}
-
-/**
- * The sources that pass are gathered into a list of the walk's buffers, which a walk of one list of
- * entities leaves unused.
- */
-/* @inline */ function walkSources(
-  ctx: WorldContext,
-  shape: TargetShape,
-  binding: ViewBinding,
-  bucket: RelationSources,
-  callback: Callback,
-  stepped: IterationBuffers['stepped']
-) {
-  const buffers = takeIterationBuffers(binding);
-  buffers.stepped = stepped;
-  const entities = takesEvery(ctx, shape, bucket)
-    ? bucket
-    : gatherPassing(ctx, shape, bucket, (buffers.lists[0] ??= []) as Entity[]);
-  walkEntities(ctx, binding, buffers, entities, callback);
 }
 
 function ensureTargetView(
@@ -760,32 +753,9 @@ export function runTargetQuery(
 }
 
 /**
- * Walks the entities of a target at a place in the code that uses the query for nothing else, so
- * no view is made or looked for. It is no public API.
+ * Lists the entities of a target for a loop at a place in the code that uses the query for nothing
+ * else, so no view is made or looked for. The list holds still. It is no public API.
  */
-export function createTargetWalk(terms: TargetTerms) {
-  const site: TargetSite = { root: null, system: null, shape: null, binding: null };
-  return (world: World, target: Entity, callback: Callback) => {
-    const ctx = typeof target === 'number' ? world[$internal] : undefined;
-    if (
-      ctx === undefined ||
-      site.root !== ctx.inlineQueries ||
-      site.system !== ctx.system ||
-      stepsRound(ctx, site.binding!)
-    ) {
-      if (ctx === undefined) world.query(...terms(target)).each(callback);
-      else runTargetQuery(ctx, terms, target, site).each(callback);
-      return;
-    }
-    const shape = site.shape!;
-    const bucket = readTargetSources(ctx, shape, target);
-    if (bucket.length !== 0) {
-      walkSources(ctx, shape, site.binding!, bucket, callback, site.binding!);
-    }
-  };
-}
-
-/** The same for a loop over the entities of a target. The loop goes over a list that holds still. */
 export function createTargetList(terms: TargetTerms) {
   const site: TargetSite = { root: null, system: null, shape: null, binding: null };
   return (world: World, target: Entity): readonly Entity[] => {

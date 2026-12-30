@@ -1,8 +1,6 @@
 import type { Node } from 'estree';
 import { walk } from 'estree-walker';
 import type { ESTree } from 'vite';
-import { opensWalk } from './queries.ts';
-import { markedTerm } from './reads.ts';
 import type { Compilation, Module } from './types.ts';
 import { method } from './uses.ts';
 
@@ -12,11 +10,9 @@ import { method } from './uses.ts';
  * that is optimized in turn. The receiver can be anything with a query, which that function
  * finds out when it runs.
  *
- * A walk of the query that is written with it needs no view, and neither does a loop over it. The
- * walk hands its callback to the function. The loop goes over a list the function returns.
+ * A loop over the query needs no view, so it goes over a list the function returns.
  */
-export function queryByTarget(c: Compilation, call: ESTree.CallExpression) {
-  const { module, emit } = c;
+export function queryByTarget({ module, emit }: Compilation, call: ESTree.CallExpression) {
   const { callee, arguments: args } = call;
   if (call.optional || callee.type !== 'MemberExpression' || callee.object.type !== 'Identifier')
     return;
@@ -38,14 +34,11 @@ export function queryByTarget(c: Compilation, call: ESTree.CallExpression) {
   const relation = pair.callee.name;
   // The parameter carries the prefix, so it hides no trait or relation of the module.
   const held = `${emit.prefix}Target`;
-  const walked = name === 'query' ? walkOf(c, call) : undefined;
   const loop =
     name === 'query' && args.every((term) => term === pair || testsTraits(module, term))
       ? loopOf(module, call)
       : undefined;
-  const terms = args.map((term) =>
-    term === pair ? `${relation}(${held})` : walked ? markedTerm(c, term) : emit.text(term)
-  );
+  const terms = args.map((term) => (term === pair ? `${relation}(${held})` : emit.text(term)));
   const names = [relation];
   for (const term of args) {
     if (term === pair) continue;
@@ -55,19 +48,15 @@ export function queryByTarget(c: Compilation, call: ESTree.CallExpression) {
       },
     });
   }
-  const make = walked ? 'createTargetWalk' : loop ? 'createTargetList' : 'createTargetQuery';
-  const rest =
-    walked || loop ? '' : `, ${name === 'queryFirst'}${args.length === 1 ? `, ${relation}` : ''}`;
+  const make = loop ? 'createTargetList' : 'createTargetQuery';
+  const rest = loop ? '' : `, ${name === 'queryFirst'}${args.length === 1 ? `, ${relation}` : ''}`;
   const site = emit.declare(
     module.readyAt(names),
     `${emit.helper('$compiler')}.${make}((${held}) => [${terms.join(', ')}]${rest})`
   );
   const { output } = emit;
   const run = `${site}(${callee.object.name}, `;
-  if (walked) {
-    output.overwrite(call.start, target.start, run);
-    output.overwrite(target.end, walked.arguments[0].start, ', ');
-  } else if (loop) {
+  if (loop) {
     const [list, index] = [emit.name(), emit.name()];
     output.overwrite(loop.left.start, target.start, `let ${list} = ${run}`);
     output.overwrite(
@@ -81,18 +70,6 @@ export function queryByTarget(c: Compilation, call: ESTree.CallExpression) {
     output.overwrite(call.start, target.start, run);
     output.overwrite(target.end, call.end, ')');
   }
-}
-
-/** The walk a query is written with, when nothing is done with the view it returns. */
-function walkOf({ module, emit }: Compilation, call: ESTree.CallExpression) {
-  const { parents } = module;
-  const member = parents.get(call as unknown as Node) as ESTree.Node | undefined;
-  if (member?.type !== 'MemberExpression' || member.optional || method(member) !== 'each') return;
-  const walk = parents.get(member as Node) as ESTree.Node | undefined;
-  if (walk?.type !== 'CallExpression' || walk.callee !== member || walk.optional) return;
-  if (walk.arguments.length !== 1 || walk.arguments[0].type === 'SpreadElement') return;
-  if (!opensWalk(emit, call, walk.arguments[0])) return;
-  if (parents.get(walk as unknown as Node)?.type === 'ExpressionStatement') return walk;
 }
 
 /** The loop over a query, when it names each entity anew. */

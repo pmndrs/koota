@@ -19,7 +19,7 @@ import type { WorldContext } from '../world/types';
 import { storageEpoch } from '../trait/trait';
 import { ensureViewBinding, entityBinding, matchesViewBinding, selectViewBinding } from './binding';
 import { EntityView } from './entity-view';
-import { stepsRound, takeIterationBuffers, walkEntities } from './iteration';
+import { endEach, takeIterationBuffers, walkDetecting } from './iteration';
 import type {
   Callback,
   EntityComparator,
@@ -169,11 +169,21 @@ export function createListWalk(...parameters: QueryParameter[]) {
       root = ctx.inlineQueries;
       system = ctx.system;
     }
-    if (stepsRound(ctx, binding)) list.select(...parameters).each(callback);
-    else {
-      const { dense, length } = list.getSource();
-      if (length === 0) return;
-      walkEntities(ctx, binding, takeIterationBuffers(binding), dense, callback);
+    // A walk that steps the world's schedule keeps its round on the view of its list.
+    if (ctx.deferDepth === 0 && binding.written.length !== 0) {
+      list.select(...parameters).each(callback);
+      return;
+    }
+    const { dense } = list.getSource();
+    if (dense.length === 0) return;
+    const buffers = takeIterationBuffers(binding);
+    beginDefer(ctx);
+    if (binding.untracked === ctx.trackingRevision) {
+      // The untracked walk ends itself when the callback throws.
+      buffers.iterators!.each(ctx, dense, dense.length, callback, buffers, binding.stores);
+      endEach(ctx, buffers);
+    } else {
+      walkDetecting(ctx, binding, dense, dense.length, callback, buffers);
     }
   };
 }

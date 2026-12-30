@@ -2,7 +2,7 @@ import type { SparseSet } from '@koota/collections';
 import { compileMarkedRows, readRowMarks } from '../archetype/marks';
 import { compileRowBlocks } from '../archetype/row-blocks';
 import { compileRowLookup } from '../archetype/entity-rows';
-import { beginDefer, endDefer } from '../command/buffer';
+import { endDefer } from '../command/buffer';
 import { compileFunction } from '../compile-function';
 import { ENTITY_ID_MASK } from '../entity/handle';
 import type { Entity } from '../entity/types';
@@ -707,32 +707,6 @@ function atomicChanged(value: any, snapshot: IterationBuffers['atomicSnapshots']
     if (value[key] !== snapshot.values[index]) return true;
   }
   return count !== snapshot.count;
-}
-
-/** The each walk of a plain list that holds still in a defer scope. */
-export /* @inline */ function walkEntities(
-  ctx: WorldContext,
-  binding: ViewBinding,
-  buffers: IterationBuffers,
-  entities: Entity[],
-  callback: Callback
-) {
-  beginDefer(ctx);
-  if (binding.untracked === ctx.trackingRevision) {
-    // The untracked walk ends itself when the callback throws.
-    buffers.iterators!.each(ctx, entities, entities.length, callback, buffers, binding.stores);
-    endEach(ctx, buffers);
-  } else {
-    walkDetecting(ctx, binding, entities, entities.length, callback, buffers);
-  }
-}
-
-/**
- * Whether a walk of a binding would step the world's schedule. Views of lists that share a binding
- * each keep the round of their last walk, so such a walk needs the view of its list.
- */
-export /* @inline */ function stepsRound(ctx: WorldContext, binding: ViewBinding) {
-  return ctx.deferDepth === 0 && binding.written.length !== 0;
 }
 
 /**

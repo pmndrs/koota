@@ -46,7 +46,7 @@ it.each(['production', 'development'])('runs queries by target in %s', async (mo
   const play = async (optimize: boolean) => {
     const { app, code } = await compile(source, traits, optimize);
     // Queries that name the same terms share one. A query with a tracking term is left as written.
-    expect(code.match(/createTarget(Query|Walk|List)\(/g)?.length ?? 0).toBe(optimize ? 7 : 0);
+    expect(code.match(/createTarget(Query|List)\(/g)?.length ?? 0).toBe(optimize ? 7 : 0);
     const world = core.createWorld();
     const other = core.createWorld();
     const log: unknown[] = [];
@@ -126,11 +126,11 @@ it('changes the entities it goes over', async () => {
     export const HeldBy=relation({exclusive:true}), Hand=ordered(HeldBy), Slot=trait({at:0})
     export const drop=system((world, from, to)=>{
       for (const card of world.query(HeldBy(from), Slot)) card.add(HeldBy(to))
-      world.query(HeldBy(to), Slot).each(((slot)=>{ slot.at=9 }))
     })
     export const arrange=system((world)=>{
       world.query(Hand).each((hand)=>{
         let at=0
+        hand.select(Slot).each(((slot)=>{ slot.at=9 }))
         hand.select(Slot, Self).each((slot, card)=>{
           slot.at=at++
           if (at===1) hand.moveTo(card, 2)
