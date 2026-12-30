@@ -1,5 +1,5 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createAdded, createChanged, createRemoved, createWorld, Not, trait } from 'koota';
+import { createAdded, createChanged, createRemoved, createWorld, Not, Or, trait } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 
@@ -203,6 +203,29 @@ group(`tracking queries ${COUNT} @query @tracking`, () => {
 
     world.destroy();
     assert.equal(result, COUNT / 16);
+    return { snapshot: result };
+  });
+
+  // The system that syncs the view reads both directions with one query and runs after each.
+  bench('Changed or Removed, a tag added to 1 in 16 and removed again', function* () {
+    warmTraits();
+    const Changed = createChanged();
+    const Removed = createRemoved();
+    const Tag = trait();
+    const world = createWorld();
+    const entities = Array.from({ length: COUNT }, () => world.spawn(Position));
+    const toggled = Or(Changed(Tag), Removed(Tag));
+    world.query(Position, toggled);
+
+    const result = yield () => {
+      for (let i = 0; i < COUNT; i += 16) entities[i].add(Tag);
+      const added = world.query(Position, toggled).length;
+      for (let i = 0; i < COUNT; i += 16) entities[i].remove(Tag);
+      return added + world.query(Position, toggled).length;
+    };
+
+    world.destroy();
+    assert.equal(result, COUNT / 8);
     return { snapshot: result };
   });
 });
