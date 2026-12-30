@@ -7,36 +7,10 @@ import {
   SRGBColorSpace,
   type Texture,
 } from 'three';
-import leavesImg from '../../../assets/blocks/leaves.png';
-import logSideImg from '../../../assets/blocks/log-side.png';
-import logTopImg from '../../../assets/blocks/log-top.png';
-import sandImg from '../../../assets/blocks/sand.png';
-import snowImg from '../../../assets/blocks/snow-top.png';
-import stoneImg from '../../../assets/blocks/stone.png';
-import waterImg from '../../../assets/blocks/water.png';
-import dirtImg from '../../../assets/dirt.jpg';
-import grassImg from '../../../assets/grass.jpg';
 import type { BlockKindName } from '../../blocks/kinds';
+import { drawGrassSide, type TextureName } from './textures';
 
-export const TEXTURE_URLS = {
-  grassTop: grassImg,
-  dirt: dirtImg,
-  stone: stoneImg,
-  sand: sandImg,
-  logSide: logSideImg,
-  logTop: logTopImg,
-  leaves: leavesImg,
-  water: waterImg,
-  snow: snowImg,
-};
-
-type TextureName = keyof typeof TEXTURE_URLS;
 export type BlockTextures = Record<TextureName | 'grassSide', Texture>;
-
-// Every source is 16x16 pixel art, some of it upscaled.
-const FACE_PIXELS = 16;
-// How many grass rows hang down each column of the side face, a jagged fringe like Minecraft's.
-const GRASS_FRINGE = [3, 4, 3, 3, 4, 2, 3, 4, 3, 3, 4, 3, 2, 3, 4, 3];
 
 // Other views mutate the shared loader textures (the ground tiles its grass), so blocks use their
 // own copies. Keyed by the loader's grass texture so the set is built once.
@@ -51,25 +25,6 @@ function pixelate(texture: Texture) {
   return texture;
 }
 
-// Dirt with a fringe of grass along the top edge.
-function createGrassSide(grassTop: Texture, dirt: Texture) {
-  const grassImage = grassTop.image as HTMLImageElement;
-  const dirtImage = dirt.image as HTMLImageElement;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = FACE_PIXELS;
-  const context = canvas.getContext('2d')!;
-  context.drawImage(dirtImage, 0, 0, FACE_PIXELS, FACE_PIXELS);
-
-  const columnWidth = grassImage.width / FACE_PIXELS;
-  const rowHeight = grassImage.height / FACE_PIXELS;
-  GRASS_FRINGE.forEach((rows, column) => {
-    const sourceX = column * columnWidth;
-    context.drawImage(grassImage, sourceX, 0, columnWidth, rows * rowHeight, column, 0, 1, rows);
-  });
-
-  return pixelate(new CanvasTexture(canvas));
-}
-
 export function createBlockTextures(loaded: Record<TextureName, Texture>): BlockTextures {
   let textures = textureSets.get(loaded.grassTop);
   if (!textures) {
@@ -77,7 +32,9 @@ export function createBlockTextures(loaded: Record<TextureName, Texture>): Block
       (Object.keys(loaded) as TextureName[]).map((name) => [name, pixelate(loaded[name].clone())])
     ) as Record<TextureName, Texture>;
 
-    textures = { ...copies, grassSide: createGrassSide(copies.grassTop, copies.dirt) };
+    const grass = copies.grassTop.image as HTMLImageElement;
+    const dirt = copies.dirt.image as HTMLImageElement;
+    textures = { ...copies, grassSide: pixelate(new CanvasTexture(drawGrassSide(grass, dirt))) };
     textureSets.set(loaded.grassTop, textures);
   }
 

@@ -1,7 +1,8 @@
 <script lang="ts">
   import { T } from '@threlte/core';
   import { useTexture } from '@threlte/extras';
-  import { createBlockTextures, getBlockMaterial, TEXTURE_URLS } from '../blocks/materials';
+  import { createBlockTextures, getBlockMaterial } from '../blocks/materials';
+  import { TEXTURE_URLS } from '../blocks/textures';
 
   const loaded = useTexture(TEXTURE_URLS);
 </script>

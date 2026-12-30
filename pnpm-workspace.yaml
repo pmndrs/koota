@@ -21,6 +21,8 @@ catalog:
   jsdom: ^31.3.0
   math: ^0.2.0
   mitata: ^1.0.34
+  pixi.js: ^7.4.3
+  pixi3d: ^2.5.0
   react: ^19.3.1
   react-dom: ^19.3.1
   svelte: ^5.63.0
