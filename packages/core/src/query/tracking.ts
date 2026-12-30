@@ -4,6 +4,7 @@ import { getMatchWords } from '../archetype/rows';
 import { getEntityId } from '../entity/handle';
 import { setPage } from '../entity/page-table';
 import type { Entity } from '../entity/types';
+import { $internal } from '../internal';
 import {
   createStamps,
   endStamps,
@@ -93,6 +94,7 @@ export function createTrackingReader(
   };
   const terms = query.trackedTerms;
   for (const term of terms) {
+    if (term.instance.trait[$internal].lossOf !== undefined) term.from = born;
     if (term.pair === null) term.stamps = startStamps(ctx, term.instance, term.type);
   }
   if (plain !== null) bindTrackingStamps(query, query.reader);
