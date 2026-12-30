@@ -8,7 +8,13 @@ export default defineConfig({
   plugins: [react(), svelte(), koota()],
   build: {
     rolldownOptions: {
-      input: ['index.html', 'react/index.html', 'svelte/index.html', 'webgpu/index.html'],
+      input: [
+        'index.html',
+        'react/index.html',
+        'svelte/index.html',
+        'pixi3d/index.html',
+        'webgpu/index.html',
+      ],
     },
   },
   server: {

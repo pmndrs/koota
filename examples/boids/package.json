@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite",
     "dev:three": "vite --open /",
+    "dev:pixi3d": "vite --open /pixi3d/",
     "dev:webgpu": "vite --open /webgpu/",
     "headless": "tsx src/headless.ts",
     "test": "tsx --test tests/*.test.ts",
@@ -17,6 +18,8 @@
     "@examples/fps": "workspace:*",
     "koota": "workspace:*",
     "math": "catalog:",
+    "pixi.js": "catalog:",
+    "pixi3d": "catalog:",
     "three": "catalog:"
   },
   "devDependencies": {
