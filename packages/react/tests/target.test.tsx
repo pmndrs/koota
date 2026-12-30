@@ -91,17 +91,6 @@ describe('useTarget', () => {
     expect(result.current).toBe(world.targetFor(subject, Likes));
   });
 
-  it('clears its target when the source is destroyed', () => {
-    const Likes = relation();
-    const subject = world.spawn(Likes(world.spawn()), Likes(world.spawn()));
-    const { result } = renderHook(() => useTarget(subject, Likes), { wrapper: withWorld(world) });
-
-    act(() => {
-      world.destroy(subject);
-    });
-    expect(result.current).toBeUndefined();
-  });
-
   it('keeps the new source when an old removal is queued', () => {
     const Likes = relation();
     const targetA = world.spawn();

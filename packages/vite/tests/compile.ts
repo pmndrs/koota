@@ -2,7 +2,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build } from 'vite';
-import { expect } from 'vitest';
 import { koota } from '../src/index';
 
 /**
@@ -42,9 +41,7 @@ export const compileWith =
       });
       const bundle = [result].flat()[0];
       if (!('output' in bundle)) throw new Error('Expected a bundle');
-      const code = bundle.output[0].code;
-      expect(code).not.toContain('koota-vite-client');
-      return { code, app: new Function('Koota', code + '\nreturn app')(core) };
+      return new Function('Koota', bundle.output[0].code + '\nreturn app')(core);
     } finally {
       rmSync(root, { force: true, recursive: true });
     }

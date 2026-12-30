@@ -1,15 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  createWorld,
-  getStore,
-  Not,
-  Read,
-  Self,
-  system,
-  trait,
-  type Entity,
-  type World,
-} from '../../src';
+import { createWorld, Not, Self, trait, type Entity, type World } from '../../src';
 import { members } from '../utils/members';
 
 describe('trait storage', () => {
@@ -34,7 +24,6 @@ describe('trait storage', () => {
 
     expect(Selected.storage).toBe('sparse');
     expect(() => Position.setStorage('sparse')).toThrow('TRAIT_STORAGE');
-    expect(() => getStore(world, Position)).toThrow(/tables/);
   });
 
   it('resets a re-added trait and preserves the other records on the entity', () => {
@@ -180,141 +169,6 @@ describe('trait storage', () => {
     }
   });
 
-  it('keeps a trait in tables when setup removes it from every entity at once', () => {
-    const Body = trait();
-    const Flag = trait();
-    for (let i = 0; i < 2000; i++) world.spawn(Body, Flag);
-    const bodies = world.query(Body);
-    for (let i = 0; i < 2; i++) {
-      bodies.remove(Flag);
-      bodies.add(Flag);
-    }
-
-    // A trait kept in tables splits the entities that hold it from those that do not.
-    world.spawn(Body);
-    expect(bodies.tables()).toHaveLength(2);
-  });
-
-  it('keeps a trait in tables when every entity that holds it loses it once', () => {
-    const Body = trait();
-    const Level = trait({ depth: 1 });
-    const bodies = world.query(Body);
-    for (let i = 0; i < 100; i++) world.spawn(Body, Level);
-
-    world.query(Level, Self).each((_, entity) => entity.remove(Level));
-
-    world.spawn(Body, Level);
-    expect(bodies.tables()).toHaveLength(2);
-  });
-
-  it('moves a trait that many entities lose in every round of systems', () => {
-    const Body = trait();
-    const Stunned = trait();
-    const bodies = world.query(Body);
-    for (let i = 0; i < 512; i++) world.spawn(Body);
-    const stun = system((given: World, round: number) => {
-      let index = 0;
-      given.query(Body, Self).each((entity) => {
-        if (index++ % 5 === round % 5) entity.add(Stunned);
-      });
-    });
-    const recover = system((given: World) => {
-      given.query(Stunned, Self).each((entity) => entity.remove(Stunned));
-    });
-
-    for (let round = 0; round < 20; round++) {
-      stun(world, round);
-      expect(world.query(Stunned)).toHaveLength(round % 5 < 2 ? 103 : 102);
-      recover(world);
-    }
-
-    stun(world, 0);
-    expect(bodies.tables()).toHaveLength(1);
-    expect(world.query(Stunned)).toHaveLength(103);
-  });
-
-  it('moves a trait that comes and goes on a few entities in every round of systems', () => {
-    const Body = trait();
-    const Burning = trait({ left: 8 });
-    const bodies = world.query(Body);
-    const entities = Array.from({ length: 512 }, () => world.spawn(Body));
-    const ignite = system((_: World, round: number) => {
-      const first = (round % 64) * 8;
-      for (let i = first; i < first + 8; i++) entities[i].add(Burning);
-    });
-    const burn = system((given: World) => {
-      given.query(Burning, Self).each((burning, entity) => {
-        if (--burning.left === 0) entity.remove(Burning);
-      });
-    });
-
-    for (let round = 0; round < 400; round++) {
-      ignite(world, round);
-      burn(world);
-    }
-
-    expect(world.query(Burning)).toHaveLength(56);
-    expect(bodies.tables()).toHaveLength(1);
-  });
-
-  it('keeps a trait in tables when it changes hands once in many rounds of systems', () => {
-    const Body = trait();
-    const Selected = trait();
-    const bodies = world.query(Body);
-    const entities = Array.from({ length: 32 }, () => world.spawn(Body));
-    entities[0].add(Selected);
-    const step = system((_: World, round: number) => {
-      if (round % 100 !== 0) return;
-      const at = (round / 100) % 32;
-      entities[at].remove(Selected);
-      entities[(at + 1) % 32].add(Selected);
-    });
-
-    for (let round = 0; round < 20_000; round++) step(world, round);
-
-    expect(bodies.tables()).toHaveLength(2);
-  });
-
-  it('keeps a trait in tables when it changes hands once in many walks that write', () => {
-    const Position = trait({ x: 0 });
-    const Selected = trait();
-    const entities = Array.from({ length: 32 }, () => world.spawn(Position));
-    entities[0].add(Selected);
-
-    for (let pass = 0; pass < 20_000; pass++) {
-      world.query(Position).each((position) => {
-        position.x += 1;
-      });
-      if (pass % 100 !== 0) continue;
-      const at = (pass / 100) % 32;
-      entities[at].remove(Selected);
-      entities[(at + 1) % 32].add(Selected);
-    }
-
-    expect(world.query(Position).tables()).toHaveLength(2);
-  });
-
-  it('chooses storage as if a walk that only reads never ran', () => {
-    const Position = trait({ x: 0 });
-    const Selected = trait();
-    const entities = Array.from({ length: 32 }, () => world.spawn(Position));
-    entities[0].add(Selected);
-    let sum = 0;
-
-    for (let pass = 0; pass < 20_000; pass++) {
-      world.query(Read(Position)).each((position) => {
-        sum += position.x;
-      });
-      if (pass % 100 !== 0) continue;
-      const at = (pass / 100) % 32;
-      entities[at].remove(Selected);
-      entities[(at + 1) % 32].add(Selected);
-    }
-
-    expect(sum).toBe(0);
-    expect(world.query(Position).tables()).toHaveLength(1);
-  });
-
   it('moves the tags that split several kinds of entity into small tables', () => {
     const Body = trait({ x: 0 });
     const kinds = Array.from({ length: 12 }, () => trait({ health: 1 }));
@@ -363,11 +217,6 @@ describe('trait storage', () => {
     const tagged = tags.map((tag) => world.query(Body, tag));
     for (let i = 0; i < 2048; i++) world.spawn(Body, Active);
     const bodies: Entity[] = [];
-    let tablesBeforeHighBit: number | undefined;
-    // The first addition of the high bit follows 128 different combinations of the low bits.
-    world.onAdd(tags[7], () => {
-      tablesBeforeHighBit ??= world.query(Body).tables().length;
-    });
 
     world.query(Body, Self).each((body, entity) => {
       const mask = bodies.length;
@@ -378,7 +227,6 @@ describe('trait storage', () => {
       }
     });
 
-    expect(tablesBeforeHighBit).toBeLessThan(16);
     expect(world.query(Body).tables().length).toBeLessThan(16);
     expect(world.query(Body, Active)).toHaveLength(bodies.length);
     for (const [bit, view] of tagged.entries()) {

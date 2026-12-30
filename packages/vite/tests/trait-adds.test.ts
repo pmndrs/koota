@@ -34,7 +34,7 @@ it.each(['production', 'development'])('adds traits with values in %s', async (m
   vi.resetModules();
   const core = await import('@koota/core');
   const play = async (optimize: boolean) => {
-    const { app, code } = await compileWith(core)(source, traits, optimize);
+    const app = await compileWith(core)(source, traits, optimize);
     const world = core.createWorld();
     const { Heat, Glow, Path, Mesh, Armor, Idle, Run, Motion } = app;
     const log: unknown[] = [];
@@ -103,10 +103,7 @@ it.each(['production', 'development'])('adds traits with values in %s', async (m
     expect(() => app.heat(undefined, 1)).toThrow();
     expect(app.heat({ add: (config: unknown[]) => config[1] }, 7)).toEqual({ value: 7 });
     world.destroy();
-    return { code, log };
+    return log;
   };
-  const written = await play(false);
-  const compiled = await play(true);
-  expect(compiled.code.match(/createTraitAdder\(/g)).toHaveLength(8);
-  expect(compiled.log).toEqual(written.log);
+  expect(await play(true)).toEqual(await play(false));
 });

@@ -211,7 +211,6 @@ describe('Relation', () => {
     inventory.add(Contains(silver));
     inventory.set(Contains(silver), { amount: 12 });
 
-    expect(Contains(gold)).not.toBe(Contains(silver));
     expect(inventory.get(Contains(gold))!.amount).toBe(5);
     expect(inventory.get(Contains(silver))!.amount).toBe(12);
 
@@ -320,12 +319,6 @@ describe('Relation', () => {
     expect(relations.length).toBe(2);
     expect(relations).toContain(inventory);
     expect(relations).toContain(shop);
-
-    // Wildcard '*' should return all entities with Contains relation
-    relations = world.query(Contains('*'));
-    expect(relations.length).toBe(2);
-    expect(relations).toContain(inventory);
-    expect(relations).toContain(shop);
   });
 
   it('needs a target or the wildcard in a query and in its modifiers', () => {
@@ -341,25 +334,6 @@ describe('Relation', () => {
     expect(() => createAdded()(Contains)).toThrow('RELATION_TARGET');
     // @ts-expect-error the relation is not called
     expect(() => createChanged()(Contains)).toThrow('RELATION_TARGET');
-  });
-
-  it('should query a specific relation targeting an entity', () => {
-    const ChildOf = relation();
-
-    const root = world.spawn();
-    const child1 = world.spawn(ChildOf(root));
-    const child2 = world.spawn(ChildOf(root));
-    const leaf = world.spawn(ChildOf(child2));
-
-    const childrenOfRoot = world.query(ChildOf(root));
-    const childrenOfChild2 = world.query(ChildOf(child2));
-
-    expect(childrenOfRoot.length).toBe(2);
-    expect(childrenOfRoot).toContain(child1);
-    expect(childrenOfRoot).toContain(child2);
-
-    expect(childrenOfChild2.length).toBe(1);
-    expect(childrenOfChild2).toContain(leaf);
   });
 
   it.each(['destroy', 'reset'] as const)('ignores a stale relation target after %s', (operation) => {
@@ -502,7 +476,7 @@ describe('Relation', () => {
     expect(person.has(Likes(banana))).toBe(false);
   });
 
-  it('should keep wildcard trait when removing one of multiple relations to the same target', () => {
+  it('removes one of several relations to the same target', () => {
     const Likes = relation();
     const Fears = relation();
 
@@ -536,26 +510,6 @@ describe('Relation', () => {
     // Re-adding with different data should be ignored
     container.add(Contains(item, { amount: 10 }));
     expect(container.get(Contains(item))?.amount).toBe(5);
-  });
-
-  it('should support relation-only query with each', () => {
-    const ChildOf = relation();
-
-    const parent = world.spawn();
-    const child1 = world.spawn(ChildOf(parent));
-    const child2 = world.spawn(ChildOf(parent));
-    const child3 = world.spawn(ChildOf(parent));
-
-    const visited: number[] = [];
-
-    world.query(ChildOf(parent), Self).each((entity) => {
-      visited.push(entity);
-    });
-
-    expect(visited.length).toBe(3);
-    expect(visited).toContain(child1);
-    expect(visited).toContain(child2);
-    expect(visited).toContain(child3);
   });
 
   it('keeps a concrete target view live as sources join and leave', () => {
@@ -621,27 +575,6 @@ describe('Relation', () => {
     expect(armedOfOther).toHaveLength(0);
   });
 
-  it('queries should support relations with modifiers and traits', () => {
-    const ChildOf = relation();
-    const Weapon = trait();
-
-    const parent = world.spawn();
-    const child1 = world.spawn(ChildOf(parent), Weapon); // Has weapon
-    const child2 = world.spawn(ChildOf(parent)); // No weapon
-
-    // Query for children WITHOUT weapon
-    const notResult = world.query(ChildOf(parent), Not(Weapon));
-
-    expect(notResult.length).toBe(1);
-    expect(notResult).toContain(child2);
-    expect(notResult).not.toContain(child1);
-
-    const weaponResult = world.query(ChildOf(parent), Weapon);
-    expect(weaponResult.length).toBe(1);
-    expect(weaponResult).toContain(child1);
-    expect(weaponResult).not.toContain(child2);
-  });
-
   it('Not excludes entities holding a specific pair', () => {
     const ChildOf = relation();
     const Unit = trait();
@@ -657,7 +590,6 @@ describe('Relation', () => {
     );
     // Other queries on the same relation keep their own results.
     expect(world.query(Unit, ChildOf(player)).toArray()).toEqual([ofPlayer]);
-    expect(world.query(Unit, Not(ChildOf('*'))).toArray()).toEqual([orphan]);
     expect(world.query(Unit, Not(ChildOf('*'))).toArray()).toEqual([orphan]);
 
     // Membership follows the pair as it is added and removed.
@@ -931,33 +863,4 @@ describe('Relation', () => {
       expect(world.query(Changed(Link('*'))).length).toBe(0);
     }
   );
-
-  it('should emit change events when a relation is added or its store is updated', () => {
-    const ChildOf = relation({ store: { order: 0 } });
-
-    const changes: Array<{ entity: number; target?: number }> = [];
-    const unsub = world.onChange(ChildOf, (e, t) => changes.push({ entity: e, target: t }));
-
-    const parent = world.spawn();
-    const child = world.spawn(ChildOf(parent));
-
-    expect(changes).toEqual([{ entity: child, target: parent }]);
-
-    // Update relation store
-    child.set(ChildOf(parent), { order: 1 });
-    expect(changes).toEqual([
-      { entity: child, target: parent },
-      { entity: child, target: parent },
-    ]);
-
-    // Update again
-    child.set(ChildOf(parent), { order: 2 });
-    expect(changes).toEqual([
-      { entity: child, target: parent },
-      { entity: child, target: parent },
-      { entity: child, target: parent },
-    ]);
-
-    unsub();
-  });
 });

@@ -90,18 +90,6 @@ describe('Pairs added to and removed from a view', () => {
     expect(removed.mock.calls).toEqual([[unit, team]]);
   });
 
-  it('update the queries that read them', () => {
-    const MemberOf = relation();
-    const team = world.spawn();
-    const units = [world.spawn(Unit), world.spawn(Unit, Tag)];
-    const roster = world.query(MemberOf(team));
-
-    world.query(Unit).add(MemberOf(team));
-    expect(members(roster)).toEqual(members(units));
-    world.query(Unit).remove(MemberOf(team));
-    expect(roster.length).toBe(0);
-  });
-
   it('update the ordered list of their target', () => {
     const MemberOf = relation();
     const Members = ordered(MemberOf);

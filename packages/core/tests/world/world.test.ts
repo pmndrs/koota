@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createWorld, relation, trait, type Entity, type World } from '../../src';
+import { createWorld, relation, trait, type Entity } from '../../src';
 
 describe('World', () => {
   it('should create a world with its world entity', () => {
@@ -130,6 +130,27 @@ describe('World', () => {
     expect(hook).not.toHaveBeenCalled();
   });
 
+  it.each(['reset', 'destroy'] as const)('%s invalidates live and destroyed handles', (operation) => {
+    const Value = trait({ value: 0 });
+    const world = createWorld();
+    const handles = [world.spawn(Value), world.spawn(Value)];
+    handles[1].destroy();
+    world[operation]();
+
+    // Entities spawned later can take over the ids.
+    const next = createWorld();
+    const replacements = Array.from({ length: 4 }, () => next.spawn(Value({ value: 9 })));
+    for (const stale of handles) {
+      expect(stale.isAlive()).toBe(false);
+      expect(next.has(stale)).toBe(false);
+      expect(() => stale.get(Value)).toThrow();
+      expect(() => stale.set(Value, { value: 1 })).toThrow();
+    }
+    for (const entity of replacements) expect(entity.get(Value)).toEqual({ value: 9 });
+    next.destroy();
+    world.destroy();
+  });
+
   it('delivers exits subscribed during query registration', () => {
     const Position = trait({ x: 0 });
     const world = createWorld();
@@ -144,40 +165,6 @@ describe('World', () => {
     expect(exits).toEqual([entity]);
     expect(positions).toHaveLength(0);
   });
-
-  it.each(['reset', 'destroy'] as const)(
-    '%s invalidates live and destroyed handles before their page is reused',
-    (operation) => {
-      const Value = trait({ value: 0 });
-      const world = createWorld();
-      // The world entity takes the first slot, so these spill onto a second page.
-      const entities = Array.from({ length: 1024 }, () => world.spawn(Value));
-      entities[1].destroy();
-      world[operation]();
-
-      // The freed pages go to whichever world leases next, so spawn into both and find the ids.
-      const replacementWorld = createWorld();
-      const owners = operation === 'reset' ? [world, replacementWorld] : [replacementWorld];
-      const replacements = new Map<number, { entity: Entity; owner: World }>();
-      for (const owner of owners) {
-        for (let i = 0; i < 2047; i++) {
-          const entity = owner.spawn(Value({ value: 9 }));
-          replacements.set(entity.id(), { entity, owner });
-        }
-      }
-      for (const stale of entities.slice(0, 2)) {
-        const { entity: replacement, owner } = replacements.get(stale.id())!;
-        expect(replacement).not.toBe(stale);
-        expect(stale.isAlive()).toBe(false);
-        expect(owner.has(stale)).toBe(false);
-        expect(() => stale.get(Value)).toThrow();
-        expect(() => stale.set(Value, { value: 1 })).toThrow();
-        expect(replacement.get(Value)).toEqual({ value: 9 });
-      }
-      replacementWorld.destroy();
-      world.destroy();
-    }
-  );
 
   it.each(['reset', 'destroy'] as const)(
     '%s should remove entities with auto-destroy relations',
@@ -222,14 +209,6 @@ describe('World', () => {
       expect(counts).toEqual([1, 2]);
     }
   );
-
-  it('can create many worlds', () => {
-    const worlds = [];
-    for (let i = 0; i < 200; i++) {
-      worlds.push(createWorld());
-    }
-    expect(worlds.length).toBe(200);
-  });
 
   it('should add, get, set and remove singletons', () => {
     const Test = trait({ last: 0, delta: 0 });

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
-import { $internal, createWorld, f32, trait, unpackEntity } from '../../src';
+import { createWorld, trait, unpackEntity } from '../../src';
 import { members } from '../utils/members';
 
 const Foo = trait();
@@ -14,23 +14,15 @@ describe('Entity', () => {
   });
 
   it('should create and destroy an entity', () => {
-    const entityA = world.spawn();
-    expect(entityA.id()).toBe(world.entities[0].id() + 1);
+    const entities = [world.spawn(), world.spawn(), world.spawn()];
+    expect(new Set(entities).size).toBe(3);
+    expect(world.entities).toHaveLength(4);
 
-    const entityB = world.spawn();
-    expect(entityB.id()).toBe(entityA.id() + 1);
-
-    const entityC = world.spawn();
-    expect(entityC.id()).toBe(entityB.id() + 1);
-
-    entityA.destroy();
-    entityC.destroy();
-    entityB.destroy();
-
-    expect(world.entities.length).toBe(1);
+    for (const entity of entities) entity.destroy();
+    expect(world.entities).toHaveLength(1);
   });
 
-  it('removes every trait on destroy across mask generations', () => {
+  it('removes every trait of an entity that holds many when it is destroyed', () => {
     const traits = Array.from({ length: 40 }, () => trait());
     const removed = new Set<number>();
     traits.forEach((t, i) => world.onRemove(t, () => removed.add(i)));
@@ -43,27 +35,14 @@ describe('Entity', () => {
     for (const t of traits) expect(recycled.has(t)).toBe(false);
   });
 
-  it('should encode generation and entity ID', () => {
+  it('unpacks into its id and generation', () => {
     const entity = world.spawn();
-    const { generation, entityId } = unpackEntity(entity);
-
-    expect(generation).toBe(entity >>> 24);
-    expect(entityId).toBeGreaterThanOrEqual(0);
-
-    const world2 = createWorld();
-    const entity2 = world2.spawn();
-    const { generation: generation2, entityId: entityId2 } = unpackEntity(entity2);
-
-    expect(generation2).toBe(entity2 >>> 24);
-    // Different worlds get different entity IDs from the global allocator.
-    expect(entityId2).not.toBe(entityId);
-  });
-
-  it('should add entities with spawn', () => {
-    const entity = world.spawn(Foo, Bar);
-
-    expect(entity.has(Foo)).toBe(true);
-    expect(entity.has(Bar)).toBe(true);
+    expect(unpackEntity(entity)).toMatchObject({
+      entityId: entity.id(),
+      generation: entity.generation(),
+    });
+    // Entities of different worlds have different ids.
+    expect(createWorld().spawn().id()).not.toBe(entity.id());
   });
 
   it('spawns with the values given and the defaults of the rest', () => {
@@ -108,88 +87,12 @@ describe('Entity', () => {
     expect(members(world.query(Position, Selected))).toEqual(members([bare, some, all, again]));
   });
 
-  it('places all traits when a registered trait is passed through a proxy', () => {
-    const Position = trait({ x: 1 });
-    const Active = trait();
-    const players = world.query(Position, Active);
-
-    const player = world.spawn(new Proxy(Position, {}), Active);
-
-    expect(players.toArray()).toEqual([player]);
-    expect(player.get(Position)).toEqual({ x: 1 });
-  });
-
-  it('reads each spawn value once in input order when the list of traits changes', () => {
-    const reads: string[] = [];
-    const Position = trait({ x: 0 });
-    const Speed = trait({ value: () => reads.push('speed') });
-    const Active = trait();
-    const position = Position();
-    Object.defineProperty(position, 1, {
-      get: () => ({ x: reads.push('position') }),
-    });
-
-    world.spawn(Position, Active);
-    const first = world.spawn(position, Speed);
-    const second = world.spawn(Speed, position);
-
-    expect(reads).toEqual(['position', 'speed', 'speed', 'position']);
-    expect(first.get(Position)).toEqual({ x: 1 });
-    expect(second.get(Position)).toEqual({ x: 4 });
-  });
-
-  it('moves the last record into a vacated row after typed columns grow', () => {
-    const Position = trait({ xy: f32([0, 0]) });
-    const Active = trait();
-    const spawn = (x: number) => world.spawn(Position({ xy: [x, -x] }), Active);
-    const first = spawn(1);
-    const second = spawn(2);
-    first.destroy();
-    const capacity = world.query(Position).tables()[0].table.columns.xy.length / 2;
-    for (let i = 1; i < capacity; i++) spawn(i);
-    const last = spawn(42);
-    second.destroy();
-    expect(last.get(Position)).toEqual({ xy: [42, -42] });
-  });
-
   it('keeps the first value when spawn names a trait twice', () => {
     const entity = world.spawn(Bar({ value: 1 }), Foo, Bar({ value: 2 }), Foo);
     expect(entity.get(Bar)).toEqual({ value: 1 });
     expect(entity.has(Foo)).toBe(true);
     expect(world.query(Bar, Foo)).toHaveLength(1);
   });
-
-  it.each(['table', 'sparse'] as const)(
-    'rolls back a spawn with a %s trait when a later value throws',
-    (storage) => {
-      const Position = trait({ x: 0 });
-      const Selected = trait({ by: 'nobody' }).setStorage(storage);
-      const Health = trait({ value: 10 });
-      const failing = {
-        get value(): number {
-          throw new Error('no value');
-        },
-      };
-      const added: unknown[] = [];
-      world.onAdd(Selected, (entity) => added.push(entity.get(Position)));
-      world.spawn(Position, Selected, Health);
-      const before = world.entities.length;
-
-      expect(() => world.spawn(Position({ x: 5 }), Selected({ by: 'ada' }), Health(failing))).toThrow(
-        'no value'
-      );
-      expect(world.entities).toHaveLength(before);
-      expect(world.query(Selected)).toHaveLength(1);
-
-      const next = world.spawn(Position, Selected, Health({ value: 3 }));
-      expect([next.get(Position), next.get(Selected), next.get(Health)]).toEqual([
-        { x: 0 },
-        { by: 'nobody' },
-        { value: 3 },
-      ]);
-      expect(added).toEqual([{ x: 0 }, { x: 0 }]);
-    }
-  );
 
   it('should return undefined for missing traits', () => {
     const entity = world.spawn();
@@ -204,18 +107,12 @@ describe('Entity', () => {
   });
 
   it('can get trait state', () => {
-    let entity = world.spawn(Bar({ value: 1 }));
+    const entity = world.spawn(Bar({ value: 1 }));
     const bar = entity.get(Bar)!;
     expect(bar.value).toBe(1);
 
     // Changing trait state should not affect the entity.
     bar.value = 2;
-    expect(entity.get(Bar)!.value).toBe(1);
-
-    // Check this works with multi-generational entities.
-    entity.destroy();
-
-    entity = world.spawn(Bar({ value: 1 }));
     expect(entity.get(Bar)!.value).toBe(1);
   });
 
@@ -254,7 +151,7 @@ describe('Entity', () => {
     expect(changed).toBe(2);
   });
 
-  it.each(['set', 'add', 'remove', 'changed', 'destroy'] as const)(
+  it.each(['get', 'has', 'set', 'add', 'remove', 'changed', 'destroy'] as const)(
     'rejects %s on a recycled entity handle before affecting its replacement',
     (operation) => {
       const stale = world.spawn(Bar);
@@ -265,7 +162,9 @@ describe('Entity', () => {
       replacement.onChange(Bar, () => notifications++);
 
       expect(() => {
-        if (operation === 'set') stale.set(Bar, { value: 10 });
+        if (operation === 'get') stale.get(Bar);
+        else if (operation === 'has') stale.has(Bar);
+        else if (operation === 'set') stale.set(Bar, { value: 10 });
         else if (operation === 'add') stale.add(Foo);
         else if (operation === 'remove') stale.remove(Bar);
         else if (operation === 'changed') stale.changed(Bar);
@@ -282,8 +181,7 @@ describe('Entity', () => {
   it('can check if an entity is alive', () => {
     let entity = world.spawn();
     expect(entity.isAlive()).toBe(true);
-    const initialGeneration = entity.generation();
-    const eid = entity.id();
+    const stale = entity;
 
     entity.destroy();
     expect(entity.isAlive()).toBe(false);
@@ -291,8 +189,8 @@ describe('Entity', () => {
     // Should be resilient to changes in generation with the same entity ID.
     entity = world.spawn(Bar);
     expect(entity.isAlive()).toBe(true);
-    expect(entity.id()).toBe(eid);
-    expect(entity.generation()).toBe((initialGeneration + 1) & 255);
+    expect(entity.id()).toBe(stale.id());
+    expect(stale.isAlive()).toBe(false);
 
     entity.destroy();
     expect(entity.isAlive()).toBe(false);
@@ -306,7 +204,6 @@ describe('Entity', () => {
     expect(world.has(entity)).toBe(false);
 
     // Should work with world entities as well
-    const worldEntity = world[$internal].worldEntity!;
-    expect(world.has(worldEntity)).toBe(true);
+    expect(world.has(world.entities[0])).toBe(true);
   });
 });

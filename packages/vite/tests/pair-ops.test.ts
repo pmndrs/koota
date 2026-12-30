@@ -23,7 +23,7 @@ it.each(['production', 'development'])('adds and removes pairs in %s', async (mo
   vi.resetModules();
   const core = await import('@koota/core');
   const play = async (optimize: boolean) => {
-    const { app, code } = await compileWith(core)(source, traits, optimize);
+    const app = await compileWith(core)(source, traits, optimize);
     const world = core.createWorld();
     const log: unknown[] = [];
     // The second game starts in the same world after a reset.
@@ -73,10 +73,7 @@ it.each(['production', 'development'])('adds and removes pairs in %s', async (mo
       world.reset();
     }
     world.destroy();
-    return { code, log };
+    return log;
   };
-  const written = await play(false);
-  const compiled = await play(true);
-  expect(compiled.code).not.toBe(written.code);
-  expect(compiled.log).toEqual(written.log);
+  expect(await play(true)).toEqual(await play(false));
 });

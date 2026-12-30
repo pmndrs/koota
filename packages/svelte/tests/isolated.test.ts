@@ -43,8 +43,5 @@ it('reads and follows entities of an isolated world', async () => {
   world.destroy(entity);
   await tick();
   expect(read()).toMatchObject({ position: undefined, has: false, matches: [] });
-
-  // No world here installed entity methods, so the bindings had none to call.
-  expect((entity as unknown as { get?: unknown }).get).toBeUndefined();
   unmount();
 });

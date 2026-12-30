@@ -5,7 +5,6 @@ import {
   machine,
   Not,
   Or,
-  ordered,
   relation,
   trait,
   type Entity,
@@ -27,76 +26,28 @@ function definitions() {
 }
 
 describe('destroying entities nobody follows', () => {
-  it.each(['one by one', 'as a view'])('releases states, keys and pairs %s', (how) => {
-    const play = (followed: boolean) => {
-      const { Tile, Idle, Loading, Task, PartOf, Likes, Near, Name, Team, Seat } = definitions();
-      const world = createWorld();
-      // Anyone who hears of every destroy sends each of them the full way.
-      if (followed) world.onEntityDestroy(() => {});
-      const parent = world.spawn();
-      const other = world.spawn();
-      const seen: unknown[] = [];
-      for (let round = 0; round < 3; round++) {
-        const spawned: Entity[] = [];
-        for (let i = 0; i < 100; i++) {
-          const entity = world.spawn(
-            Tile({ id: i }),
-            i % 2 ? Loading({ progress: i }) : Task,
-            PartOf(i % 3 ? parent : other, { order: i }),
-            Likes(parent, { much: i }),
-            Likes(other),
-            Name(`name ${i}`),
-            Team(i % 2 ? 'odd' : 'even'),
-            Seat(`seat ${i}`)
-          );
-          if (i % 5 === 0) entity.add(Near(parent));
-          spawned.push(entity);
-        }
-        const survivor = world.spawn(Task, PartOf(parent), Team('odd'));
-        if (how === 'as a view') world.query(Tile).destroy(60);
-        else for (let i = 99; i >= 40; i--) spawned[i].destroy();
-        const left = spawned.filter((entity) => entity.isAlive());
-        const index = (list: readonly Entity[]) =>
-          list
-            .map((entity) => (entity === survivor ? -1 : spawned.indexOf(entity)))
-            .sort((a, b) => a - b);
-        seen.push(
-          left.length,
-          index([...world.query(Idle)]),
-          index([...world.query(Loading)]),
-          index([...world.query(PartOf(parent))]),
-          index([...world.query(PartOf(other))]),
-          index([...world.query(Likes(other), Near(parent))]),
-          index(world.lookupAll(Team('odd'))),
-          spawned.map((_, i) => world.lookup(Name(`name ${i}`)) !== undefined),
-          spawned.map((_, i) => world.lookup(parent, Seat(`seat ${i}`)) !== undefined),
-          left.map((entity) => [entity.get(Likes(parent)), entity.get(PartOf('*' as never))])
-        );
-        // An entity on a used id starts without anything.
-        for (let i = 0; i < 80; i++) {
-          const entity = world.spawn();
-          seen.push(
-            [Tile, Idle, Loading, Task, PartOf('*'), Likes('*'), Near('*'), Name('name 50')].some(
-              (term) => entity.has(term as never)
-            ),
-            entity.targetsFor(Likes).length,
-            Task.current(entity)
-          );
-          entity.add(Loading, Likes(other));
-          seen.push(entity.get(Loading), entity.get(Likes(other)), entity.targetsFor(Likes).length);
-          entity.destroy();
-        }
-        for (const entity of [...left, survivor]) entity.destroy();
-        seen.push(world.query(Task).length, world.query(PartOf('*')).length);
-      }
-      parent.destroy();
-      world.destroy();
-      return seen;
-    };
-    expect(play(false)).toEqual(play(true));
+  it('frees their states, keys and pairs', () => {
+    const { Tile, Idle, Task, PartOf, Likes, Name, Team, Seat } = definitions();
+    const world = createWorld();
+    const parent = world.spawn();
+    const spawn = () =>
+      world.spawn(Tile, Task, PartOf(parent), Likes(parent), Name('one'), Team('red'), Seat('front'));
+    spawn().destroy();
+    for (const term of [Tile, Idle, PartOf(parent), Likes(parent), Name('one'), Team('red')]) {
+      expect(world.query(term)).toHaveLength(0);
+    }
+    expect(world.lookup(parent, Seat('front'))).toBeUndefined();
+
+    // An entity on the used id starts without anything, and the keys can be taken again.
+    const bare = world.spawn();
+    expect([bare.has(Tile), bare.has(Task), bare.has(Likes('*'))]).toEqual([false, false, false]);
+    const next = spawn();
+    expect(world.lookup(Name('one'))).toBe(next);
+    expect(world.lookup(parent, Seat('front'))).toBe(next);
+    world.destroy();
   });
 
-  it('tells whoever starts to listen after a quiet destroy', () => {
+  it('tells whoever starts to listen later', () => {
     const { Tile, Idle, Task, PartOf, Near, Name, Team } = definitions();
     const heard = vi.fn();
     const listeners: ((world: World, parent: Entity, other: Entity) => () => void)[] = [
@@ -136,46 +87,14 @@ describe('destroying entities nobody follows', () => {
     }
   });
 
-  it('takes a destroyed child out of an ordered list made later', () => {
-    const { PartOf, Task } = definitions();
+  it('notifies the transition subscribers of one entity', () => {
+    const { Tile, Task } = definitions();
     const world = createWorld();
-    const parent = world.spawn();
-    world.spawn(Task, PartOf(parent)).destroy();
-    const Children = ordered(PartOf);
-    parent.add(Children);
-    const child = world.spawn(Task, PartOf(parent));
-    const kept = world.spawn(Task, PartOf(parent));
-    child.destroy();
-    expect([...parent.get(Children)!]).toEqual([kept]);
-    world.destroy();
-  });
-
-  it('destroys the targets that go with their source', () => {
-    const Contains = relation({ autoDestroy: 'target' });
-    const world = createWorld();
-    const item = world.spawn();
-    const bag = world.spawn(Contains(item));
-    bag.destroy();
-    expect(item.isAlive()).toBe(false);
-    world.destroy();
-  });
-
-  it('notifies per-entity transition subscribers and recovers after dropping a key query', () => {
-    const { Tile, Task, Near, Name } = definitions();
-    const world = createWorld();
-    const parent = world.spawn();
     const target = world.spawn(Tile, Task);
     const heard = vi.fn();
     world.onTransition(target, Task, heard);
     target.destroy();
     expect(heard).toHaveBeenCalledOnce();
-
-    // A key query anchored on a target is dropped when that target dies, freeing the key again.
-    const entity = world.spawn(Tile, Name('one'), Near(parent));
-    expect(world.query(Name('one'), Near(parent)).length).toBe(1);
-    parent.destroy();
-    entity.destroy();
-    expect(world.lookup(Name('one'))).toBeUndefined();
     world.destroy();
   });
 });

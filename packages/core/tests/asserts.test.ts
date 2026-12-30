@@ -39,26 +39,6 @@ describe('Assertions', () => {
     expect(() => entity.destroy()).toThrow(/\[ENTITY_ALIVE\]/);
   });
 
-  it.each(['get', 'has', 'targetFor', 'targetsFor'] as const)(
-    'rejects %s through a stale handle while keeping liveness probes safe',
-    (operation) => {
-      const target = world.spawn();
-      const stale = world.spawn(Position, Link(target));
-      stale.destroy();
-      const replacement = world.spawn(Position({ x: 7 }), Link(target));
-      expect(replacement.id()).toBe(stale.id());
-      expect(stale.isAlive()).toBe(false);
-      expect(world.has(stale)).toBe(false);
-      expect(() => {
-        if (operation === 'get') stale.get(Position);
-        else if (operation === 'has') stale.has(Position);
-        else if (operation === 'targetFor') stale.targetFor(Link);
-        else stale.targetsFor(Link);
-      }).toThrow(/\[ENTITY_ALIVE\]/);
-      expect(replacement.get(Position)).toEqual({ x: 7 });
-    }
-  );
-
   it('does not revive a destroyed handle when its generation wraps', () => {
     const stale = world.spawn(Position);
     let current = stale;

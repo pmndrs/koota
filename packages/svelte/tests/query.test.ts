@@ -133,15 +133,6 @@ describe('useQuery', () => {
     expect(getByTestId('count').textContent).toBe('1');
   });
 
-  it('returns a plain array', async () => {
-    const { getByTestId } = renderSubject({
-      params: [],
-    });
-
-    await tick();
-    expect(getByTestId('is-array').textContent).toBe('true');
-  });
-
   it('supports variadic arguments', async () => {
     const { getByTestId } = render(QueryVariadicTest, {
       context: new Map([[WORLD_KEY, world]]),

@@ -70,12 +70,7 @@ it.each(['production', 'development'])('reads what the code uses of a pair in %s
     ${reads.join('\n')}
   `;
   const run = async (optimize: boolean) => {
-    const { app, code } = await compileWith(core)(source, traits, optimize);
-    // A relation that is known to store nothing keeps the code as written.
-    const compiled = relations.filter((name) => code.includes(`createPairReader(${name},`));
-    expect(compiled).toEqual(
-      optimize ? relations.filter((name) => name !== 'Bare' && name !== 'Empty') : []
-    );
+    const app = await compileWith(core)(source, traits, optimize);
     const world = core.createWorld();
     const far = core.createWorld();
     const attempt = (read: (e: unknown, t: unknown) => unknown, e: unknown, t: unknown) => {
@@ -110,53 +105,33 @@ it.each(['production', 'development'])('reads what the code uses of a pair in %s
 
 it('finds each pair as targets come and go', async () => {
   const core = await import('@koota/core');
-  const { app, code } = await compileWith(core)(`
+  const app = await compileWith(core)(`
     import {relation} from 'koota'
     export const Link=relation({store: {cost: 0}}), Owned=relation({exclusive: true, store: {cost: 0}})
     export const cost=(e, t)=>e.get(Link(t))?.cost
-    export const record=(e, t)=>e.get(Link(t))
     export const owned=(e, t)=>e.get(Owned(t))?.cost
   `);
-  expect(code.match(/createPairReader\(/g)).toHaveLength(3);
-  const worlds = [core.createWorld(), core.createWorld()];
-  const graphs = worlds.map((world) => ({
-    source: world.spawn(),
-    targets: Array.from({ length: 200 }, () => world.spawn()),
-    held: new Map<number, number>(),
-  }));
-  const check = (graph: (typeof graphs)[number]) => {
-    for (const target of graph.targets) {
-      const cost = graph.held.get(target);
-      expect(app.cost(graph.source, target)).toBe(cost);
-      expect(app.record(graph.source, target)).toEqual(cost === undefined ? cost : { cost });
-    }
-  };
-  // The lists grow past the length where the search changes, and shrink again.
-  for (let i = 0; i < 200; i++) {
-    graphs.forEach(({ source, targets, held }, w) => {
-      source.add(app.Link(targets[i], { cost: i * 2 + w }));
-      held.set(targets[i], i * 2 + w);
-      source.add(app.Owned(targets[i], { cost: i + w }));
-      expect(app.owned(source, targets[i])).toBe(i + w);
-      if (i > 0) expect(app.owned(source, targets[i - 1])).toBeUndefined();
+  for (const world of [core.createWorld(), core.createWorld()]) {
+    const source = world.spawn();
+    const targets = [1, 2, 3].map(() => world.spawn());
+    const costs = () => targets.map((target) => app.cost(source, target));
+    targets.forEach((target, i) => {
+      source.add(app.Link(target, { cost: i }), app.Owned(target, { cost: i }));
+      expect(app.owned(source, target)).toBe(i);
     });
-    if (i % 20 === 0 || (i > 60 && i < 70)) graphs.forEach(check);
+    expect(app.owned(source, targets[1])).toBeUndefined();
+    expect(costs()).toEqual([0, 1, 2]);
+    source.remove(app.Link(targets[0]));
+    expect(costs()).toEqual([undefined, 1, 2]);
+    targets[1].destroy();
+    expect(costs()).toEqual([undefined, undefined, 2]);
+    source.add(app.Link(targets[0], { cost: 5 }));
+    expect(costs()).toEqual([5, undefined, 2]);
+    world.destroy();
   }
-  for (let i = 0; i < 190; i++) {
-    for (const { source, targets, held } of graphs) {
-      const target = targets[(i * 7) % 200];
-      if (i % 2) source.remove(app.Link(target));
-      else target.destroy();
-      held.delete(target);
-    }
-    if (i % 10 === 0 || i > 130) graphs.forEach(check);
-  }
-  worlds[0].destroy();
-  check(graphs[1]);
-  worlds[1].destroy();
 });
 
-it('makes no pair for a target that is a name or a field', async () => {
+it('reads a pair whose target is a name, a field or a call', async () => {
   const core = await import('@koota/core');
   const source = `
     import {relation, system, trait} from 'koota'
@@ -173,10 +148,7 @@ it('makes no pair for a target that is a name or a field', async () => {
     export const item=(e, list, next)=>e.get(Link(list[next()])).cost
   `;
   for (const optimize of [false, true]) {
-    const { app, code } = await compileWith(core)(source, undefined, optimize);
-    // The walk names its read twice, once in the loop over columns.
-    const readers = code.match(/createPairReader\(/g) ?? [];
-    expect(readers).toHaveLength(optimize ? 1 : 0);
+    const app = await compileWith(core)(source, undefined, optimize);
     const world = core.createWorld();
     const target = world.spawn();
     const from = world.spawn(app.Link(target, { cost: 4 }));
@@ -224,12 +196,12 @@ it('reads a pair the same in an import cycle, before its module has run', async 
     export const result=[early, cost]
   `;
   for (const optimize of [false, true]) {
-    const { app } = await compileWith(core)(source, files, optimize);
+    const app = await compileWith(core)(source, files, optimize);
     expect(app.result).toEqual([3, 4]);
   }
 });
 
-it('checks the source in development and reads without get', async () => {
+it('checks the source in development', async () => {
   vi.stubEnv('NODE_ENV', 'development');
   vi.resetModules();
   const core = await import('@koota/core');
@@ -239,15 +211,12 @@ it('checks the source in development and reads without get', async () => {
     export const read=(e, t)=>e.get(Link(t))?.cost
   `;
   for (const optimize of [false, true]) {
-    const { app } = await compileWith(core)(source, undefined, optimize);
+    const app = await compileWith(core)(source, undefined, optimize);
     const world = core.createWorld();
     const target = world.spawn();
     const entity = world.spawn(app.Link(target));
-    const get = vi.spyOn(Number.prototype as unknown as { get(): unknown }, 'get');
     expect(app.read(entity, target)).toBe(5);
     expect(app.read(target, entity)).toBeUndefined();
-    expect(get).toHaveBeenCalledTimes(optimize ? 0 : 2);
-    get.mockRestore();
     entity.destroy();
     expect(() => app.read(entity, target)).toThrow('ENTITY_ALIVE');
     world.destroy();

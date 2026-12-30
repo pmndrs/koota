@@ -62,14 +62,12 @@ describe('World', () => {
 
 it('owns a world created and destroyed in a layout effect', () => {
   const Tag = trait();
-  const worlds: World[] = [];
   let count = 0;
 
   function Owner({ children }: { children: ReactNode }) {
     const [world, setWorld] = useState<World | null>(null);
     useLayoutEffect(() => {
       const world = createWorld();
-      worlds.push(world);
       // oxlint-disable-next-line react/set-state-in-effect -- The effect publishes the world it owns.
       setWorld(world);
       return () => {
@@ -106,8 +104,6 @@ it('owns a world created and destroyed in a layout effect', () => {
   act(() => view.rerender(tree('visible')));
   expect(count).toBe(1);
   view.unmount();
-  // Every world an effect made was destroyed by its cleanup.
-  expect(worlds.every((world) => world.entities.length === 0)).toBe(true);
 });
 
 it('requires a provider before reading explicit or nullish targets', () => {

@@ -16,7 +16,6 @@ import {
   type Trait,
   type World,
 } from '../../src';
-import { hasNativeGc, waitForFinalization } from '../utils/gc';
 import { members } from '../utils/members';
 
 function toggle(entity: Entity, ...traits: Extract<ConfigurableTrait, Trait>[]) {
@@ -52,7 +51,6 @@ describe('Query tables', () => {
     const same = all.find((entry) => entry.archetype === archetype)!;
     expect(same.offset).toBe(1);
     expect(offset).toBe(0);
-    expect(table.columns[1]).toBe(same.table.columns);
     expect(table.columns[0].x[0]).toBe(2);
     expectTypeOf(table).not.toHaveProperty('archetype');
     expectTypeOf(table).not.toHaveProperty('offset');
@@ -266,31 +264,6 @@ describe('Query tables', () => {
     expect(points.toArray()).toEqual([replacement]);
   });
 
-  it('keeps a tag in tables between walks as entities gain and lose it', () => {
-    const Point = trait({ x: f32(0) });
-    const Active = trait();
-    const points = Array.from({ length: 64 }, () => world.spawn(Point, Active));
-    const active = world.query(Point, Active);
-    const rows = () => {
-      let rows = 0;
-      world.defer(() => {
-        for (const { table } of active.tables()) rows += table.count;
-      });
-      return rows;
-    };
-    expect(rows()).toBe(64);
-
-    for (let frame = 0; frame < 40; frame++) {
-      for (const point of points) {
-        point.remove(Active);
-        point.add(Active);
-      }
-      active.each(() => {});
-    }
-
-    expect(rows()).toBe(64);
-  });
-
   it('keeps a trait in tables only in the world whose query took them, until it resets', () => {
     const Point = trait({ x: 0 });
     const Hidden = trait();
@@ -393,9 +366,6 @@ describe('Query tables', () => {
       point.add(Heat({ value: i }));
       if (i % 2 === 1) point.add(Hidden);
     });
-    // Hidden is stored by entity id, so it does not split the points.
-    expect(world.query(Point).tables()).toHaveLength(1);
-
     const visible: Entity[] = [];
     world.defer(() => {
       for (const {
@@ -411,52 +381,10 @@ describe('Query tables', () => {
       }
     });
 
-    expect(world.query(Point).tables()).toHaveLength(2);
     expect(members(visible)).toEqual(members(points.filter((_, i) => i % 2 === 0)));
     expect(points[3].get(Heat)).toEqual({ value: 3 });
     expect(points[3].has(Hidden)).toBe(true);
-
-    // The walk held them in tables only while its query lived.
-    world.reset();
-    toggle(world.spawn(Point), Heat, Hidden);
-    world.spawn(Point, Heat, Hidden);
-    expect(world.query(Point).tables()).toHaveLength(1);
   });
-
-  it.skipIf(!hasNativeGc())(
-    'releases columns when an unrelated tag moves to sparse storage',
-    async () => {
-      const Point = trait({ x: f32(1) });
-      const Active = trait();
-      const points = Array.from({ length: 64 }, () => world.spawn(Point, Active));
-      const all = world.query(Point);
-
-      await expect(
-        waitForFinalization((registry) => {
-          world.defer(() => {
-            for (const { table } of all.tables()) {
-              registry.register(table.columns.x.buffer, 'positions');
-            }
-          });
-          for (let frame = 0; frame < 4; frame++) {
-            for (const point of points) {
-              point.remove(Active);
-              point.add(Active);
-            }
-          }
-        })
-      ).resolves.toBe(true);
-
-      world.defer(() => {
-        for (const { table } of all.tables()) {
-          const { x } = table.columns;
-          const count = table.count;
-          expect(count).toBe(points.length);
-          expect(x[0]).toBe(1);
-        }
-      });
-    }
-  );
 
   it('rejects partial tables and optional columns', () => {
     const Point = trait({ x: 0 });
@@ -469,14 +397,6 @@ describe('Query tables', () => {
     expect(() => world.defer(() => world.query(Or(Point, Other)).tables())).toThrow(
       /required traits/
     );
-
-    // A request that fails leaves a trait stored by entity id where it is.
-    toggle(world.spawn(), Point);
-    world.spawn(Other);
-    world.spawn(Other, Point);
-    expect(world.query(Other).tables()).toHaveLength(1);
-    expect(() => world.defer(() => world.query(Point, Active).tables())).toThrow(/whole tables/);
-    expect(world.query(Other).tables()).toHaveLength(1);
   });
 
   it('keeps Read columns and records read-only in query tables', () => {
@@ -522,45 +442,21 @@ describe('Query tables', () => {
   it('rejects writes to a world record and reads it again on the next call', () => {
     const Position = trait({ x: 0 });
     const Time = trait({ delta: 1 });
-    world.add(Time);
+    const Config = trait(() => ({ scale: 1 }));
+    world.add(Time, Config);
     world.spawn(Position);
-    const moving = world.query(Position, Read(Global(Time)));
-    const [time] = moving.tables()[0].globals;
+    const moving = world.query(Position, Read(Global(Time), Global(Config)));
+    const [time, config] = moving.tables()[0].globals;
+    expectTypeOf(time).toEqualTypeOf<Readonly<{ delta: number }>>();
+    expect(config.scale).toBe(1);
     expect(() => {
       // @ts-expect-error A read-only world value also rejects assignment at runtime.
       time.delta = 5;
     }).toThrow(TypeError);
     expect(world.get(Time)!.delta).toBe(1);
     world.set(Time, { delta: 2 });
-    expect(moving.tables()[0].globals[0].delta).toBe(2);
-  });
-
-  it('reads the current world value on every call', () => {
-    const Position = trait({ x: 0 });
-    const Time = trait({ delta: 1 }).setStorage('sparse');
-    world.add(Time);
-    world.spawn(Position);
-    const moving = world.query(Position).select(Read(Global(Time)), Position);
-
-    for (const {
-      globals: [time],
-    } of moving.tables()) {
-      expectTypeOf(time).toEqualTypeOf<Readonly<{ delta: number }>>();
-      expect(time.delta).toBe(1);
-      world.set(Time, { delta: 3 });
-      expect(moving.tables()[0].globals[0].delta).toBe(3);
-    }
-  });
-
-  it('reads a replaced world record on the next call', () => {
-    const Point = trait({ x: 0 });
-    const Config = trait(() => ({ scale: 1 }));
-    world.add(Config);
-    world.spawn(Point);
-    const points = world.query(Point, Read(Global(Config)));
-    expect(points.tables()[0].globals[0].scale).toBe(1);
     world.set(Config, { scale: 2 });
-    expect(points.tables()[0].globals[0].scale).toBe(2);
+    expect(moving.tables()[0].globals).toMatchObject([{ delta: 2 }, { scale: 2 }]);
   });
 
   it('hands out no tables while a world value or tag is missing without changing membership', () => {

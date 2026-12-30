@@ -38,7 +38,7 @@ describe('Read', () => {
   });
 
   it('is also exported as R', () => {
-    expect(R(Velocity)).toBe(Read(Velocity));
+    expect(R).toBe(Read);
   });
 
   it('takes several terms and hands them over in the order given', () => {

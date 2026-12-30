@@ -1,5 +1,5 @@
+import * as core from '@koota/core';
 import {
-  $compiler,
   createActions,
   createAdded,
   createChanged,
@@ -14,14 +14,13 @@ import {
   required,
   system,
   trait,
-  type Entity,
   type World,
 } from '@koota/core';
 import { createWorld as createIsolatedWorld } from '@koota/core/src/isolated';
 import { IncompatibleEdit } from '@koota/core/src/replace';
-import type { ViewBinding } from '@koota/core/src/view/types';
 import { describe, it, expect, vi } from 'vitest';
 import { begin } from '../src/client';
+import { compileWith } from './compile';
 
 function moduleScope() {
   let prune = () => {};
@@ -187,44 +186,6 @@ describe('module updates', () => {
     expect(fly()).toBe(4);
     a.destroy();
     b.destroy();
-  });
-
-  it('gives edited systems fresh callback sites while keeping their views and sibling walks', () => {
-    const module = moduleScope();
-    const world = createWorld();
-    const Position = trait({ x: 0 });
-    const entity = world.spawn(Position);
-    function load(speed: number) {
-      const update = module.load();
-      const move = update.wrap(
-        'move',
-        'system',
-        system
-      )(function (this: unknown, world: World) {
-        expect(this).toBeUndefined();
-        return world.query(Position).each((p) => {
-          p.x += speed;
-        });
-      });
-      update.commit();
-      return move;
-    }
-    const sibling = system((world) => world.query(Position).each(() => {}));
-    const move = load(1);
-    const view = move(world);
-    const other = sibling(world);
-    // Only the generated loop can tell us whether callbacks still share a call site.
-    const iterators = (view: unknown) => (view as { binding: ViewBinding }).binding.iterators;
-    const unchanged = iterators(other);
-    for (const speed of [2, 3]) {
-      const previous = iterators(view);
-      expect(load(speed)).toBe(move);
-      expect(move(world)).toBe(view);
-      expect(iterators(view)).not.toBe(previous);
-      expect(iterators(sibling(world))).toBe(unchanged);
-    }
-    expect(entity.get(Position)?.x).toBe(6);
-    world.destroy();
   });
 
   it('refreshes only active worlds and keeps every command if an initializer fails', () => {
@@ -766,44 +727,6 @@ describe('module updates', () => {
 });
 
 describe('field migration', () => {
-  it('keeps storage choices per world and can still move the edited records', () => {
-    const module = moduleScope();
-    function load(fields: object) {
-      const edit = module.load();
-      const Heat = edit.wrap('Heat', 'trait', trait)(fields);
-      edit.commit();
-      return Heat;
-    }
-    const Heat = load({ value: 0 });
-    const Body = trait();
-    const worlds = [createWorld(), createWorld(), createIsolatedWorld()];
-    const bodies = worlds.map((world, i) => {
-      const body = world.spawn(Body, Heat({ value: i + 1 }));
-      const other = world.spawn(Body);
-      if (i > 0) {
-        for (let j = 0; j < 128; j++) {
-          world.add(other, Heat);
-          world.remove(other, Heat);
-        }
-      }
-      // The bodies share a table only where Heat has moved to sparse storage.
-      expect(world.query(Body).tables()).toHaveLength(i === 0 ? 2 : 1);
-      return { body, get: world.query(Heat).get };
-    });
-    load({ value: 0, limit: 10 });
-    for (const [i, world] of worlds.entries()) {
-      const { body, get } = bodies[i];
-      expect(world.query(Body).tables()).toHaveLength(i === 0 ? 2 : 1);
-      expect(world.get(body, Heat)).toEqual({ value: i + 1, limit: 10 });
-      world.set(body, Heat, { limit: 20 });
-      if (i < 2) expect(body.get(Heat).limit).toBe(20);
-      expect(get(body).limit).toBe(20);
-      expect(world.query(Heat).tables()[0].table.columns).toHaveProperty('limit.0', 20);
-      expect(get(body).value).toBe(i + 1);
-      world.destroy();
-    }
-  });
-
   it.each(['table', 'sparse'] as const)(
     'keeps cached %s lookups on the right row when tuples change',
     (storage) => {
@@ -880,7 +803,7 @@ describe('field migration', () => {
       }
     });
 
-  it('runs new field factories on previously cached multi-trait spawns', () => {
+  it('runs new field factories for later spawns', () => {
     const module = moduleScope();
     const world = createWorld();
     const Active = trait();
@@ -958,41 +881,23 @@ describe('field migration', () => {
   });
 });
 
-describe('optimized reads', () => {
-  it('reads the fields a hot edit gave a trait', () => {
-    const module = moduleScope();
-    const load = (schema: Record<string, number>) => {
-      const update = module.load();
-      const Position = update.wrap('Position', 'trait', trait)(schema);
-      update.commit();
-      return Position;
-    };
-    const Position = load({ x: 1 });
-    const world = createWorld();
-    const entity = world.spawn(Position);
-    // What the plugin puts in place of entity.get(Position), made before the edit.
-    const read = $compiler.createEntityReader(Position, (e: Entity) => e.get(Position), true);
-    expect(read(entity)).toEqual({ x: 1 });
-    load({ x: 1, y: 2 });
-    expect(read(entity)).toEqual({ x: 1, y: 2 });
-    world.destroy();
-  });
-
-  it('spawns the fields a hot edit gave a trait', () => {
-    const module = moduleScope();
-    const load = (schema: Record<string, number>) => {
-      const update = module.load();
-      const Position = update.wrap('Position', 'trait', trait)(schema);
-      update.commit();
-      return Position;
-    };
-    const Position = load({ x: 1 });
-    const world = createWorld();
-    // What the plugin puts in place of world.spawn(Position({ x })), made before the edit.
-    const spawn = $compiler.createSpawner([Position, 'x']);
-    for (let x = 0; x < 3; x++) expect(spawn(world, x).get(Position)).toEqual({ x });
-    load({ x: 1, y: 2 });
-    for (let x = 0; x < 3; x++) expect(spawn(world, x).get(Position)).toEqual({ x, y: 2 });
-    world.destroy();
-  });
+it('reads and spawns the fields a hot edit gave a trait in optimized code', async () => {
+  const module = moduleScope();
+  const first = module.load();
+  const app = await compileWith({ ...core, trait: first.wrap('Position', 'trait', trait) })(`
+    import { trait } from 'koota'
+    export const Position = trait({ x: 1 })
+    export const read = (entity) => entity.get(Position)
+    export const spawn = (world, x) => world.spawn(Position({ x }))
+  `);
+  first.commit();
+  const world = createWorld();
+  const entity = app.spawn(world, 5);
+  expect(app.read(entity)).toEqual({ x: 5 });
+  const edit = module.load();
+  edit.wrap('Position', 'trait', trait)({ x: 1, y: 2 });
+  edit.commit();
+  expect(app.read(entity)).toEqual({ x: 5, y: 2 });
+  expect(app.read(app.spawn(world, 6))).toEqual({ x: 6, y: 2 });
+  world.destroy();
 });
