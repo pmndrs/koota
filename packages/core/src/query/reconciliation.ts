@@ -1176,6 +1176,7 @@ export function bindTargetFilter(
   eventType: 'add' | 'remove'
 ) {
   const inputs = query.inputs!;
+  const term = query.trackedTerms.find((term) => term.pair === pair);
   const apply = (_ctx: WorldContext, _root: null, sources: readonly Entity[]) => {
     for (let i = 0; i < sources.length; i++) {
       const source = sources[i];
@@ -1184,7 +1185,7 @@ export function bindTargetFilter(
         if (ctx.queryRoot !== undefined) queueQueryRecheck(ctx, inputs, source);
         else if (matchesQueryWithFilters(ctx, query, source)) addEntityToQuery(query, source);
         else removeEntityFromQuery(query, source);
-      } else refreshTrackingTarget(ctx, query, source, pair, eventType);
+      } else refreshTrackingTarget(ctx, query, source, term, eventType);
     }
   };
   return (target: Entity) => {

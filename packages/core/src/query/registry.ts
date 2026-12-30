@@ -75,7 +75,7 @@ export function registerQuery<T extends QueryParameter[]>(
     queryId: -1,
     traitInstances: [],
     masks: [],
-    trackingGroups: [],
+    trackedTerms: [],
     entities: new SparseSet(),
     exposed: null!,
     iterating: 0,
@@ -158,18 +158,11 @@ export function watchQuery(ctx: WorldContext, query: QueryInstance) {
     }
     // A write to a trait it reads the changes of reaches it when it happens.
     const cleanup = (query.cleanup ??= []);
-    const groups = query.trackingGroups;
-    for (let i = 0; i < groups.length; i++) {
-      const { bitmasks, type } = groups[i];
-      if (type !== 'change') continue;
-      for (let g = 0; g < bitmasks.length; g++) {
-        for (let bits = bitmasks[g] ?? 0; bits !== 0; bits &= bits - 1) {
-          const watchers = ctx.traitsByBit[g][31 - Math.clz32(bits & -bits)].changeWatchers;
-          if (watchers.includes(query)) continue;
-          watchers.push(query);
-          cleanup.push(() => watchers.splice(watchers.indexOf(query), 1));
-        }
-      }
+    for (const { type, pair, instance } of query.trackedTerms) {
+      const watchers = instance.changeWatchers;
+      if (type !== 'change' || pair !== null || watchers.includes(query)) continue;
+      watchers.push(query);
+      cleanup.push(() => watchers.splice(watchers.indexOf(query), 1));
     }
     return;
   }
@@ -415,7 +408,7 @@ function seedQuery(
     candidateCount = index.aliveCount;
   }
 
-  if (query.trackingGroups.length > 0) {
+  if (query.trackedTerms.length > 0) {
     createTrackingReader(ctx, query, candidates, candidateCount);
   } else {
     for (let i = 0; i < candidateCount; i++) {
@@ -571,14 +564,7 @@ export function dropTargetQueries(ctx: WorldContext, targetQueries: QueryInstanc
 /** The query matches only entities that hold the pair, or that added or changed it. */
 function needsPair(query: QueryInstance, pair: ResolvedRelationFilter): boolean {
   if (pair.term !== 4) return pair.term === 1;
-  const groups = query.trackingGroups;
-  for (let i = 0; i < groups.length; i++) {
-    const group = groups[i];
-    if (group.pairs !== null && group.pairs.includes(pair)) {
-      return group.logic === 'and';
-    }
-  }
-  return false;
+  return query.trackedTerms.some((term) => term.pair === pair && term.required);
 }
 
 /** Find or create the world’s instance for an inline parameter list. */

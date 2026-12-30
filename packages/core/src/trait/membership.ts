@@ -380,16 +380,22 @@ function stampLoss(ctx: WorldContext, loss: TraitInstance, eid: number, type: Ev
  * Starts the table a new tracking query reads, unless another query already reads it. Entities that
  * hold the trait count as having gained it now, which is what a new reader is offered.
  */
-export function startStamps(ctx: WorldContext, instance: TraitInstance, type: 'add' | 'change') {
+export function startStamps(
+  ctx: WorldContext,
+  instance: TraitInstance,
+  type: 'add' | 'change'
+): Stamps {
   const key = type === 'add' ? 'addedStamps' : 'changedStamps';
-  if (instance[key] !== null) return;
-  const stamps: Stamps = (instance[key] = createStamps());
+  const kept = instance[key];
+  if (kept !== null) return kept;
+  const stamps = (instance[key] = createStamps());
   const { dense, aliveCount } = ctx.entityIndex;
   for (let i = 0; i < aliveCount; i++) {
     const eid = getEntityId(dense[i]);
     if (holdsTrait(ctx, eid, instance)) setStamp(stamps, eid, ctx.reads);
   }
   if (type === 'change') watchWrites(ctx, instance);
+  return stamps;
 }
 
 /** Ends a table no query reads any more. syncTraitQuiet stops the watching of writes after it. */
