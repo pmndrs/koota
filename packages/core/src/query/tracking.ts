@@ -238,11 +238,17 @@ function testCandidates(
 ) {
   const { born, seen, first, additional } = query.reader!;
   if (first === null) {
+    // Few entities had an event, so a tracked Or is tested before every other term.
+    const tracked = query.filters?.orGroups.find((group) => group.tracking.length !== 0);
     for (let i = 0; i < length; i++) {
       const entity = dense[i];
       const eid = getEntityId(entity);
-      const reported = readStamp(seen, eid);
-      if (matchesTerms(ctx, query, entity, eid, reported !== 0 ? reported : born)) into.add(entity);
+      const since = readStamp(seen, eid) || born;
+      if (tracked !== undefined) {
+        const words = getMatchWords(ctx.archetypes, eid);
+        if (!matchesOrGroup(ctx, tracked, entity, eid, words, since)) continue;
+      }
+      if (matchesTerms(ctx, query, entity, eid, since)) into.add(entity);
     }
     return;
   }
