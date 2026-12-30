@@ -39,6 +39,8 @@ export type Definition = {
   tuples?: Map<string, number>;
   /** Typed fields whose default is not written out. Each is a number or a tuple of numbers. */
   typed?: Set<string>;
+  /** Fields kept in typed columns. */
+  numeric?: Set<string>;
   /** Typed fields that keep less of a number than they are given. */
   rounded?: Set<string>;
   /** Other fields whose default is not written out. The trait knows what each holds once made. */
@@ -213,6 +215,8 @@ export type Kernel = {
   edits: { node: { start: number; end: number }; text: string }[];
   /** The running totals the body adds to, each of which the kernel keeps in a local of its own. */
   totals: Map<Variable, string>;
+  /** Whether a column is typed. */
+  typed: boolean;
   /** Whether the query filters its rows, which the kernel then takes as words of marks. */
   marked: boolean;
   /** The views walked in the body, which the kernel goes through as loops of its own. */

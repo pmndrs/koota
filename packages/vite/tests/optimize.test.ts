@@ -646,10 +646,10 @@ it('gives each walk written out with its query a query of its own', async () => 
 
 /** Counts the tables handed to kernels until it is told to restore the ways into them. */
 function countKernels() {
-  const { eachColumns, eachMarked } = core.$compiler;
+  const { eachColumns, eachMarked, eachTyped } = core.$compiler;
   const count = {
     tables: 0,
-    restore: () => Object.assign(core.$compiler, { eachColumns, eachMarked }),
+    restore: () => Object.assign(core.$compiler, { eachColumns, eachMarked, eachTyped }),
   };
   const counted =
     (each: typeof eachColumns): typeof eachColumns =>
@@ -662,6 +662,7 @@ function countKernels() {
       );
   core.$compiler.eachColumns = counted(eachColumns);
   core.$compiler.eachMarked = counted(eachMarked);
+  core.$compiler.eachTyped = counted(eachTyped);
   return count;
 }
 
@@ -768,7 +769,7 @@ it('runs a walk of whole columns as a loop over them', async () => {
   const results = [];
   for (const enabled of [false, true]) {
     const { app, code } = await compile(source, undefined, enabled);
-    if (enabled) expect(code.match(/\.each(Columns|Marked)\(/g)).toHaveLength(4);
+    if (enabled) expect(code.match(/\.each(Columns|Marked|Typed)\(/g)).toHaveLength(4);
     const world = core.createWorld();
     world.add(app.Time, app.Total);
     const entities = [];
@@ -825,7 +826,7 @@ it('copies whole tuples in a kernel as their cursors do', async () => {
   for (const enabled of [false, true]) {
     const { app, code } = await compile(source, undefined, enabled);
     // The last walk of a step reads into a name that holds another array by the next row.
-    if (enabled) expect(code.match(/\.eachColumns\(/g)).toHaveLength(3);
+    if (enabled) expect(code.match(/\.each(?:Columns|Typed)\(/g)).toHaveLength(3);
     const world = core.createWorld();
     const entities = [1, 2, 3].map((i) =>
       world.spawn(app.P({ to: [i, i] }), app.V({ by: [i, 0, 0] }))
@@ -1046,7 +1047,7 @@ it('keeps a kernel on the stored columns while its body spawns, removes and dest
   const results = [];
   for (const enabled of [false, true]) {
     const { app, code } = await compile(source, undefined, enabled);
-    if (enabled) expect(code).toContain('.eachColumns(');
+    if (enabled) expect(code).toMatch(/\.each(?:Columns|Typed)\(/);
     const world = core.createWorld();
     const entities: core.Entity[] = [];
     for (let i = 0; i < 40; i++) {
@@ -1206,6 +1207,40 @@ it('turns single optimizations off by name', async () => {
   // An optimization of what queries makes goes with it.
   expect((await run({ queries: false })).code).not.toMatch(marks.reads);
   expect((await run({ queries: { reads: false } })).code).toMatch(marks.queries);
+});
+
+it('walks tables of different sizes as they grow', async () => {
+  const source = `
+    import {f64,system,trait} from 'koota'
+    export const Position=trait({x:f64(0)}), Velocity=trait({x:f64(1)}), Mesh=trait(()=>({x:0}))
+    export const Frozen=trait()
+    export const move=system(world=>{
+      world.query(Position,Velocity,Mesh).each((p,v,mesh)=>{p.x+=v.x;mesh.x=p.x})
+    })
+  `;
+  const { app } = await compile(source);
+  const world = core.createWorld();
+  const entities = Array.from({ length: 300 }, () =>
+    world.spawn(app.Position, app.Velocity, app.Mesh)
+  );
+  const start = new Map(entities.map((entity) => [entity, 0]));
+  for (let frame = 0; frame < 300; frame++) {
+    if (frame % 50 === 20) {
+      for (let i = 0; i < frame; i++) {
+        const isFrozen = i % 3 === 0;
+        const entity = isFrozen
+          ? world.spawn(app.Position, app.Velocity, app.Mesh, app.Frozen)
+          : world.spawn(app.Position, app.Velocity, app.Mesh);
+        start.set(entity, frame);
+      }
+    }
+    app.move(world);
+  }
+  for (const [entity, frame] of start) {
+    expect(entity.get(app.Position)).toEqual({ x: 300 - frame });
+    expect(entity.get(app.Mesh)).toEqual({ x: 300 - frame });
+  }
+  world.destroy();
 });
 
 it('gives nested walks the results of their callbacks', async () => {

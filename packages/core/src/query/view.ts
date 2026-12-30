@@ -227,6 +227,16 @@ export function eachColumns(
   return walkKernel(view, callback, kernel, 'columns', tests);
 }
 
+/** The same for a kernel that reads typed columns. */
+export function eachTyped(
+  view: View,
+  callback: Callback,
+  kernel: Callback | undefined,
+  tests?: Trait[]
+) {
+  return walkKernel(view, callback, kernel, 'typed', tests);
+}
+
 /**
  * The same for a query that filters its rows, such as by the state of a machine. Its kernel takes
  * the rows that pass as words of marks.
@@ -265,7 +275,7 @@ function walkKernel(
   view: View,
   callback: Callback,
   kernel: Callback | undefined,
-  rows: 'columns' | 'marked',
+  rows: 'columns' | 'typed' | 'marked',
   tests: Trait[] | undefined,
   inner?: Table[][]
 ) {
@@ -273,7 +283,8 @@ function walkKernel(
     const { ctx, binding, pool, query } = view;
     const buffers = takeIterationBuffers(pool, binding);
     // Each is read by its own name, since V8 is slow to read by a name that changes.
-    const bound = rows === 'marked' ? buffers.marked : buffers.columns;
+    const { columns, typed, marked } = buffers;
+    const bound = rows === 'columns' ? columns : rows === 'typed' ? typed : marked;
     const walk = bound ?? bindKernelWalk(query, binding, buffers, rows);
     if (walk !== undefined && !observesWalk(ctx, binding, buffers)) {
       const layout = binding.layout!;
@@ -298,7 +309,7 @@ function bindKernelWalk(
   query: QueryInstance,
   binding: ViewBinding,
   buffers: IterationBuffers,
-  rows: 'columns' | 'marked'
+  rows: 'columns' | 'typed' | 'marked'
 ) {
   const bind = buffers.iterators![rows];
   if (bind === undefined || !ensureSelectionLayout(query, binding).packed) return;

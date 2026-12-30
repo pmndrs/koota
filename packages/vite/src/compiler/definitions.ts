@@ -163,6 +163,7 @@ function stored(
   const fields = new Set<string>();
   const tuples = new Map<string, number>();
   const typed = new Set<string>();
+  const numeric = new Set<string>();
   const rounded = new Set<string>();
   const open = new Set<string>();
   const objects = new Map<string, Set<string>>();
@@ -181,9 +182,11 @@ function stored(
       value.type === 'CallExpression' &&
       /^(?:[iu](?:8|16|32)|f(?:16|32|64))$/.test(imports.name(value.callee) ?? '') &&
       value.arguments.length === 1;
+    numeric.delete(name);
     rounded.delete(name);
     if (wrapped) {
       const { callee, arguments: given } = value as ESTree.CallExpression;
+      numeric.add(name);
       if (imports.name(callee) !== 'f64') rounded.add(name);
       value = written(given[0]);
     }
@@ -205,7 +208,7 @@ function stored(
     else if (value.type !== 'Literal') open.add(name);
   }
   const tag = schema.properties.length === 0;
-  return { kind, keys, fields, tuples, typed, rounded, open, objects, tag };
+  return { kind, keys, fields, tuples, typed, numeric, rounded, open, objects, tag };
 }
 
 /** A file with definitions, and the statements that lead from it to one that could import it back. */
