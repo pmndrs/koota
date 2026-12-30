@@ -16,7 +16,7 @@ export function App({ world }: { world: World }) {
   return (
     <WorldProvider world={world}>
       <Revade />
-      <Devtools world={world} />
+      {import.meta.env.DEV && <Devtools world={world} />}
     </WorldProvider>
   );
 }

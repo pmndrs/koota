@@ -58,6 +58,8 @@ export function attachKeyboard(world: World) {
 export function attachPointer(world: World) {
   const { turn } = inputActions(world);
   const { swingTool, stopMining } = itemActions(world);
+  // Presses count on the scene only, not on a panel over it.
+  const scene = document.getElementById('root')!;
   // Where the pointer was last seen while dragging.
   let last: { x: number; y: number } | null = null;
 
@@ -81,14 +83,14 @@ export function attachPointer(world: World) {
     stopMining();
   };
   window.addEventListener('blur', releasePointer);
-  window.addEventListener('pointerdown', handlePointerDown);
+  scene.addEventListener('pointerdown', handlePointerDown);
   window.addEventListener('pointermove', handlePointerMove);
   window.addEventListener('pointerup', releasePointer);
   window.addEventListener('pointercancel', releasePointer);
 
   return () => {
     window.removeEventListener('blur', releasePointer);
-    window.removeEventListener('pointerdown', handlePointerDown);
+    scene.removeEventListener('pointerdown', handlePointerDown);
     window.removeEventListener('pointermove', handlePointerMove);
     window.removeEventListener('pointerup', releasePointer);
     window.removeEventListener('pointercancel', releasePointer);
@@ -96,6 +98,7 @@ export function attachPointer(world: World) {
 }
 
 export function attachWheel(world: World) {
+  const scene = document.getElementById('root')!;
   const handleWheel = (event: WheelEvent) => {
     // Keep wheel input in the scene.
     event.preventDefault();
@@ -105,9 +108,9 @@ export function attachWheel(world: World) {
     inputActions(world).zoom(event.deltaY * (scale[event.deltaMode] ?? scale[0]));
   };
 
-  window.addEventListener('wheel', handleWheel, { passive: false });
+  scene.addEventListener('wheel', handleWheel, { passive: false });
 
   return () => {
-    window.removeEventListener('wheel', handleWheel);
+    scene.removeEventListener('wheel', handleWheel);
   };
 }

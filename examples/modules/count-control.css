@@ -66,10 +66,3 @@
     background: #ededed;
   }
 }
-
-@media (max-width: 380px) {
-  .count-control {
-    top: auto;
-    bottom: 12px;
-  }
-}

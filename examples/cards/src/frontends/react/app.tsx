@@ -1,4 +1,5 @@
 import type { World } from 'koota';
+import { Devtools } from 'koota/devtools/react';
 import { WorldProvider } from 'koota/react';
 import { useEffect } from 'react';
 import { handActions } from '../../hands/actions';
@@ -21,6 +22,7 @@ export function App({ world }: { world: World }) {
   return (
     <WorldProvider world={world}>
       <Cards />
+      {import.meta.env.DEV && <Devtools world={world} />}
     </WorldProvider>
   );
 }

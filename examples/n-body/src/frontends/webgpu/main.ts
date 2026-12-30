@@ -1,4 +1,5 @@
 import { fpsActions } from '@examples/fps';
+import { createDevtools } from 'koota/devtools';
 import { bodyActions } from '../../bodies/actions';
 import { createWorld } from '../../world';
 import { attachPointer } from '../pointer';
@@ -23,6 +24,7 @@ async function main() {
   const detachPointer = attachPointer(world, canvas);
   mountControls(world, app, maxBodies);
   fpsActions(world).mount(app);
+  if (import.meta.env.DEV) createDevtools(world);
 
   function frame(now: number) {
     renderFrame(world, now);

@@ -65,10 +65,3 @@
     background: #ededed;
   }
 }
-
-@media (max-width: 380px) {
-  .particle-control {
-    top: auto;
-    bottom: 12px;
-  }
-}
