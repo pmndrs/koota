@@ -3,6 +3,9 @@ export const $internal = Symbol.for('koota.internal');
 /** The entity a world answers for when it is given none, for code that calls it as any entity. */
 export const $entity = Symbol.for('koota.entity');
 
+/** The traits of a world as it holds them, by trait id, for code that reads one in place. */
+export const $instances = Symbol.for('koota.instances');
+
 /**
  * Set on a parameter that is the same object wherever it is written: a query, a modifier shared
  * by its inputs, a wildcard pair, a pair whose target terms are all stable. Whoever makes the

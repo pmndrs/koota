@@ -5,7 +5,7 @@ import type { createEntityIndex } from '../entity/entity-index';
 import type { compileSpawner } from '../entity/spawner';
 import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
-import type { $entity, $internal } from '../internal';
+import type { $entity, $instances, $internal } from '../internal';
 import type { DefinitionMeta } from '../meta';
 import type { Machine, MachineStates, TransitionSubscriber } from '../machine/types';
 import type { holdsInTables } from '../query/archetypes';
@@ -200,6 +200,8 @@ type SubscribeWorldTrait = SubscribeTrait & SubscribeTrait<[entity: Entity]>;
 export type World = {
   /** @internal */
   [$entity]: Entity | null;
+  /** @internal */
+  readonly [$instances]: (TraitInstance | undefined)[];
   readonly meta?: DefinitionMeta;
   readonly id: number;
   readonly entities: Entity[];

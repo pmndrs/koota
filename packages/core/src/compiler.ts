@@ -1,7 +1,7 @@
 import { createOwnParameters } from './query/query';
 import { spawnRows } from './entity/spawn-rows';
 import { createOwnersReader } from './identifier/owners-reader';
-import { $entity } from './internal';
+import { $entity, $instances } from './internal';
 import {
   createSiteQuery,
   createTargetList,
@@ -19,7 +19,7 @@ import { columnLength, readsCopies } from './storage/schema';
 import { createTraitAdder } from './trait/adder';
 import { createTraitCheck } from './trait/has';
 import { createSpawner } from './trait/spawner';
-import { hasEntity } from './world/world';
+import { createWorldReader, hasEntity } from './world/world';
 
 /**
  * What the output of the Vite plugin calls. It is no public API and changes with the plugin, so
@@ -27,6 +27,7 @@ import { hasEntity } from './world/world';
  */
 export const $compiler = {
   $entity,
+  $instances,
   columnLength,
   createEntityReader,
   createOwnParameters,
@@ -43,6 +44,7 @@ export const $compiler = {
   createTraitAdder,
   createTraitCheck,
   createTupleCopy,
+  createWorldReader,
   eachColumns,
   eachMarked,
   eachNested,

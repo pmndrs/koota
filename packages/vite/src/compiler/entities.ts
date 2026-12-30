@@ -416,6 +416,7 @@ const direct = {
   'add pair': 'createPairAdder',
   'remove pair': 'createPairRemover',
   'targetFor relation': 'createTargetReader',
+  'own trait': 'createWorldReader',
 } satisfies Record<string, keyof typeof $compiler>;
 
 type Form = { form: keyof typeof direct } & {
@@ -443,6 +444,15 @@ function formOf(c: Compilation, method: string, args: ESTree.Argument[]): Form |
     return;
   if (kind === 'entity') return args.length === 1 ? { form, entity } : undefined;
   return { form, term: pair?.relation ?? last, entity, target: pair?.target };
+}
+
+/** Where the statements of the function around a node start, after its directives. */
+function firstStatement(node: Node, parents: Parents) {
+  let parent = parents.get(node);
+  while (parent && !/^(Function|ArrowFunction)/.test(parent.type)) parent = parents.get(parent);
+  const body = (parent as ESTree.Function | undefined)?.body;
+  if (body?.type !== 'BlockStatement') return;
+  return body.body.find((statement) => !('directive' in statement && statement.directive))?.start;
 }
 
 /** Whether a statement starts with a node and goes on after it. */
@@ -502,6 +512,7 @@ export function callDirectly(c: Compilation, call: ESTree.CallExpression) {
   // A read ends where the code is done with the record, and any other form where the call does.
   let node = call as unknown as Node;
   const use: unknown[] = [];
+  let held = false;
   if (method === 'get') {
     const info = target ? module.known(term!)?.store : module.known(term!);
     // A ?. that skips the call skips the rest too, and reading a field of nothing would throw.
@@ -512,6 +523,7 @@ export function callDirectly(c: Compilation, call: ESTree.CallExpression) {
     if (!read || read.node.range![0] !== call.start) return;
     node = read.node;
     use.push(read.optional, ...[read.pick, read.element].filter((part) => part !== undefined));
+    held = world && !entity && !target && !!info.held && node === (call as unknown as Node);
   } else if (optional) return;
 
   const end = node.range![1];
@@ -528,7 +540,9 @@ export function callDirectly(c: Compilation, call: ESTree.CallExpression) {
       `(${target ? `${on}, ${to}` : on}) => ${written(on, undefined, to)}`,
       ...use.map((part) => JSON.stringify(part))
     );
-  const ask = declare(`${core}.${direct[form]}${term ? `(${made.join(', ')})` : ''}`);
+  const ask = declare(
+    `${core}.${direct[held ? 'own trait' : form]}${term ? `(${made.join(', ')})` : ''}`
+  );
   const own = term && (entity || world) ? `${core}.$entity` : '';
   const check = (on: string, about: string | undefined, to: string | undefined) => {
     if (!term) return `typeof ${about} === 'number' ? ${ask}(${on}, ${about}) : `;
@@ -538,6 +552,16 @@ export function callDirectly(c: Compilation, call: ESTree.CallExpression) {
     return `${tests.join(' && ')} ? ${ask}(${given}) : `;
   };
 
+  // A world holds such a record by reference and keeps what it last read of it, which stands while
+  // the version it was read at does. The code takes it from there without a call. What keeps it is
+  // found once for a variable of the function, which costs nothing where one of the module does.
+  const kept = (on: string, start?: number) => {
+    const from = `${on}[${core}.$instances][${name}.id]`;
+    const own = start === undefined ? from : emit.slot(start);
+    const found = start === undefined ? from : `(${own} = ${from})`;
+    return `${found} !== undefined && ${own}.ownAt === ${own}.version ? ${own}.own : ${ask}(`;
+  };
+
   const parts = [receiver, entity, target].filter((part) => part !== undefined);
   // A bracket at the start of a line would go on with the line above where no semicolon ends it.
   const opens = opensStatement(node, parents);
@@ -545,6 +569,11 @@ export function callDirectly(c: Compilation, call: ESTree.CallExpression) {
     const [open, close] =
       outer(node, parents)?.type === 'ExpressionStatement' ? ['', ''] : ['(', ')'];
     const text = (part?: ESTree.Node) => part && emit.text(part);
+    if (held) {
+      output.appendLeft(call.start, `(${kept(text(receiver)!, firstStatement(node, parents))}`);
+      output.overwrite(receiver.end, end, '))');
+      return;
+    }
     output.appendLeft(call.start, open + check(text(receiver)!, text(entity), text(target)));
     output.appendLeft(end, close);
     return;
@@ -553,7 +582,9 @@ export function callDirectly(c: Compilation, call: ESTree.CallExpression) {
   const params = [on, entity && about, target && to].filter(Boolean).join(', ');
   const asked = emit.wrap(
     params,
-    check(on, entity && about, target && to) + written(on, entity && about, to)
+    held
+      ? `${kept(on)}${on})`
+      : check(on, entity && about, target && to) + written(on, entity && about, to)
   );
   output.appendLeft(call.start, asked + '(');
   parts.forEach(({ end: from }, k) => {

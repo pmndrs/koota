@@ -5,6 +5,7 @@ export function createEmitter(output: MagicString, prefix: string): Emitter {
   const lifted = new Map<string, string>();
   const helpers = new Set<string>();
   const edits: (() => void)[] = [];
+  const slots = new Set<number>();
   let sequence = 0;
   return {
     output,
@@ -51,6 +52,12 @@ export function createEmitter(output: MagicString, prefix: string): Emitter {
         lifted.set(code, name);
       }
       return name;
+    },
+    slot(start) {
+      // It goes ahead of what a statement that starts there was given.
+      if (!slots.has(start)) output.prependLeft(start, `var ${prefix}Slot;\n`);
+      slots.add(start);
+      return `${prefix}Slot`;
     },
     last(edit) {
       edits.push(edit);
