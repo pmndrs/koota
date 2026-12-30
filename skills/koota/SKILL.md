@@ -110,7 +110,7 @@ actions(world).spawnPlayer()
 
 - `set` and `changed` throw in development when the entity lacks the trait.
 - Every call on a destroyed entity throws in development except `isAlive()`. Check it in code that can outlive the entity, such as ref cleanups, timers and promises.
-- A removed trait's value is gone once the removal completes. Read it in `world.onRemove(Trait, callback)`, which runs for `remove` and `destroy` before anything is removed, so the hook can read every trait that is leaving. To pull it from a system, copy it in the hook: to another trait of the entity, read with `world.query(LastPosition, Removed(Position))`, when the entity lives on, or to a queue in a world trait when the entity may be destroyed.
+- A removed trait's value is gone once the removal completes. Read it in `world.onRemove(Trait, callback)`, which runs for `remove` and `destroy` before anything is removed, so the hook can read every trait that is leaving. To read it later in a system, copy it in the hook. If the entity lives on, copy to another trait and query `world.query(LastPosition, Removed(Position))`. If it may be destroyed, push to a queue in a world trait.
 - A hook runs in the middle of an operation. Pass it `world.whenSettled(callback)` to read the result once the structural changes have applied. One callback shared by several hooks runs once. Unsubscribing does not cancel a waiting call, and the callback only works with hooks of the world that made it.
 - An entity id is reused as soon as its entity is destroyed, so do not key outside data by `entity.id()`.
 - `get` returns `undefined` for a missing trait and for a tag. Check a tag with `has`.
@@ -132,7 +132,7 @@ actions(world).spawnPlayer()
 - Each `Or` must match. `world.query(Active, Or(A, B), Or(C, D))` requires `Active && (A || B) && (C || D)`. Inside an `Or`, `Added(A, B)` and `Changed(A, B)` still require both inputs.
 - Define a `Where` predicate once at module scope. An inline predicate registers a new query on every call.
 - Create tracking modifiers once per reader at module scope, `const Changed = createChanged()`. A read consumes the changes, and the first read of `Added` or `Changed` returns every current match.
-- `Removed(Trait)` from `createRemoved()` matches living entities that lost a plain trait since the query last ran and do not hold it now. It hands the walk no value, starts empty and never reports a destroyed entity. Follow a tag in both directions with `Or(Changed(Tag), Removed(Tag))`. Use `onRemove` for relations, identifiers, machines and destroyed entities.
+- `Removed(Trait)` from `createRemoved()` matches living entities that lost a plain trait and do not hold it now. The first read is empty, `each` gets no value and destroyed entities are never reported. Track a tag in both directions with `Or(Changed(Tag), Removed(Tag))`. Use `onRemove` for relations, identifiers and machines.
 - A single mutation triggers `onEnter` at most once per entity and query. With `[Changed(Position), Active]`, spawning with both traits triggers one entry. Separate writes to `Position` each trigger another entry while the entity stays active.
 - Always call a relation in a query and in its modifiers. Match any target with `ChildOf('*')`, as in `Not(ChildOf('*'))`, or use `ChildOf(Position)` to match children whose parent has Position. A bare `ChildOf` is a type error, and `world.query(ChildOf)` throws.
 

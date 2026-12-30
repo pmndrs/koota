@@ -355,36 +355,38 @@ const eitherChanged = world.query(Or(Changed(Position), Changed(Velocity)))
 
 ### Removed
 
-`Removed` tracks the living entities that have lost the specified traits since the last time the query was run and do not hold them now. The value is gone, so it reports the entity and hands the walk nothing. To read the value too, [copy it to another trait](events.md#pulling-with-living-entities). Create a separate modifier for each independent reader.
-
-When multiple traits are passed to `Removed` it uses logical `AND`. Only entities where **all** specified traits have been removed will be returned.
+`Removed` tracks living entities that lost the specified traits and do not hold them now. Its first run is empty. Create a separate modifier for each independent reader.
 
 ```js
 import { createChanged, createRemoved } from 'koota'
 
 const Changed = createChanged()
 const Removed = createRemoved()
+const entity = world.spawn(Position, Velocity)
 
-// Track entities that lost the IsHighlighted tag
-const dimmed = world.query(Removed(IsHighlighted))
+// First run is empty and starts the tracking
+world.query(Removed(Position))
 
-// Follow a tag in both directions to keep what is drawn in step with it
+entity.remove(Position)
+// Later runs include entities that lost Position and did not get it back
+const lostPosition = world.query(Removed(Position))
+
+// Track entities where BOTH Position AND Velocity were removed
+const lostBoth = world.query(Removed(Position, Velocity))
+
+// Track a tag in both directions. Removed passes no value to each
 world.query(Mesh, Self, Or(Changed(IsHighlighted), Removed(IsHighlighted))).each((mesh, entity) => {
   mesh.setHighlighted(entity.has(IsHighlighted))
 })
-
-// Track entities where BOTH Position AND Velocity were removed
-const stopped = world.query(Removed(Position, Velocity))
 
 // After running the query, the Removed modifier is reset
 ```
 
 > [!NOTE]
 >
-> - A destroyed entity reports nothing, even when it lost the trait before it was destroyed. To pull those removals, fill a queue from `onRemove`. See [Pulling with destroyed entities](events.md#pulling-with-destroyed-entities).
-> - A `Removed` query starts empty and reports the removals that follow its first run.
-> - A trait that was added back before the query ran is not reported.
-> - `Removed` takes plain traits. For a relation, an identifier or a machine, use `onRemove`.
+> - A destroyed entity is never reported, even when it lost the trait first. See [Pulling with destroyed entities](events.md#pulling-with-destroyed-entities).
+> - The removed value is gone. To read it, see [Pulling with living entities](events.md#pulling-with-living-entities).
+> - `Removed` only takes plain traits. Use `onRemove` for relations, identifiers and machines.
 
 ### Tracking relation pairs
 
