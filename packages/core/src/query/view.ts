@@ -73,6 +73,7 @@ import {
   countPassing,
   findFirstPassing,
   gatherPassing,
+  gatherTargetSources,
   readTargetSources,
   takesEvery,
 } from './target-sources';
@@ -498,7 +499,7 @@ class TargetView extends View {
   }
 
   gather(into: Entity[] = []): Entity[] {
-    return gatherPassing(this.ctx, this.shape, this.sources(), into);
+    return gatherTargetSources(this.ctx, this.shape, this.target, into);
   }
 
   toArray(): Entity[] {
