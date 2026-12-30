@@ -132,8 +132,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     queriesHashMap: new Map(),
     inlineQueries: createInlineNode(),
     queryInstances: [],
-    walkBuffers: [],
-    walkDepth: 0,
+    listBindings: [],
     actionInstances: [],
     system: null,
     systemWatcher: null,
@@ -648,8 +647,7 @@ function clearWorld(world: World, recreate: boolean) {
     ctx.queriesHashMap.clear();
     dropQueryEvents(ctx);
     ctx.queryInstances.length = 0;
-    ctx.walkBuffers = [];
-    ctx.walkDepth = 0;
+    ctx.listBindings.length = 0;
     ctx.actionInstances.length = 0;
     ctx.notQueries.length = 0;
     ctx.unlistedQueries.length = 0;

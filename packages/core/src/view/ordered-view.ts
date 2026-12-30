@@ -10,15 +10,18 @@ import {
   destroyViewEntities,
   removeTraitsFromView,
 } from '../query/bulk';
+import { ownParameters } from '../query/query';
 import type { QueryParameter, QueryView } from '../query/types';
 import { ensureTraitInstance } from '../trait/registry';
 import type { RelationPair } from '../relation/types';
 import type { ConfigurableTrait, Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { storageEpoch } from '../trait/trait';
-import { entityBinding, matchesViewBinding, selectViewBinding } from './binding';
+import { ensureViewBinding, entityBinding, matchesViewBinding, selectViewBinding } from './binding';
 import { EntityView } from './entity-view';
+import { stepsRound, takeIterationBuffers, walkEntities } from './iteration';
 import type {
+  Callback,
   EntityComparator,
   EntitySource,
   Lookup,
@@ -115,8 +118,7 @@ export class ListView extends EntityView {
   declare source: OrderedSource;
 
   constructor(ctx: WorldContext, source: OrderedSource, binding: ViewBinding = entityBinding) {
-    // A scoped binding keeps its walk buffers. A relation list borrows the world's.
-    super(ctx, binding, source, source, binding.scope === null ? ctx : binding);
+    super(ctx, binding, source, source);
   }
 
   override getSource(): OrderedSource {
@@ -148,6 +150,32 @@ export class ListView extends EntityView {
     source.views.push(view);
     return view;
   }
+}
+
+/**
+ * Walks an ordered relation's list with a selection written out at one place in the code. The
+ * place keeps the binding of the world and the system that ran it last, so no view of the list
+ * is looked for. It is no public API.
+ */
+export function createListWalk(...parameters: QueryParameter[]) {
+  ownParameters.add(parameters);
+  let root: WorldContext['inlineQueries'] | null = null;
+  let system: ViewBinding['system'] = null;
+  let binding: ViewBinding;
+  return (list: ListView, callback: Callback) => {
+    const { ctx } = list;
+    if (root !== ctx.inlineQueries || system !== ctx.system) {
+      binding = ensureViewBinding(ctx, null, parameters, ctx.system, true);
+      root = ctx.inlineQueries;
+      system = ctx.system;
+    }
+    if (stepsRound(ctx, binding)) list.select(...parameters).each(callback);
+    else {
+      const { dense, length } = list.getSource();
+      if (length === 0) return;
+      walkEntities(ctx, binding, takeIterationBuffers(binding), dense, callback);
+    }
+  };
 }
 
 class SortedView extends ListView implements OrderedView<any> {

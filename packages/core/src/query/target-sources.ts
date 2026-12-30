@@ -1,7 +1,7 @@
 import { readArchetypeId } from '../archetype/entity-rows';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
-import { findRelationSources } from '../relation/targets';
+import { findRelationSources, readRelationSources } from '../relation/targets';
 import type { RelationSources } from '../relation/types';
 import type { WorldContext } from '../world/types';
 import { holdsEntity } from './sources';
@@ -24,7 +24,12 @@ export function readTargetSources(
   shape: TargetShape,
   target: Entity
 ): RelationSources {
-  const bucket = findRelationSources(ctx, shape.relation, getEntityId(target));
+  const buckets = shape.relation.relationSourcesByTarget;
+  const id = getEntityId(target);
+  const bucket =
+    buckets === undefined
+      ? findRelationSources(ctx, shape.relation, id)
+      : readRelationSources(buckets, id);
   return bucket !== undefined && bucket.target === target ? bucket : NO_SOURCES;
 }
 

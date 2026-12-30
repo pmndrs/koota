@@ -2,11 +2,10 @@ import type { SparseSet } from '@koota/collections';
 import { compileMarkedRows, readRowMarks } from '../archetype/marks';
 import { compileRowBlocks } from '../archetype/row-blocks';
 import { compileRowLookup } from '../archetype/entity-rows';
-import { endDefer } from '../command/buffer';
+import { beginDefer, endDefer } from '../command/buffer';
 import { compileFunction } from '../compile-function';
 import { ENTITY_ID_MASK } from '../entity/handle';
 import type { Entity } from '../entity/types';
-import { sameParams } from '../query/query';
 import { requiresTrait } from '../query/sources';
 import { readArchetype } from '../query/tables';
 import { emptyTargetPage } from '../relation/target-pages';
@@ -25,38 +24,9 @@ import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { storageEpoch } from '../trait/trait';
 import { refreshViewBinding } from './binding';
-import type {
-  DenseWalk,
-  Callback,
-  IterationBufferPool,
-  IterationBuffers,
-  IteratorCache,
-  ViewBinding,
-  ViewIterators,
-} from './types';
-
-// Weak projection keys share iterators without retaining unused traits or world relation storage.
-const iteratorCache: IteratorCache = { keys: new WeakMap(), iterators: undefined };
+import type { DenseWalk, Callback, IterationBuffers, ViewBinding, ViewIterators } from './types';
 
 let iteratorSerial = 0;
-
-function ensureListIterators(binding: ViewBinding): ViewIterators {
-  const { projection } = binding;
-  let cache = iteratorCache;
-  for (let i = 0; i < projection.length; i++) {
-    // A trait is keyed by its storage, so a set compiled for storage it has left is never found.
-    const part = projection[i];
-    const key =
-      typeof part === 'function' ? binding.ctx!.traitInstances[part.id]!.context.storageKey : part;
-    let next = cache.keys.get(key);
-    if (next === undefined) {
-      next = { keys: new WeakMap(), iterators: undefined };
-      cache.keys.set(key, next);
-    }
-    cache = next;
-  }
-  return (cache.iterators ??= compileViewIterators(binding));
-}
 
 /**
  * Compiles a fresh iterator set. The serial line keeps every source distinct, since V8 hands
@@ -629,7 +599,7 @@ function commitAtomicGlobal(
   const snapshots = buffers.atomicSnapshots;
   const changed = atomicChanged(
     buffers.globals[slot],
-    snapshots[buffers.binding!.traits.length + slot]
+    snapshots[buffers.binding.traits.length + slot]
   );
   clearAtomicSnapshots(snapshots);
   if (changed) notifyTraitChanged(ctx, ctx.worldEntity!, instance);
@@ -737,6 +707,32 @@ function atomicChanged(value: any, snapshot: IterationBuffers['atomicSnapshots']
     if (value[key] !== snapshot.values[index]) return true;
   }
   return count !== snapshot.count;
+}
+
+/** The each walk of a plain list that holds still in a defer scope. */
+export /* @inline */ function walkEntities(
+  ctx: WorldContext,
+  binding: ViewBinding,
+  buffers: IterationBuffers,
+  entities: Entity[],
+  callback: Callback
+) {
+  beginDefer(ctx);
+  if (binding.untracked === ctx.trackingRevision) {
+    // The untracked walk ends itself when the callback throws.
+    buffers.iterators!.each(ctx, entities, entities.length, callback, buffers, binding.stores);
+    endEach(ctx, buffers);
+  } else {
+    walkDetecting(ctx, binding, entities, entities.length, callback, buffers);
+  }
+}
+
+/**
+ * Whether a walk of a binding would step the world's schedule. Views of lists that share a binding
+ * each keep the round of their last walk, so such a walk needs the view of its list.
+ */
+export /* @inline */ function stepsRound(ctx: WorldContext, binding: ViewBinding) {
+  return ctx.deferDepth === 0 && binding.written.length !== 0;
 }
 
 /**
@@ -860,18 +856,17 @@ export function observesWalk(ctx: WorldContext, binding: ViewBinding, buffers: I
 }
 
 /**
- * Ends an each walk and returns its buffers to their pool. The untracked walk calls it when a
+ * Ends an each walk and gives its buffers back to the binding. The untracked walk calls it when a
  * callback throws, and whoever started that walk calls it when it returns. Changes are reported
  * before the deferred structural changes apply.
  */
 export function endEach(ctx: WorldContext, buffers: IterationBuffers) {
-  const { guard, pool } = buffers;
+  const { guard, binding } = buffers;
   if (guard) {
     guard.iterating--;
     releaseWalkReader(buffers);
     buffers.guard = null;
   }
-  const binding = buffers.binding!;
   bumpVersions(binding.written);
   // A walk that may write is a step of the world's schedule, and a round ends when a step comes
   // round again. A walk inside another walk, a hook or a defer scope is part of that one's step.
@@ -879,7 +874,7 @@ export function endEach(ctx: WorldContext, buffers: IterationBuffers) {
     if (binding.round === ctx.round) ctx.round++;
     binding.round = ctx.round;
   }
-  pool.walkDepth--;
+  binding.walkDepth--;
   endDefer(ctx);
 }
 
@@ -898,10 +893,10 @@ function releaseWalkReader(buffers: IterationBuffers) {
 
 /**
  * Ends a walk of rows that took no guard. The walk has marked its own traits as written, so the
- * buffers go back to their pool and the scope closes.
+ * buffers go back to the binding and the scope closes.
  */
 export function endRowWalk(ctx: WorldContext, buffers: IterationBuffers) {
-  buffers.pool.walkDepth--;
+  buffers.binding.walkDepth--;
   endDefer(ctx);
 }
 
@@ -913,9 +908,9 @@ function bumpVersions(instances: TraitInstance[]) {
   for (let i = 0; i < instances.length; i++) instances[i].version++;
 }
 
-function addIterationBuffers(pool: IterationBufferPool): IterationBuffers {
-  return (pool.walkBuffers[pool.walkDepth - 1] = {
-    binding: undefined,
+function addIterationBuffers(binding: ViewBinding): IterationBuffers {
+  return (binding.walkBuffers[binding.walkDepth - 1] = {
+    binding,
     built: -1,
     dense: undefined,
     denseTracked: undefined,
@@ -934,7 +929,6 @@ function addIterationBuffers(pool: IterationBufferPool): IterationBuffers {
     noEntities: [],
     changes: new Int32Array(0),
     changeTraits: new Uint16Array(0),
-    pool,
     guard: null,
     source: null,
     reading: null,
@@ -944,55 +938,35 @@ function addIterationBuffers(pool: IterationBufferPool): IterationBuffers {
   });
 }
 
-/**
- * Each active walk checks out its own buffers, which go back to the pool they came from. A pool
- * that belongs to one binding keeps its prepared cursors. Views that share the world pool may
- * need to rebind its buffers.
- */
-export function takeIterationBuffers(
-  pool: IterationBufferPool,
-  binding: ViewBinding
-): IterationBuffers {
+/** Each active walk of a binding checks out buffers of its own, which keep what they prepared. */
+export function takeIterationBuffers(binding: ViewBinding): IterationBuffers {
   if (binding.epoch !== storageEpoch) refreshViewBinding(binding);
-  let buffers = pool.walkBuffers[pool.walkDepth++];
+  let buffers = binding.walkBuffers[binding.walkDepth++];
   // A walk nested deeper than any before it gets a new set, which is rare and a call.
-  if (buffers === undefined) buffers = addIterationBuffers(pool);
-  if (buffers.binding !== binding || buffers.built !== binding.built) {
-    prepareIterationBuffers(buffers, binding);
-  }
+  if (buffers === undefined) buffers = addIterationBuffers(binding);
+  if (buffers.built !== binding.built) prepareIterationBuffers(buffers, binding);
   return buffers;
 }
 
 /**
- * Prepares buffers for a projection. Cursors already created for the same trait are kept. A
- * binding that arrives without iterators compiles its own, since every generated function with
+ * Prepares buffers for a build of their binding. What an earlier build left holds cursors and walks
+ * for where its traits were stored then. A binding that was not built again keeps the walk it
+ * bound, since V8 only treats what a walk closes over as constant while the walk is bound once.
+ *
+ * A binding that arrives without iterators compiles its own, since every generated function with
  * the same source would otherwise share one feedback vector and its callback site would turn
- * megamorphic across queries. Relation lists share one set per projection.
+ * megamorphic across queries.
  */
 function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding) {
   const { traits, projection } = binding;
-  // Buffers prepared for an earlier build of a binding hold cursors and walks for where its
-  // traits were stored then. A binding that was not built again keeps the walk it bound, since
-  // V8 only treats what a walk closes over as constant while the walk is bound once.
-  if (buffers.built !== binding.built) {
-    buffers.built = binding.built;
-    buffers.binding = undefined;
-    buffers.iterators = undefined;
-  }
+  buffers.built = binding.built;
   buffers.dense = undefined;
   buffers.denseTracked = undefined;
   buffers.paged = undefined;
   buffers.columns = undefined;
   buffers.marked = undefined;
   const cursors = buffers.cursors;
-  const prepared = buffers.binding?.traits;
-  if (buffers.iterators !== undefined && sameParams(buffers.binding!.projection, projection)) {
-    buffers.binding = binding;
-    return;
-  }
   for (let i = 0; i < traits.length; i++) {
-    const trait = traits[i];
-    if (prepared?.[i] === trait) continue;
     cursors[i] = binding.instances[i].context.cursor?.create();
   }
   cursors.length = traits.length;
@@ -1007,9 +981,7 @@ function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding
       buffers.globals[i] = part.instance.context.cursor?.createCopy();
     }
   }
-  buffers.binding = binding;
-  buffers.iterators = binding.iterators ??=
-    binding.scope === null ? ensureListIterators(binding) : compileViewIterators(binding);
+  buffers.iterators = binding.iterators ??= compileViewIterators(binding);
 }
 
 /** Only tracked walks take atomic snapshots, so only they drop the user objects held in them. */

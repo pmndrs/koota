@@ -108,8 +108,11 @@ export function selectViewBinding(view: EntityView, params: QueryParameter[]): V
   return ensureViewBinding(view.ctx, scope, params, system, false);
 }
 
-/** A query caches one binding per system and projection. An ordered relation owns its list. */
-function ensureViewBinding(
+/**
+ * A query caches one binding per system and projection. Lists have no scope to keep theirs, so the
+ * world does, and every list walked with the same selection shares a binding and its walk.
+ */
+export function ensureViewBinding(
   ctx: WorldContext,
   scope: ViewScope | null,
   params: QueryParameter[],
@@ -125,21 +128,19 @@ function ensureViewBinding(
   ) {
     return entityBinding;
   }
-  const cache = scope?.viewBindings;
-  if (cache) {
-    for (let i = 0; i < cache.length; i++) {
-      const binding = cache[i];
-      if (binding.system !== system || binding.own !== own) continue;
-      // A list that belongs to one place in the code shares its binding with no other list. It
-      // only takes over the binding of a list that went with the code of a replaced system.
-      if (own && ownParameters.has(binding.params)) continue;
-      if (!matchesViewBinding(ctx, scope, params, binding)) continue;
-      if (own) {
-        binding.params = params;
-        system?.walks?.add(binding);
-      }
-      return binding;
+  const cache = scope === null ? ctx.listBindings : scope.viewBindings;
+  for (let i = 0; i < cache.length; i++) {
+    const binding = cache[i];
+    if (binding.system !== system || binding.own !== own) continue;
+    // A list that belongs to one place in the code shares its binding with no other list. It
+    // only takes over the binding of a list that went with the code of a replaced system.
+    if (own && binding.params !== params && ownParameters.has(binding.params)) continue;
+    if (!matchesViewBinding(ctx, scope, params, binding)) continue;
+    if (own) {
+      binding.params = params;
+      system?.walks?.add(binding);
     }
+    return binding;
   }
   const binding: ViewBinding = {
     walkBuffers: [],
@@ -167,7 +168,7 @@ function ensureViewBinding(
     own,
   };
   fillViewBinding(ctx, scope, params, binding);
-  if (cache) cache.push(binding);
+  cache.push(binding);
   if (own) system?.walks?.add(binding);
   return binding;
 }

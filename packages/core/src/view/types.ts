@@ -217,8 +217,7 @@ export type ViewBinding = {
    */
   targetViews: ((TargetedView | undefined)[] | undefined)[] | null;
   /**
-   * The iterators its walks run. A cached binding compiles its own on first use, so its callback
-   * site stays monomorphic. Any other shares the set for its projection.
+   * The iterators its walks run, compiled on first use, so its callback site stays monomorphic.
    */
   iterators: ViewIterators | null;
   /** The world tracking revision at which no trait here had a change observer, else -1. */
@@ -396,11 +395,6 @@ export type ViewIterators = {
   marked: ((buffers: IterationBuffers, stores: unknown[]) => DenseWalk<void>) | undefined;
 };
 
-export type IteratorCache = {
-  keys: WeakMap<object, IteratorCache>;
-  iterators: ViewIterators | undefined;
-};
-
 export type PagedWalk = (ctx: WorldContext, callback: Callback, pages: QueryLayout) => void;
 
 export type DenseWalk<R> = (ctx: WorldContext, callback: Callback, runs: number[]) => R;
@@ -423,8 +417,8 @@ export type IterationBuffers = {
   tests: Trait[] | undefined;
   /** The tables of each query a kernel walks at every row. */
   inner: Table[][] | undefined;
-  /** Projection the records and iterators were prepared for. */
-  binding: ViewBinding | undefined;
+  /** The binding the buffers belong to. */
+  binding: ViewBinding;
   /** The cursors of each SoA trait by kind, undefined for other traits. */
   cursors: (CursorSet | undefined)[];
   /** Reusable filtered target arrays for this active walk, indexed by projection position. */
@@ -444,8 +438,6 @@ export type IterationBuffers = {
    */
   changes: Int32Array;
   changeTraits: Uint16Array;
-  /** The pool the buffers were created for and return to. */
-  pool: IterationBufferPool;
   /** The sequence guard of the walk in progress. */
   guard: WalkGuard | null;
   /**
@@ -462,9 +454,3 @@ export type IterationBuffers = {
   lengths: number[];
   listRuns: (number[] | null)[];
 };
-
-/**
- * Buffers for walks that nest. A walk takes the set at the current depth and gives it back by
- * stepping the depth down, so a walk that does not nest uses the first set every time.
- */
-export type IterationBufferPool = { walkBuffers: IterationBuffers[]; walkDepth: number };

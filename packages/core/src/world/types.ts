@@ -40,7 +40,7 @@ import type {
   TraitValue,
 } from '../trait/types';
 import type { SpawnPlans } from '../entity/spawn-plan';
-import type { IterationBuffers } from '../view/types';
+import type { ViewBinding } from '../view/types';
 
 export type WorldContext = {
   /** Which sets of traits exist in this world and which one each entity holds. */
@@ -68,8 +68,8 @@ export type WorldContext = {
   /** Inline parameter lists already resolved, as a tree with one level per parameter. */
   inlineQueries: InlineQueryNode;
   queryInstances: (QueryInstance | undefined)[];
-  walkBuffers: IterationBuffers[];
-  walkDepth: number;
+  /** The selections of lists, such as those ordered relations keep. A query keeps its own. */
+  listBindings: ViewBinding[];
   actionInstances: (ActionInstance | undefined)[];
   /** The innermost system running on this world. */
   system: SystemScope | null;

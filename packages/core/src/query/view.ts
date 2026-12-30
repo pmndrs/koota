@@ -9,7 +9,7 @@ import { $internal } from '../internal';
 import { isRelationPair } from '../relation/relation';
 import { hasTargetInPages } from '../relation/target-pages';
 import { getRelationSources } from '../relation/targets';
-import type { Relation, RelationPair } from '../relation/types';
+import type { Relation, RelationPair, RelationSources } from '../relation/types';
 import type { Table } from '../storage/types';
 import { hasTraitMembership } from '../trait/membership';
 import type { ConfigurableTrait, Trait } from '../trait/types';
@@ -22,7 +22,8 @@ import {
   guardWalk,
   observesWalk,
   takeIterationBuffers,
-  walkDetecting,
+  stepsRound,
+  walkEntities,
   walkLists,
 } from '../view/iteration';
 import { createLookup } from '../view/lookup';
@@ -31,7 +32,6 @@ import type {
   Callback,
   EntityComparator,
   EntitySource,
-  IterationBufferPool,
   IterationBuffers,
   Lookup,
   LookupState,
@@ -101,8 +101,8 @@ class View implements QueryView<any> {
   binding: ViewBinding;
   source: EntitySource;
   guard: WalkGuard;
-  pool: IterationBufferPool;
   query: QueryInstance;
+  round: number;
   /**
    * The view's lookup by entity, compiled with the view so that reading it is a plain load. It
    * is a function of the view's own, so a call site that reads one view sees one function. See
@@ -117,8 +117,8 @@ class View implements QueryView<any> {
     this.binding = binding;
     this.source = query.exposed;
     this.guard = query;
-    this.pool = binding;
     this.query = query;
+    this.round = -1;
     this.lookupState = undefined;
     this.get = createLookup(this);
   }
@@ -271,8 +271,8 @@ function walkKernel(
   inner?: Table[][]
 ) {
   if (kernel !== undefined && view instanceof RowView) {
-    const { ctx, binding, pool, query } = view;
-    const buffers = takeIterationBuffers(pool, binding);
+    const { ctx, binding, query } = view;
+    const buffers = takeIterationBuffers(binding);
     // Each is read by its own name, since V8 is slow to read by a name that changes.
     const bound = rows === 'marked' ? buffers.marked : buffers.columns;
     const walk = bound ?? bindKernelWalk(query, binding, buffers, rows);
@@ -289,7 +289,7 @@ function walkKernel(
       endRowWalk(ctx, buffers);
       return view;
     }
-    pool.walkDepth--;
+    binding.walkDepth--;
   }
   return view.each(callback);
 }
@@ -397,8 +397,8 @@ class RowView extends View {
    * tracks changes, goes list by list.
    */
   each(callback: Callback) {
-    const { ctx, binding, pool, query } = this;
-    const buffers = takeIterationBuffers(pool, binding);
+    const { ctx, binding, query } = this;
+    const buffers = takeIterationBuffers(binding);
     const layout = ensureSelectionLayout(query, binding);
     const iterators = buffers.iterators!;
     if (layout.packed && iterators.ranged && binding.untracked === ctx.trackingRevision) {
@@ -434,12 +434,12 @@ class RowView extends View {
  */
 class WorldView extends RowView {
   each(callback: Callback) {
-    const { ctx, binding, pool } = this;
+    const { ctx, binding } = this;
     const { projection } = binding;
     if (projection.length === 0 || !projection.every(isWorldProjection)) {
       return super.each(callback);
     }
-    const buffers = takeIterationBuffers(pool, binding);
+    const buffers = takeIterationBuffers(binding);
     beginDefer(ctx);
     // The walk reads no entity for these arguments, so one step needs no list. It ends itself
     // when the callback throws.
@@ -458,14 +458,11 @@ class WorldView extends RowView {
 class TargetView extends View {
   shape: TargetShape;
   target: Entity;
-  /** The round of this view's last walk. The binding is shared by the views of every target. */
-  round: number;
 
   constructor(ctx: WorldContext, shape: TargetShape, binding: ViewBinding, target: Entity) {
     super(ctx, shape.query, binding);
     this.shape = shape;
     this.target = target;
-    this.round = -1;
   }
 
   sources() {
@@ -526,24 +523,10 @@ class TargetView extends View {
     const { ctx, shape, binding } = this;
     const bucket = this.sources();
     if (bucket.length === 0) return this;
-    const buffers = takeIterationBuffers(this.pool, binding);
-    // The sources that pass are gathered into a list of the walk's buffers, which a walk of one
-    // list of entities leaves unused.
-    const entities = takesEvery(ctx, shape, bucket)
-      ? bucket
-      : gatherPassing(ctx, shape, bucket, (buffers.lists[0] ??= []) as Entity[]);
-    // A round ends when a walk comes round again, which is asked of this view alone. The binding
-    // is handed back as it was, since this walk may be inside one of another target.
+    // As in EntityView, the round belongs to this view and not to the binding.
     const outer = binding.round;
     binding.round = this.round;
-    beginDefer(ctx);
-    if (binding.untracked === ctx.trackingRevision) {
-      // The untracked walk ends itself when the callback throws.
-      buffers.iterators!.each(ctx, entities, entities.length, callback, buffers, binding.stores);
-      endEach(ctx, buffers);
-    } else {
-      walkDetecting(ctx, binding, entities, entities.length, callback, buffers);
-    }
+    walkSources(ctx, shape, binding, bucket, callback);
     this.round = binding.round;
     binding.round = outer;
     return this;
@@ -558,6 +541,24 @@ class TargetView extends View {
     const { ctx, shape, target } = this;
     return ensureTargetView(ctx, shape, binding, target);
   }
+}
+
+/**
+ * The sources that pass are gathered into a list of the walk's buffers, which a walk of one list of
+ * entities leaves unused.
+ */
+/* @inline */ function walkSources(
+  ctx: WorldContext,
+  shape: TargetShape,
+  binding: ViewBinding,
+  bucket: RelationSources,
+  callback: Callback
+) {
+  const buffers = takeIterationBuffers(binding);
+  const entities = takesEvery(ctx, shape, bucket)
+    ? bucket
+    : gatherPassing(ctx, shape, bucket, (buffers.lists[0] ??= []) as Entity[]);
+  walkEntities(ctx, binding, buffers, entities, callback);
 }
 
 function ensureTargetView(
@@ -757,6 +758,45 @@ export function runTargetQuery(
   site.shape = node.shape;
   site.binding = binding;
   return ensureTargetView(ctx, node.shape, binding, target);
+}
+
+/**
+ * Walks the entities of a target at a place in the code that uses the query for nothing else, so
+ * no view is made or looked for. It is no public API.
+ */
+export function createTargetWalk(terms: TargetTerms) {
+  const site: TargetSite = { root: null, system: null, shape: null, binding: null };
+  return (world: World, target: Entity, callback: Callback) => {
+    const ctx = typeof target === 'number' ? world[$internal] : undefined;
+    if (
+      ctx === undefined ||
+      site.root !== ctx.inlineQueries ||
+      site.system !== ctx.system ||
+      stepsRound(ctx, site.binding!)
+    ) {
+      if (ctx === undefined) world.query(...terms(target)).each(callback);
+      else runTargetQuery(ctx, terms, target, site).each(callback);
+      return;
+    }
+    const shape = site.shape!;
+    const bucket = readTargetSources(ctx, shape, target);
+    if (bucket.length !== 0) walkSources(ctx, shape, site.binding!, bucket, callback);
+  };
+}
+
+/** The same for a loop over the entities of a target. The loop goes over a list that holds still. */
+export function createTargetList(terms: TargetTerms) {
+  const site: TargetSite = { root: null, system: null, shape: null, binding: null };
+  return (world: World, target: Entity): readonly Entity[] => {
+    const ctx = typeof target === 'number' ? world[$internal] : undefined;
+    if (ctx === undefined) return [...world.query(...terms(target))];
+    if (site.root !== ctx.inlineQueries || site.system !== ctx.system) {
+      return runTargetQuery(ctx, terms, target, site).toArray();
+    }
+    const shape = site.shape!;
+    const bucket = readTargetSources(ctx, shape, target);
+    return bucket.length === 0 ? bucket : gatherPassing(ctx, shape, bucket, []);
+  };
 }
 
 /** The relation is given when the pair is the only term, which needs no query of its own. */

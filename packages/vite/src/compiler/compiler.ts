@@ -8,7 +8,7 @@ import { createEmitter } from './emitter.ts';
 import { addTrait, callDirectly, convertForEach, readOwnRecords } from './entities.ts';
 import { lookupOwners } from './lookups.ts';
 import { declared, learnDefinitions, readModule } from './module.ts';
-import { compileQuery, compileSelection } from './queries.ts';
+import { compileQuery, compileSelection, walkOrdered } from './queries.ts';
 import { noteCallbackReads, noteReads } from './reads.ts';
 import { compileSpawn, compileSpawnLoop } from './spawns.ts';
 import { queryByTarget } from './targets.ts';
@@ -228,6 +228,7 @@ function compileWalk(
     if (on.tuples) leanElements(c, callback, slots.records);
     if (direct && on.entities) readOwnRecords(c, callback, slots);
     if (owned) noteReads(c, callback, slots, c.inputs);
+    if (on.queries) walkOrdered(c, host, callback, slots);
   }
   // A walk can also run as a loop over columns, off a view kept under a name as well.
   const kernel = on.columns && operation === 'each' ? walkColumns(c, host, call, source) : undefined;
