@@ -250,8 +250,8 @@ catalogs:
       specifier: ^31.3.0
       version: 31.3.0
     math:
-      specifier: 0.0.0-canary-20261224-f8fbddcf
-      version: 0.0.0-canary-20261224-f8fbddcf
+      specifier: ^0.2.0
+      version: 0.2.0
     react:
       specifier: ^19.3.1
       version: 19.3.1
@@ -329,7 +329,7 @@ importers:
         version: link:../packages/publish
       math:
         specifier: 'catalog:'
-        version: 0.0.0-canary-20261224-f8fbddcf
+        version: 0.2.0
     devDependencies:
       '@config/typescript':
         specifier: workspace:*
@@ -360,7 +360,7 @@ importers:
         version: link:../../packages/publish
       math:
         specifier: 'catalog:'
-        version: 0.0.0-canary-20261224-f8fbddcf
+        version: 0.2.0
       three:
         specifier: 'catalog:'
         version: 0.188.0
@@ -388,7 +388,7 @@ importers:
         version: link:../../packages/publish
       math:
         specifier: 'catalog:'
-        version: 0.0.0-canary-20261224-f8fbddcf
+        version: 0.2.0
       react:
         specifier: 'catalog:'
         version: 19.3.1
@@ -446,7 +446,7 @@ importers:
         version: link:../../packages/publish
       math:
         specifier: 'catalog:'
-        version: 0.0.0-canary-20261224-f8fbddcf
+        version: 0.2.0
       react:
         specifier: 'catalog:'
         version: 19.3.1
@@ -560,7 +560,7 @@ importers:
         version: link:../../packages/publish
       math:
         specifier: 'catalog:'
-        version: 0.0.0-canary-20261224-f8fbddcf
+        version: 0.2.0
       three:
         specifier: 'catalog:'
         version: 0.188.0
@@ -640,7 +640,7 @@ importers:
         version: link:../../packages/publish
       math:
         specifier: 'catalog:'
-        version: 0.0.0-canary-20261224-f8fbddcf
+        version: 0.2.0
       react:
         specifier: 'catalog:'
         version: 19.3.1
@@ -2338,8 +2338,8 @@ packages:
   magic-string@1.5.3:
     resolution: {integrity: sha512-0sEF9Kk18C0lziFk/Dkn8b3q4pCSNp19gNJeWY1FfjMFAjIgq/PgGCq9qzwoTRSVNRkR+lNG0lM7wnsncgmB1w==}
 
-  math@0.0.0-canary-20261224-f8fbddcf:
-    resolution: {integrity: sha512-2I66CJnPqgD4wAHpqOBz0r0cJVZKSpd4Jz/UHwWUMAM6BA/eQhxuwsmAg8MOGrZpmeavd/uLn5JYyYY77xkbVw==}
+  math@0.2.0:
+    resolution: {integrity: sha512-RMsD7CsNgZa2v3ZwTMDb+zp36su72rjn8q3AOcbOXoD6CcPjuQgfcwC/3+/fKraP9r2SX6q6PRCq6w4vKDEOIg==}
 
   merge2@1.4.1:
     resolution: {integrity: sha512-8q7VEgMJW4J8tcfVPy8g09NcQwZdbwFEqhe/WZkoIzjn/3TGDwtOCYtXGxA3O8tPzpczCCDgv+P2P5y00ZJOOg==}
@@ -4044,7 +4044,7 @@ snapshots:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  math@0.0.0-canary-20261224-f8fbddcf: {}
+  math@0.2.0: {}
 
   merge2@1.4.1: {}
 
