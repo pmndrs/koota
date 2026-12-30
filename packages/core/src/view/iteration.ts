@@ -11,7 +11,6 @@ import { requiresTrait } from '../query/sources';
 import { readArchetype } from '../query/tables';
 import { emptyTargetPage } from '../relation/target-pages';
 import { readAoS } from '../storage/accessors';
-import { NumericField } from '../storage/numeric';
 import { compileSparseLoop, compileSparseRecord } from '../storage/cursors';
 import { $pages } from '../storage/stores';
 import {
@@ -100,6 +99,8 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   let paged = false;
   let givesRow = false;
   let givesArchetype = false;
+  // Whether every walked trait is read and written through a cursor.
+  let cursored = true;
 
   // Whether each walked trait is only read, in trait order.
   const reads: boolean[] = [];
@@ -158,6 +159,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
 
     // The callback holds the stored value itself and cannot replace it, so there is nothing to
     // write back. A value mutated in place is the same reference, so its snapshot is compared.
+    cursored = false;
     if (packed) {
       table.push(packed.column);
       read.push(packed.read);
@@ -445,6 +447,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   const columnar =
     rowed &&
     requiredTables &&
+    cursored &&
     traits.length > 0 &&
     table.length === traits.length &&
     projection.every(
@@ -471,21 +474,6 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   const span = `var inner = buffers.inner, step = inner === undefined ? limit : 4;
         for (var at = start; at < limit; at += step)
           ${enter('at, at + step < limit ? at + step : limit, tested, inner')}`;
-  // V8 only drops the checks of a loop over a typed column when the column is a constant to it, so
-  // a large table gets a walk of its own. The rows go to the kernel in blocks, since V8 compiles
-  // one long call from inside its loop. A table replaces its typed columns together as it grows,
-  // so one stands for all.
-  const typed = columnar && marks === null ? findTypedField(binding.instances) : undefined;
-  const own = kernelArgs.filter((arg) => arg && !arg.startsWith('kp'));
-  const blocks =
-    typed &&
-    `var walk = limit - start < 256 ? undefined
-          : findTableWalk(kernel, kp${typed.trait}[pg][${typed.key}], [${traits.map((_, j) => `kp${j}`).join(', ')}], pg);
-        for (var at = start; at < limit; at += 1024) {
-          var stop = at + 1024 < limit ? at + 1024 : limit;
-          if (walk === undefined) ${enter('at, stop, tested')}
-          else walk(${[...own, 'at, stop, tested'].join(', ')});
-        }`;
   const columns = (
     name: string,
     find: string,
@@ -493,7 +481,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   ) => `function bind_${name}(buffers, stores) {
     var walked = buffers.binding.written;
     var tested = [];
-    ${traits.map((_, j) => `var kp${j} = stores[${j}][$pages] ?? stores[${j}];`).join(' ')}
+    ${traits.map((_, j) => `var kp${j} = stores[${j}][$pages];`).join(' ')}
     return function ${name}(ctx, kernel, runs) {
       ${begin('plain', '')}
       var first = 0, tests = buffers.tests;
@@ -587,7 +575,6 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     'commitAtomicGlobal',
     '$pages',
     'readRowMarks',
-    'findTableWalk',
     `
   // iterators ${iteratorSerial++}
   ${bind.join('\n  ')}
@@ -595,7 +582,6 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   ${rowed && swaps ? densePooled() : ''}
   ${byPage ? pages : ''}
   ${columnar && marks === null ? columns('columns', '', span) : ''}
-  ${blocks ? columns('typed', '', blocks) : ''}
   ${columnar ? columns('marked', passing, enter('words, n, tested')) : ''}
   return {
     each: function each(ctx, entities, length, callback, buffers, stores) {${each}},
@@ -606,7 +592,6 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     ranged: ${rowed},
     bindPages: ${byPage ? 'bind_pages' : 'undefined'},
     columns: ${columnar && marks === null ? 'bind_columns' : 'undefined'},
-    typed: ${blocks ? 'bind_typed' : 'undefined'},
     marked: ${columnar ? 'bind_marked' : 'undefined'},
   };`
   )(
@@ -625,57 +610,8 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     commitGlobal,
     commitAtomicGlobal,
     $pages,
-    readRowMarks,
-    blocks && createTableWalks(kernelArgs, own)
+    readRowMarks
   ) as ViewIterators;
-}
-
-/** The first field of a walk whose column is typed, by the place of its trait. */
-function findTypedField(instances: TraitInstance[]) {
-  for (let trait = 0; trait < instances.length; trait++) {
-    const schema = instances[trait].schema as Record<string, unknown>;
-    for (const key in schema) {
-      if (schema[key] instanceof NumericField) return { trait, key: JSON.stringify(key) };
-    }
-  }
-}
-
-// Fields of these are written once, where a table writes its own again as it grows. V8 can then
-// take them for constants, and a kernel meets one shape however many tables have a walk.
-class FixedColumns {}
-
-type TableWalk = (...args: unknown[]) => void;
-
-/**
- * Finds the walk a kernel has of one table, which holds the columns and hands them to the kernel.
- * It is made once the table has kept its columns for a while, and goes with them. Each is compiled
- * from a source of its own, since V8 shares what it learned between functions of one source and
- * then takes nothing in them as constant.
- */
-function createTableWalks(kernelArgs: string[], own: string[]) {
-  const kernels = new WeakMap<Callback, WeakMap<object, { count: number; walk?: TableWalk }>>();
-  const columns: string[] = [];
-  const args = kernelArgs
-    .filter(Boolean)
-    .map((arg) => (own.includes(arg) ? `a${own.indexOf(arg)}` : `kp${columns.push(arg) - 1}`));
-  const source = `const [${columns.map((_, k) => `kp${k}`).join(', ')}] = columns;
-    return function walk(${[...own.map((_, i) => `a${i}`), 'from, to, tested'].join(', ')}) {
-      kernel(${args.join(', ')}, from, to, tested);
-    };`;
-  return (kernel: Callback, key: object, pages: object[][], pg: number) => {
-    let walks = kernels.get(kernel);
-    if (walks === undefined) kernels.set(kernel, (walks = new WeakMap()));
-    const kept = walks.get(key);
-    if (kept === undefined) walks.set(key, { count: 0, walk: undefined });
-    else if (kept.walk === undefined && ++kept.count === 64) {
-      const make = compileFunction('kernel', 'columns', `// walk ${iteratorSerial++}\n${source}`);
-      const held = pages.map(({ [pg]: page }) =>
-        Array.isArray(page) ? page : Object.assign(new FixedColumns(), page)
-      );
-      kept.walk = make(kernel, held) as TableWalk;
-    }
-    return kept?.walk;
-  };
 }
 
 /** Publishes a world trait a walk wrote through its cursor. */
@@ -985,7 +921,6 @@ function addIterationBuffers(pool: IterationBufferPool): IterationBuffers {
     denseTracked: undefined,
     paged: undefined,
     columns: undefined,
-    typed: undefined,
     marked: undefined,
     words: new Int32Array(0),
     tests: undefined,
@@ -1048,7 +983,6 @@ function prepareIterationBuffers(buffers: IterationBuffers, binding: ViewBinding
   buffers.denseTracked = undefined;
   buffers.paged = undefined;
   buffers.columns = undefined;
-  buffers.typed = undefined;
   buffers.marked = undefined;
   const cursors = buffers.cursors;
   const prepared = buffers.binding?.traits;

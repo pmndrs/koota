@@ -19,7 +19,7 @@ catalog:
   '@vitejs/plugin-react-swc': ^4.3.3
   directed: ^0.1.6
   jsdom: ^31.3.0
-  math: 0.0.0-canary-20261224-f8fbddcf
+  math: ^0.2.0
   mitata: ^1.0.34
   pixi.js: ^7.4.3
   pixi3d: ^2.5.0

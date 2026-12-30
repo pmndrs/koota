@@ -269,7 +269,7 @@ world.query(Position, Velocity, Mass).each((position, velocity) => {
 
 ### Loops over columns
 
-A walk whose callback only uses the fields of its records runs as a loop over the columns that [`tables()`](../query/introduction.md#whole-tables) hands out. The `move` system above is one. With a few hundred rows or more, the loop is fastest over [typed columns](../trait/introduction.md#typed-numeric-columns) such as `f64(0)`.
+A walk whose callback only uses the fields of its records runs as a loop over the columns that [`tables()`](../query/introduction.md#whole-tables) hands out. The `move` system above is one.
 
 > [!NOTE]
 > The loop runs when every selected trait is in its tables and nobody observes the ones it writes. Any other walk runs the callback, so writes are still reported.

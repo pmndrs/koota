@@ -66,7 +66,7 @@ function readKernel(
     term.type === 'CallExpression' && module.imports.name(term.callee) === 'Global'
       ? module.handed(term)
       : undefined;
-  const places: ({ info: Definition; term: ESTree.Node } | 'self' | 'record' | undefined)[] = [];
+  const places: ({ info: Definition; term: ESTree.Node } | 'self' | undefined)[] = [];
   /** The place of each trait of the walk, which a read by entity looks its trait up in. */
   const held = new Map<Definition, number>();
   for (const term of terms) {
@@ -83,10 +83,6 @@ function readKernel(
       if (held.has(info) || info.storage === 'sparse') return;
       held.set(info, places.length);
       places.push({ info, term });
-    } else if (info.tag === false) {
-      // A trait that stores whole records has one column of them.
-      if (info.storage === 'sparse') return;
-      places.push('record');
     } else if (!info.tag) return;
   }
   if (!held.size || callback.params.length > places.length) return;
@@ -102,7 +98,6 @@ function readKernel(
     edits: [],
     totals: new Map(),
     marked,
-    typed: false,
     tests: new Map(),
     nested: [],
   };
@@ -124,7 +119,6 @@ function readKernel(
     const column = (field: string, size: number | string = 1) => {
       const name = `${prefix}c${place}_${field}`;
       kernel.columns.set(name, { place, field, size });
-      kernel.typed ||= !!info.numeric?.has(field);
       return name;
     };
     /** Notes a use of a field the plugin could not read: an element of it, or -1 for a value. */
@@ -267,13 +261,6 @@ function readKernel(
     }
     kernel.takes.push(`${prefix}p${place}`);
     if (!param) continue;
-    if (at === 'record') {
-      if (!['Identifier', 'ObjectPattern', 'ArrayPattern'].includes(param.type)) return;
-      const from = `${prefix}p${place}[${prefix}row]`;
-      if (param.type === 'Identifier') kernel.taken.push(`${param.name} = ${from}`);
-      else kernel.taken.push({ pattern: param, from });
-      continue;
-    }
     if (at === 'self') {
       if (param.type !== 'Identifier') return;
       self = variables.get(param);
@@ -413,9 +400,7 @@ function readKernel(
     if (!node.argument) kernel.edits.push({ node, text: `continue ${prefix}rows;` });
     return !!node.argument;
   });
-  // A loop over records beats their callback only where it reads a typed column beside them.
-  if (rare || (places.includes('record') && !kernel.typed)) return;
-  return kernel;
+  return rare ? undefined : kernel;
 }
 
 /** A walk inside the rows of another. */
@@ -692,13 +677,7 @@ export function walkColumns(
     const given = [emit.text(term), ...rest.map((value) => JSON.stringify(value))];
     return lift(`${emit.helper('$compiler')}.${question}(${given.join(', ')})`);
   };
-  const each = kernel.nested.length
-    ? 'Nested'
-    : kernel.marked
-      ? 'Marked'
-      : kernel.typed
-        ? 'Typed'
-        : 'Columns';
+  const each = kernel.nested.length ? 'Nested' : kernel.marked ? 'Marked' : 'Columns';
   emit.output.appendLeft(call.start, `${emit.helper('$compiler')}.each${each}(`);
   emit.output.overwrite(callee.object.end, callback.start, ', ');
   if (kernel.tests.size) {

@@ -134,6 +134,16 @@ export function findFirstPassing(
   return undefined;
 }
 
+/** The sources of a target that pass, written into a list from its start. */
+export function gatherTargetSources(
+  ctx: WorldContext,
+  shape: TargetShape,
+  target: Entity,
+  into: Entity[]
+): Entity[] {
+  return gatherPassing(ctx, shape, readTargetSources(ctx, shape, target), into);
+}
+
 /** The sources that pass, written into a list from its start. */
 export function gatherPassing(
   ctx: WorldContext,
