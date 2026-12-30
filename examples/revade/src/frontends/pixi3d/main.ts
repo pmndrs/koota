@@ -1,4 +1,5 @@
 import { fpsActions } from '@examples/fps';
+import { createDevtools } from 'koota/devtools';
 import { Application } from 'pixi.js';
 import { Camera } from 'pixi3d/pixi7';
 import { playerActions } from '../../player/actions';
@@ -28,5 +29,6 @@ attachViews(world, app.stage);
 playerActions(world).spawn();
 attachKeyboard(world, window);
 fpsActions(world).mount(document.body);
+if (import.meta.env.DEV) createDevtools(world);
 
 app.ticker.add(() => renderFrame(world, performance.now()));

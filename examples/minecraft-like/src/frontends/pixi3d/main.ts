@@ -1,4 +1,5 @@
 import { fpsActions } from '@examples/fps';
+import { createDevtools } from 'koota/devtools';
 import { sceneActions } from '../../scene/actions';
 import { createWorld } from '../../world';
 import { attachKeyboard, attachPointer, attachWheel } from '../input';
@@ -29,10 +30,11 @@ if (new URLSearchParams(window.location.search).has('debug')) attachDebug(world,
 sceneActions(world).initialize();
 
 attachKeyboard(world);
-// Picking runs before the swing, which the window starts on the same press.
+// Picking runs before the swing, which the root starts on the same press.
 attachPicking(world, scene.app.view);
 attachPointer(world);
 attachWheel(world);
 fpsActions(world).mount(document.body);
+if (import.meta.env.DEV) createDevtools(world);
 
 scene.app.ticker.add(() => renderFrame(world, performance.now()));
