@@ -1,4 +1,3 @@
-import { MAX_RADIUS, SPEED } from '../../bodies/config';
 import { getMaxPixelRatio, viewHeight } from '../viewport';
 import shader from './bodies.wgsl?raw';
 
@@ -20,26 +19,15 @@ export async function createRenderer(
     vertex: {
       module,
       entryPoint: 'vertex',
-      constants: {
-        radiusScale: MAX_RADIUS / 1.5 / 60,
-        speedScale: Math.sqrt(SPEED) / 8,
-        repulsorStart: maxBodies,
-      },
       buffers: [
         {
-          arrayStride: 8,
+          arrayStride: 24,
           stepMode: 'instance',
-          attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x2' }],
-        },
-        {
-          arrayStride: 8,
-          stepMode: 'instance',
-          attributes: [{ shaderLocation: 1, offset: 0, format: 'float32x2' }],
-        },
-        {
-          arrayStride: 4,
-          stepMode: 'instance',
-          attributes: [{ shaderLocation: 2, offset: 0, format: 'float32' }],
+          attributes: [
+            { shaderLocation: 0, offset: 0, format: 'float32x2' }, // Position
+            { shaderLocation: 1, offset: 8, format: 'float32' }, // Radius
+            { shaderLocation: 2, offset: 12, format: 'float32x3' }, // Color
+          ],
         },
       ],
     },
@@ -47,13 +35,12 @@ export async function createRenderer(
     multisample: { count: 4 },
   });
 
-  const usage = GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST;
-  // Repulsors occupy a separate range so a count change leaves their first instance fixed.
-  const maxRepulsors = 200;
-  const capacity = maxBodies + maxRepulsors;
-  const positions = device.createBuffer({ size: capacity * 8, usage });
-  const velocities = device.createBuffer({ size: capacity * 8, usage });
-  const radii = device.createBuffer({ size: capacity * 4, usage });
+  // Leaves room for 200 repulsors.
+  const data = new Float32Array((maxBodies + 200) * 6);
+  const instances = device.createBuffer({
+    size: data.byteLength,
+    usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+  });
   const view = device.createBuffer({
     size: 8,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -92,13 +79,9 @@ export async function createRenderer(
     device,
     context,
     pipeline,
-    positions,
-    velocities,
-    radii,
-    maxBodies,
-    maxRepulsors,
-    bodyCount: 0,
-    repulsorCount: 0,
+    data,
+    instances,
+    count: 0,
     camera,
     targetFormat,
     get targetView() {

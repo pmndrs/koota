@@ -2,7 +2,6 @@ import { fpsActions } from '@examples/fps';
 import { bodyActions } from '../../bodies/actions';
 import { createWorld } from '../../world';
 import { attachPointer } from '../pointer';
-import { viewHeight } from '../viewport';
 import { mountControls } from './controls';
 import { createRenderer } from './renderer';
 import { renderFrame } from './schedule';
@@ -21,7 +20,7 @@ async function main() {
 
   const app = document.getElementById('app')!;
   app.append(canvas);
-  const detachPointer = attachPointer(world, canvas, viewHeight);
+  const detachPointer = attachPointer(world, canvas);
   mountControls(world, app, maxBodies);
   fpsActions(world).mount(app);
 

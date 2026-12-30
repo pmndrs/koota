@@ -6,10 +6,9 @@ import { NBody } from './n-body';
 
 export function App({ world }: { world: World }) {
   useEffect(() => {
-    const center = bodyActions(world).initialize();
-    return () => {
-      if (center.isAlive()) center.destroy();
-    };
+    const { initialize, clear } = bodyActions(world);
+    initialize();
+    return clear;
   }, [world]);
 
   return (

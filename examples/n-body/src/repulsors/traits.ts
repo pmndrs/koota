@@ -1,3 +1,4 @@
 import { trait } from 'koota';
 
-export const Repulse = trait({ force: 0, decay: 0, delay: 0 });
+// Delay is in seconds. Decay is the share of the force and the radius lost per second after it.
+export const Repulsor = trait({ force: 0, decay: 0, delay: 0 });

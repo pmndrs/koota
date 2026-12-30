@@ -2,9 +2,9 @@ import { fpsActions } from '@examples/fps';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useActions, useWorld } from 'koota/react';
 import { useEffect, useLayoutEffect, useSyncExternalStore } from 'react';
-import { BODY_COUNT, MAX_RADIUS } from '../../bodies/config';
+import { BODY_COUNT } from '../../bodies/config';
 import { attachPointer } from '../pointer';
-import { getMaxPixelRatio } from '../viewport';
+import { getMaxPixelRatio, viewHeight } from '../viewport';
 import { meshActions } from '../three/actions';
 import { renderFrame } from './schedule';
 
@@ -14,7 +14,6 @@ function onWindowResize(notify: () => void) {
 }
 
 export function NBody() {
-  const frustumSize = 7000;
   const fps = useActions(fpsActions);
   const maxDpr = useSyncExternalStore(onWindowResize, () =>
     getMaxPixelRatio(window.innerWidth, window.innerHeight)
@@ -36,27 +35,27 @@ export function NBody() {
         position: [0, 0, 100],
       }}
     >
-      <CameraZoom frustumSize={frustumSize} />
-      <PointerInput frustumSize={frustumSize} />
+      <CameraZoom />
+      <PointerInput />
       <Bodies />
     </Canvas>
   );
 }
 
-function CameraZoom({ frustumSize }: { frustumSize: number }) {
+function CameraZoom() {
   const camera = useThree((state) => state.camera);
   const height = useThree((state) => state.size.height);
   useLayoutEffect(() => {
-    camera.zoom = height / frustumSize;
+    camera.zoom = height / viewHeight;
     camera.updateProjectionMatrix();
-  }, [camera, height, frustumSize]);
+  }, [camera, height]);
   return null;
 }
 
-function PointerInput({ frustumSize }: { frustumSize: number }) {
+function PointerInput() {
   const world = useWorld();
   const canvas = useThree((state) => state.gl.domElement);
-  useEffect(() => attachPointer(world, canvas, frustumSize), [world, canvas, frustumSize]);
+  useEffect(() => attachPointer(world, canvas), [world, canvas]);
   return null;
 }
 
@@ -67,8 +66,8 @@ function Bodies() {
   useFrame(() => renderFrame(world, performance.now()));
 
   return (
-    <instancedMesh ref={setMesh} args={[undefined, undefined, BODY_COUNT + 500]}>
-      <circleGeometry args={[MAX_RADIUS / 1.5, 12]} />
+    <instancedMesh ref={setMesh} args={[undefined, undefined, BODY_COUNT + 200]}>
+      <circleGeometry args={[1, 12]} />
       <meshBasicMaterial />
     </instancedMesh>
   );
