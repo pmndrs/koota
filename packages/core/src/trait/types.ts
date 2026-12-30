@@ -174,6 +174,10 @@ export type TraitContext<S extends Schema = any> = Readonly<TraitAccessors<S>> &
   kind: TraitKind;
   /** The trait tracks identifier presence. Keys live in the world-local identifier index. */
   identifier: Identifier | undefined;
+  /** The tag a living entity holds once it has lost this trait, made when a Removed first names it. */
+  loss: Trait | undefined;
+  /** For such a tag, the trait whose loss it records. */
+  lossOf: Trait | undefined;
 };
 
 export type Trait<TSchema extends Schema = any> = {
@@ -290,6 +294,10 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   addedStamps: Stamps | null;
   /** When each holder last gained or wrote the trait. Kept while a Changed query reads it. */
   changedStamps: Stamps | null;
+  /** The instance of the trait's loss tag while a Removed query of this world reads it. */
+  loss: TraitInstance | null;
+  /** For a loss tag, the instance of the trait whose loss it records. */
+  lossOf: TraitInstance | null;
   generationId: number;
   /** Its edge in the archetype graph. */
   edge: number;

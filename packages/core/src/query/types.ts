@@ -29,12 +29,15 @@ import type {
 import type { WorldContext } from '../world/types';
 import type { $modifier, $parameters, $query } from './query';
 
-/** A tracking reader returned by createAdded or createChanged. */
-export type TrackingModifierFactory<Type extends 'added' | 'changed'> = {
+/**
+ * A tracking reader returned by createAdded, createChanged or createRemoved. A Removed term takes
+ * plain traits and selects no data, since the entity no longer holds them.
+ */
+export type TrackingModifierFactory<Type extends 'added' | 'changed' | 'removed'> = {
   readonly meta?: DefinitionMeta;
-  <T extends (TraitInput | RelationPair)[]>(
+  <T extends (Type extends 'removed' ? TraitInput[] : (TraitInput | RelationPair)[])>(
     ...inputs: T
-  ): Modifier<ExtractModifierTraits<T>, `${Type}-${number}`>;
+  ): Modifier<Type extends 'removed' ? [] : ExtractModifierTraits<T>, `${Type}-${number}`>;
 };
 
 export type QueryModifier = (...components: Trait[]) => Modifier;
@@ -256,7 +259,10 @@ export type ValueFilter = { instance: TraitInstance; test: (eid: number) => bool
 export type OrParameter =
   | TraitInput
   | RelationPair
-  | Modifier<Trait[], 'or' | 'not' | 'where' | `added-${number}` | `changed-${number}`>;
+  | Modifier<
+      Trait[],
+      'or' | 'not' | 'where' | `added-${number}` | `changed-${number}` | `removed-${number}`
+    >;
 
 /** Or modifier that can contain both traits and nested modifiers */
 export type OrModifier<T extends OrParameter[] = OrParameter[]> = Modifier<
@@ -302,6 +308,12 @@ export type TrackingGroup = {
    * has no trait bits.
    */
   pairs: ResolvedRelationFilter[] | null;
+  /**
+   * The read count the group reads from. Added and Changed start at 0, below every stamp, so a
+   * new reader is offered what its entities already hold. Removed starts at the count its reader
+   * was created at, since a loss from before then is not its to report.
+   */
+  from: number;
 };
 
 export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {

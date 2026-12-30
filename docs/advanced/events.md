@@ -78,6 +78,22 @@ function disposeMeshes(world) {
 > [!NOTE]
 > Copy what you need inside the hook. The entity can be gone by the time the list is read.
 
+A [`Removed`](query-modifiers.md#removed) query reports which living entities lost a trait, without its value. To read the value there, keep it on the entity from the hook.
+
+```js
+const LastPosition = trait({ x: 0, y: 0 })
+
+// The hook copies the value as the trait leaves
+world.onRemove(Position, (entity) => {
+  entity.upsert(LastPosition, entity.get(Position))
+})
+
+// A system reads it beside the removal
+world.query(LastPosition, Removed(Position)).each((last) => {
+  leaveTrail(last.x, last.y)
+})
+```
+
 ## Per-entity events
 
 The same hooks exist on entities and subscribe to only that entity's events.

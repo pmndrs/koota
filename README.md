@@ -844,7 +844,7 @@ Both filter nothing and work in any query. A row is unique only within its table
 
 ### Tracking modifiers
 
-Tracking modifiers report changes since their query last ran. `Added` and `Changed` start with current matches. A query only returns what an entity has now, so removals are read from [`onRemove`](#reading-removed-data) instead.
+Tracking modifiers report changes since their query last ran. `Added` and `Changed` start with current matches, and `Removed` starts empty.
 
 #### Added
 
@@ -902,6 +902,38 @@ const eitherChanged = world.query(Or(Changed(Position), Changed(Velocity)))
 
 // After running the query, the Changed modifier is reset
 ```
+
+#### Removed
+
+`Removed` tracks the living entities that have lost the specified traits since the last time the query was run and do not hold them now. The value is gone, so it reports the entity and hands the walk nothing. Create a separate modifier for each independent reader.
+
+When multiple traits are passed to `Removed` it uses logical `AND`. Only entities where **all** specified traits have been removed will be returned.
+
+```js
+import { createChanged, createRemoved } from 'koota'
+
+const Changed = createChanged()
+const Removed = createRemoved()
+
+// Track entities that lost the IsHighlighted tag
+const dimmed = world.query(Removed(IsHighlighted))
+
+// Follow a tag in both directions to keep what is drawn in step with it
+world.query(Mesh, Self, Or(Changed(IsHighlighted), Removed(IsHighlighted))).each((mesh, entity) => {
+  mesh.setHighlighted(entity.has(IsHighlighted))
+})
+
+// Track entities where BOTH Position AND Velocity were removed
+const stopped = world.query(Removed(Position, Velocity))
+
+// After running the query, the Removed modifier is reset
+```
+
+> 👉 **Note**<br>
+>
+> - A `Removed` query starts empty and reports the removals that follow its first run.
+> - A destroyed entity is never reported, and neither is a trait that was added back before the query ran.
+> - `Removed` takes plain traits. For a relation, an identifier or a machine, or to read the value that was removed, use [`onRemove`](#reading-removed-data).
 
 ### Query lifecycle
 
@@ -1050,6 +1082,22 @@ function disposeMeshes(world) {
 
 > 👉 **Note**<br>
 > Copy what you need inside the hook. The entity can be gone by the time the list is read.
+
+A [`Removed`](#removed) query reports which living entities lost a trait, without its value. To read the value there, keep it on the entity from the hook.
+
+```js
+const LastPosition = trait({ x: 0, y: 0 })
+
+// The hook copies the value as the trait leaves
+world.onRemove(Position, (entity) => {
+  entity.upsert(LastPosition, entity.get(Position))
+})
+
+// A system reads it beside the removal
+world.query(LastPosition, Removed(Position)).each((last) => {
+  leaveTrail(last.x, last.y)
+})
+```
 
 ### Query views
 

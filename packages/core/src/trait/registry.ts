@@ -67,6 +67,8 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
     removesMark: 0,
     addedStamps: null,
     changedStamps: null,
+    loss: null,
+    lossOf: null,
     generationId,
     edge: generationId * 31 + (slot % 31),
     quiet: true,

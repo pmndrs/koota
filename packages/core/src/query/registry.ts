@@ -506,6 +506,10 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
     leaveList(getQueryList(query, instance), query, i, instance, false);
     endUnreadStamps(instance);
     syncTraitQuiet(instance);
+    // A loss tag nobody reads is no longer handed out.
+    if (instance.lossOf !== null && instance.trackingQueries.length === 0) {
+      instance.lossOf.loss = null;
+    }
   }
   const filters = query.filters?.pairs ?? [];
   for (let k = 0; k < filters.length; k++) {

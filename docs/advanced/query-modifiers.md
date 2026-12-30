@@ -175,7 +175,7 @@ world.query(R(Global(Time)), Self).each((time, entity) => {})
 > - Next to other parameters, `Global` only decides whether a walk runs and what it is handed. The entities are the ones the other parameters match, so `length`, `first`, `onEnter` and `onExit` do not depend on it.
 > - In `each`, a bare `Global` gives you the world's own value, which you can write like any other trait in the walk. A write lands at once and raises one change event for the world trait when the walk ends.
 > - `tables` accepts `R(Global(T))` and throws for a bare `Global(T)`. A world tag wrapped in `R(Global(T))` still acts as a switch.
-> - `Or`, `Added` and `Changed` test entities, so `Global` and `Not(Global(T))` inside them throw in development. Pass them to the query as their own terms.
+> - `Or`, `Added`, `Changed` and `Removed` test entities, so `Global` and `Not(Global(T))` inside them throw in development. Pass them to the query as their own terms.
 
 ## Read
 
@@ -294,7 +294,7 @@ world.query(Added(Position)).length // 1
 world.query(Added(Position)).length // 0
 ```
 
-On their first run, `Added` and `Changed` report every current match. A query only returns what an entity has now, so removals are read from [`onRemove`](events.md#reading-removed-data) instead.
+On their first run, `Added` and `Changed` report every current match. `Removed` starts empty.
 
 ### Added
 
@@ -353,9 +353,41 @@ const eitherChanged = world.query(Or(Changed(Position), Changed(Velocity)))
 // After running the query, the Changed modifier is reset
 ```
 
+### Removed
+
+`Removed` tracks the living entities that have lost the specified traits since the last time the query was run and do not hold them now. The value is gone, so it reports the entity and hands the walk nothing. Create a separate modifier for each independent reader.
+
+When multiple traits are passed to `Removed` it uses logical `AND`. Only entities where **all** specified traits have been removed will be returned.
+
+```js
+import { createChanged, createRemoved } from 'koota'
+
+const Changed = createChanged()
+const Removed = createRemoved()
+
+// Track entities that lost the IsHighlighted tag
+const dimmed = world.query(Removed(IsHighlighted))
+
+// Follow a tag in both directions to keep what is drawn in step with it
+world.query(Mesh, Self, Or(Changed(IsHighlighted), Removed(IsHighlighted))).each((mesh, entity) => {
+  mesh.setHighlighted(entity.has(IsHighlighted))
+})
+
+// Track entities where BOTH Position AND Velocity were removed
+const stopped = world.query(Removed(Position, Velocity))
+
+// After running the query, the Removed modifier is reset
+```
+
+> [!NOTE]
+>
+> - A `Removed` query starts empty and reports the removals that follow its first run.
+> - A destroyed entity is never reported, and neither is a trait that was added back before the query ran.
+> - `Removed` takes plain traits. For a relation, an identifier or a machine, or to read the value that was removed, use [`onRemove`](events.md#reading-removed-data).
+
 ### Tracking relation pairs
 
-Tracking modifiers accept relation pairs to track one target.
+`Added` and `Changed` accept relation pairs to track one target.
 
 ```js
 const parent = world.spawn()
