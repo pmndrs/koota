@@ -20,9 +20,14 @@ interface Circle {
   x: number;
   y: number;
   radius: number;
+  /** How far what is written below it reaches under it. */
+  foot: number;
 }
 
-/** The way of a link from the rim of one node to that of another, as a frontend draws it. */
+/**
+ * The way of a link from the rim of one node to that of another, as a frontend draws it. Below a node
+ * it keeps clear of what is written there.
+ */
 function traceLink(from: Circle, to: Circle, bend: number) {
   if (from === to) {
     const [x, y] = [from.x + from.radius, from.y];
@@ -32,8 +37,11 @@ function traceLink(from: Circle, to: Circle, bend: number) {
   }
   const [dx, dy] = [to.x - from.x, to.y - from.y];
   const length = Math.hypot(dx, dy) || 1;
-  const [x0, x3] = [from.x + (dx / length) * from.radius, to.x - (dx / length) * to.radius];
-  const [y0, y3] = [from.y + (dy / length) * from.radius, to.y - (dy / length) * to.radius];
+  let [x0, x3] = [from.x + (dx / length) * from.radius, to.x - (dx / length) * to.radius];
+  let [y0, y3] = [from.y + (dy / length) * from.radius, to.y - (dy / length) * to.radius];
+  const [fromEnd, toEnd] = [from, to].map(({ y, radius, foot }) => y + radius + foot);
+  if (y3 > fromEnd) [x0, y0] = [from.x, fromEnd];
+  else if (y0 > toEnd) [x3, y3] = [to.x, toEnd];
   const reach = Math.max(Math.abs(y3 - y0) / 2, 16) * (y3 < y0 ? -1 : 1);
   const [a, d] = [x0 + bend * 0.4, x3 + bend * 0.4];
   return { x: [a, a + bend, d + bend, d], y: [y0, y0 + reach, y3 - reach, y3] };
@@ -89,6 +97,7 @@ function createPoints() {
 interface Surroundings {
   circles: Circle[];
   points: ReturnType<typeof createPoints>;
+  /** Those of the nodes, and then those of the links that have a place. */
   labels: Box[];
 }
 
@@ -101,11 +110,15 @@ export const placeLabels = system((world) => {
   if (world.get(world.queryFirst(Graph)!, Graph)!.leads !== 'down') return;
   const circles = new Map<Entity, Circle>();
   const parts = new Map<number, Surroundings>();
-  world.query(Self, R(Node, Place, Part)).each((node, { height }, { x, y }, { value: part }) => {
-    const circle = { x, y, radius: height / 2 };
+  world.query(Self, R(Node, Place, Part)).each((node, size, { x, y }, { value: part }) => {
+    const { width, height, foot } = size;
+    const circle = { x, y: y - foot / 2, radius: (height - foot) / 2, foot };
     circles.set(node, circle);
     if (!parts.has(part)) parts.set(part, { circles: [], points: createPoints(), labels: [] });
-    parts.get(part)!.circles.push(circle);
+    const { circles: others, labels } = parts.get(part)!;
+    others.push(circle);
+    const bottom = y + height / 2;
+    labels.push({ left: x - width / 2, top: bottom - foot, right: x + width / 2, bottom });
   });
 
   const links = world.query(Label, LeadsFrom('*'), LeadsTo('*')).map((link) => {

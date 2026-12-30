@@ -165,14 +165,17 @@ export const placeNodes = system((world) => {
   }
   for (const rank of [...down, ...up]) pull(rank, 'both');
 
-  // A rank is as high as the highest node of the part in it.
+  // The nodes of a rank are in line, whatever is written below them. It is as high as they need.
+  const nodes = world.query(R(Node));
   const depths = new Map<number, number>();
   for (const rank of rows) {
     for (const [part, row] of rank) {
       const start = depths.get(part) ?? 0;
-      const size = Math.max(...row.map((node) => slots.get(node)[height]));
-      for (const node of row) slots.get(node).y = start + size / 2;
-      depths.set(part, start + size + rankGap);
+      const feet = row.map((node) => nodes.get(node).foot);
+      const halves = row.map((node, i) => (slots.get(node)[height] - feet[i]) / 2);
+      const middle = start + Math.max(...halves);
+      row.forEach((node, i) => (slots.get(node).y = middle + feet[i] / 2));
+      depths.set(part, middle + Math.max(...halves.map((half, i) => half + feet[i])) + rankGap);
     }
   }
   if (leads === 'down') return;

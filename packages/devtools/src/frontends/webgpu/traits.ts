@@ -21,8 +21,9 @@ export const Timing = trait({ value: f32([0, 0, 0, 0]) });
 
 /** A node that is a circle: one entity, or a group of them that cannot be told apart. */
 export const Circle = trait(() => ({
-  radius: 0,
   label: '',
+  /** What is written below it. */
+  lines: [] as string[],
   /** What is told of it while the mouse is on it. */
   title: '',
   detail: '',

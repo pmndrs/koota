@@ -17,8 +17,8 @@ import { EntityList } from './entity-list';
 interface EntityPickerProps {
   anchor: Element;
   title: Live<string>;
-  /** Icons at the right edge of the title. */
-  actions?: Child;
+  /** What the entities have in common, above the search. */
+  about?: Child;
   entities: () => Entity[];
   onSelect: (entity: Entity) => void;
   onBack?: () => void;
@@ -29,7 +29,7 @@ interface EntityPickerProps {
 
 /** Picks one of many entities. */
 export function EntityPicker(props: EntityPickerProps): undefined {
-  const { entities, onSelect, isAside, ...picker } = props;
+  const { about, entities, onSelect, isAside, ...picker } = props;
   const world = getAppWorld();
   const text = createState('');
   const getMatches = derive(
@@ -40,17 +40,15 @@ export function EntityPicker(props: EntityPickerProps): undefined {
   const list = () => EntityList({ entities: getMatches, onSelect });
 
   if (!isAside || !getIsSplit()) {
-    return Picker({ ...picker, isCentered: isAside }, search, ScrollArea({}, list));
+    return Picker({ ...picker, isCentered: isAside }, about, search, ScrollArea({}, list));
   }
   return Aside(() => [
     PageHeader(
       {},
       CutText(picker.title),
-      PageActions(
-        picker.actions,
-        Button({ icon: true, tooltip: 'Close', onclick: picker.onClose }, ClearIcon())
-      )
+      PageActions(Button({ icon: true, tooltip: 'Close', onclick: picker.onClose }, ClearIcon()))
     ),
+    about,
     search,
     PageBody({ keptAs: 'aside' }, list),
   ]);

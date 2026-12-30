@@ -1,5 +1,5 @@
 import type { ArchetypeStep } from '../../../archetypes/archetype-steps';
-import { getArchetypeTraits } from '../../../archetypes/archetypes';
+import { type Archetype, getArchetypeTraits } from '../../../archetypes/archetypes';
 import { ShowsArchetype } from '../../../navigation/traits';
 import { getTraitName } from '../../../traits/trait-info';
 import { followPicked, getNavigation } from '../navigation';
@@ -23,6 +23,8 @@ interface ArchetypeRowProps {
   isPassthrough?: () => boolean;
   /** What to end with in place of the count. */
   end?: Child;
+  /** Opens the page of the archetype, for a row that has more to do then. */
+  onOpen?: (archetype: Archetype) => void;
 }
 
 /** An archetype in any list: where it hangs below the others, the traits it adds and a count. */
@@ -30,7 +32,7 @@ export function ArchetypeRow(props: ArchetypeRowProps): HTMLElement {
   const { node, place, tables, isPassthrough = () => false } = props;
   const { archetype, names, children } = node;
   const { count = () => archetype?.entities.length ?? 0, isFilled = () => count() > 0 } = props;
-  const { openArchetype } = getNavigation();
+  const { onOpen = getNavigation().openArchetype } = props;
   const picked = followPicked(ShowsArchetype);
   // No archetype that an entity is in has this id.
   const id = archetype?.id ?? 0;
@@ -45,7 +47,7 @@ export function ArchetypeRow(props: ArchetypeRowProps): HTMLElement {
         title,
         'aria-label': () =>
           `${title}, ${isPassthrough() ? 'passthru' : formatAmount(count(), 'row')}`,
-        onclick: () => openArchetype(archetype),
+        onclick: () => onOpen(archetype),
       }),
     },
     Branch({

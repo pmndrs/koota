@@ -12,6 +12,7 @@ import {
   Room,
   View,
 } from '../../graph/traits';
+import { readCircle } from './circles';
 import { getPlace, getView, slideTime } from './motion';
 import { Circle, HoldHeader, LastRoom, Marker, Renderer, Slide, Timing, ViewSlide } from './traits';
 
@@ -139,8 +140,8 @@ export const placeMarker = system((world, now: number) => {
     if (!marker) return;
     if (node === undefined || !world.has(node, Circle)) return void (marker.hidden = true);
     const { x, y } = getPlace(world, node, now);
-    const { radius } = world.get(node, Circle)!;
-    const top = view.y + y * view.scale;
+    const { middle, radius } = readCircle(world, node);
+    const top = view.y + (y + middle) * view.scale;
     marker.hidden = false;
     marker.dataset.above = String(top > room.height / 2);
     marker.style.setProperty('--x', `${view.x + x * view.scale}px`);

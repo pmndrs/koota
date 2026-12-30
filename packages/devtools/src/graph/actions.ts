@@ -37,6 +37,8 @@ export interface NodeDraft {
   id: string;
   width: number;
   height: number;
+  /** How much of the height is for what is written below it. */
+  foot?: number;
   /** How large it is while folded, if it can unfold. */
   folded?: { width: number; height: number };
   /** What it stands for, as a trait with its value. */
@@ -116,7 +118,7 @@ export const graphActions = createActions((world) => {
         }
         const last = world.get(node, Node)!;
         if (last.width !== width || last.height !== height) isResized = true;
-        world.set(node, Node, { width, height, order });
+        world.set(node, Node, { width, height, foot: draft.foot ?? 0, order });
         const slot = world.get(node, Slot)!;
         const folded = draft.folded ?? { width, height };
         if (slot.width !== folded.width || slot.height !== folded.height) isOther = true;

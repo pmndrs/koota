@@ -12,6 +12,6 @@ export function formatPercent(part: number) {
 }
 
 /** A count with what it counts, as in 1 row and 25 rows. */
-export function formatAmount(count: number, one: string) {
-  return `${formatCount(count)} ${one}${count === 1 ? '' : 's'}`;
+export function formatAmount(count: number, one: string, many = `${one}s`) {
+  return `${formatCount(count)} ${count === 1 ? one : many}`;
 }

@@ -1,5 +1,5 @@
 import type { Entity } from '@koota/core';
-import { getArchetypeName } from '../../../archetypes/archetypes';
+import { joinArchetypes } from '../../../archetypes/archetype-steps';
 import { membershipRevision } from '../../../changes/revision';
 import { getEntityInfo } from '../../../entities/entity-info';
 import type { LinkDraft, NodeDraft } from '../../../graph/actions';
@@ -12,22 +12,24 @@ import {
   type RelationRecord,
 } from '../../../relations/relation-graph';
 import { getTraitName } from '../../../traits/trait-info';
-import { getRadius, makeRoomForLabels } from '../../webgpu/circles';
+import { makeRoomForLabels, measureCircle, wrapWords } from '../../webgpu/circles';
 import { Circle } from '../../webgpu/traits';
 import { followVersion } from '../app-data';
 import { getAppWorld } from '../app-world';
+import { ArchetypeRow } from '../archetypes/archetype-row';
+import { createExpandedTables } from '../archetypes/expanded-tables';
 import { EntityPicker } from '../entities/entity-picker';
 import { type GraphDraft, GraphView } from '../graph/graph-view';
 import { NodeCard } from '../graph/node-card';
 import { followPicked, getNavigation } from '../navigation';
 import { followPointed, getDevtools } from '../panel';
-import { Button } from '../ui/button';
-import { formatCount } from '../ui/format-count';
-import { OpenIcon } from '../ui/icons';
+import { formatAmount, formatCount } from '../ui/format-count';
 import { getIsSplit } from '../ui/pane';
 import { createState, derive, type State } from '../ui/refresh';
 import { Empty } from '../ui/row';
 import { type Child, onLeave, when } from '../ui/view';
+
+const formatEntities = (entities: Entity[]) => formatAmount(entities.length, 'entity', 'entities');
 
 function findNodeId({ nodes }: EntityGraph, entity: Entity | undefined): string | undefined {
   if (entity === undefined) return undefined;
@@ -57,6 +59,7 @@ export function RelationGraph({ relations, names, picked }: RelationGraphProps):
   const shown = followPicked(ShowsEntity);
   /** The node whose entities are listed, with an element that lies over it. */
   const open = createState<{ id: string; anchor: Element } | null>(null);
+  const tables = createExpandedTables('group-traits');
 
   let detail: number | undefined;
   const getVersion = followVersion(world, membershipRevision);
@@ -87,18 +90,20 @@ export function RelationGraph({ relations, names, picked }: RelationGraphProps):
         })
       );
       const nodes = graph.nodes.map((node): NodeDraft => {
-        const { id, archetype, traits, entities, entity, pinned } = node;
-        const radius = getRadius(entities.length);
+        const { id, traits, entities, entity, pinned } = node;
         const info = entity !== null && getEntityInfo(world, entity);
+        const names = traits.length > 0 ? traits.map(getTraitName) : ['No', 'other', 'traits'];
+        const lines = wrapWords(info ? info.label.split(' ') : names);
         const about = Circle({
-          radius,
-          label: info ? (info.isWorld ? 'W' : String(info.id)) : formatCount(entities.length),
-          title: info ? info.label : getArchetypeName(archetype),
-          detail: traits.map(getTraitName).join(', ') || 'No other traits',
+          // A number is always a count.
+          label: info ? (info.isWorld ? 'W' : '') : formatCount(entities.length),
+          lines,
+          title: info ? info.label : formatEntities(entities),
+          detail: names.join(' '),
           entity: entity ?? undefined,
           isPinned: pinned,
         });
-        const size = { width: 2 * radius, height: 2 * radius };
+        const size = measureCircle(entities.length, lines);
         const marks = { isPointed: id === pointedId, isPicked: id === pickedId };
         // Groups stand for many entities and linger, so that churn in them never moves the graph.
         // The coming and going of a single one is information.
@@ -144,7 +149,12 @@ export function RelationGraph({ relations, names, picked }: RelationGraphProps):
       () => getGraph().detail,
       () =>
         GraphView(
-          { draft: getDraft, layout: { margin: 14 }, onPick: pickNode, card: NodeCard() },
+          {
+            draft: getDraft,
+            layout: { margin: 14, rankGap: 48 },
+            onPick: pickNode,
+            card: NodeCard(),
+          },
           () => Empty(() => (relations().length === 0 ? 'No relations' : 'No relations in use'))
         )
     ),
@@ -160,17 +170,16 @@ export function RelationGraph({ relations, names, picked }: RelationGraphProps):
         EntityPicker({
           isAside: true,
           anchor: open()!.anchor,
-          title: () => getArchetypeName(getOpenNode()!.archetype),
-          actions: Button(
-            {
-              icon: true,
-              tooltip: 'Open archetype',
-              onclick: () => {
-                const { archetype } = getOpenNode()!;
-                leaveFor(() => openArchetype(archetype));
-              },
-            },
-            OpenIcon()
+          title: () => formatEntities(getOpenNode()!.entities),
+          about: when(
+            () => getOpenNode()?.archetype,
+            (archetype) =>
+              ArchetypeRow({
+                node: joinArchetypes(world, [archetype])[0],
+                place: null,
+                tables,
+                onOpen: (archetype) => leaveFor(() => openArchetype(archetype)),
+              })
           ),
           entities: () => getOpenNode()!.entities,
           onClose: () => open.set(null),

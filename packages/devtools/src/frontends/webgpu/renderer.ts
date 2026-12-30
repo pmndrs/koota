@@ -98,7 +98,7 @@ async function prepare(canvas: HTMLCanvasElement, device: GPUDevice) {
     });
 
   const getColor = createColors(canvas);
-  const links = createInstances(12);
+  const links = createInstances(14);
   const quads = createInstances(14);
 
   const addQuad = (
@@ -143,6 +143,7 @@ async function prepare(canvas: HTMLCanvasElement, device: GPUDevice) {
       start?: [number, number];
       end?: [number, number];
       radii?: [number, number];
+      feet?: [number, number];
       bend?: number;
       color: string;
       width: number;
@@ -151,10 +152,10 @@ async function prepare(canvas: HTMLCanvasElement, device: GPUDevice) {
       const { floats, integers, start } = links.add();
       integers.set(link.ends, start);
       floats.set([...(link.start ?? [0, 0]), ...(link.end ?? [0, 0])], start + 2);
-      floats.set([...(link.radii ?? [0, 0]), link.bend ?? 0], start + 6);
-      integers[start + 9] = getColor(link.color);
-      floats[start + 10] = link.width;
-      integers[start + 11] = Number(link.isDashed ?? false);
+      floats.set([...(link.radii ?? [0, 0]), ...(link.feet ?? [0, 0]), link.bend ?? 0], start + 6);
+      integers[start + 11] = getColor(link.color);
+      floats[start + 12] = link.width;
+      integers[start + 13] = Number(link.isDashed ?? false);
     },
 
     addBox(anchor: Anchor, box: readonly [number, number, number, number], style: BoxStyle) {

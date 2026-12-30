@@ -2,6 +2,7 @@ import type { Entity, World } from '@koota/core';
 import { graphActions } from '../../graph/actions';
 import { Graph, IsFitted, IsHovered, IsPreviewed, Node } from '../../graph/traits';
 import { cardBox } from './cards';
+import { isOnCircle } from './circles';
 import { getPlace, getView } from './motion';
 import { Card, Circle, HoldHeader, Slide } from './traits';
 
@@ -27,7 +28,7 @@ function findNode(world: World, left: number, top: number) {
     const place = getPlace(world, node, now);
     const [dx, dy] = [x - place.x, y - place.y];
     if (world.has(node, Circle)) {
-      if (Math.hypot(dx, dy) <= world.get(node, Circle)!.radius) return { node };
+      if (isOnCircle(world, node, dx, dy)) return { node };
       continue;
     }
     const box = cardBox(world, node);

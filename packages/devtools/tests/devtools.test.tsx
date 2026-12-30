@@ -46,6 +46,7 @@ vi.mock('../src/frontends/webgpu/main', () => ({
       for (const node of world.query(Node).toArray()) {
         const {
           label,
+          lines = [],
           capacityLabel = '',
           more,
           moreTitle = '',
@@ -60,7 +61,7 @@ vi.mock('../src/frontends/webgpu/main', () => ({
           preview();
         };
         button.onmouseleave = () => hover();
-        for (const text of [label + capacityLabel, ...rows.map(({ name }) => name)])
+        for (const text of [label + capacityLabel, ...lines, ...rows.map(({ name }) => name)])
           button.appendChild(document.createElement('span')).textContent = text;
         if (more) {
           const toggle = nodes.appendChild(document.createElement('button'));
@@ -1122,23 +1123,28 @@ describe('Devtools', () => {
     expect(screen.queryByLabelText('Relations')).toBeNull();
   });
 
-  it('leads from entities that relate alike to their archetype and back', () => {
+  it('says what each circle is, and leads from entities that relate alike to their archetype and back', () => {
     const world = createWorld();
     const ChildOf = relation();
-    const parent = world.spawn(IsPlayer);
+    const parent = world.spawn(Name('parent'));
     for (let i = 0; i < 3; i++) world.spawn(Health, ChildOf(parent));
     render(world);
     openTab('Relations');
 
+    // A number is always a count, so one entity only has its name.
+    const getCircle = (text: string) => screen.getByText(text).parentElement!.textContent;
+    expect(getCircle('parent')).toBe('parent');
+    expect(getCircle('3')).toBe(`3${getTraitName(Health)}`);
+
     fireEvent.click(screen.getByText('3'));
-    const name = screen.getByText(/^Archetype \d+$/).textContent!;
-    fireEvent.click(screen.getByLabelText('Open archetype'));
-    expect(screen.getByText(name)).toBeTruthy();
+    expect(screen.getByText('3 entities')).toBeTruthy();
+    fireEvent.click(screen.getByTitle(getTraitName(Health)));
+    expect(screen.getByText(/^Archetype \d+$/)).toBeTruthy();
     expect(within(getFact('rows')).getByText('3')).toBeTruthy();
 
     fireEvent.click(screen.getByLabelText('Back to Relations'));
     expect(screen.getByLabelText('Graph')).toBeTruthy();
-    expect(screen.queryByLabelText('Open archetype')).toBeNull();
+    expect(screen.queryByText('3 entities')).toBeNull();
   });
 
   it('lists a relation as a tree, with what is under an entity in one place only', () => {

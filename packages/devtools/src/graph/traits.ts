@@ -34,7 +34,13 @@ export const InGraph = relation({ exclusive: true, autoDestroy: 'orphan' });
 
 export const NodeId = identifier<string>();
 /** A node, by the room it takes and by its place among the others while nothing else decides it. */
-export const Node = trait({ width: 0, height: 0, order: 0 });
+export const Node = trait({
+  width: 0,
+  height: 0,
+  /** How much of the height is for what is written below it. */
+  foot: 0,
+  order: 0,
+});
 /** The room that the layout has for a node, by its middle. It is that of a node that is folded. */
 export const Slot = trait({ x: 0, y: 0, width: 0, height: 0 });
 /** The middle of a node. */

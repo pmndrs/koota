@@ -21,11 +21,13 @@ struct Frame {
 
 struct Link {
   ends: vec2u,
-  // From the middle of each node to where the link meets it, when the graph leads to the right.
+  // From the middle of each node to where the link meets it, or to the middle of its circle when the
+  // graph leads down.
   start: vec2f,
   end: vec2f,
-  // Of the circles it runs between, when the graph leads down.
+  // Of the circles, and how far what is written below them reaches under each.
   radii: vec2f,
+  feet: vec2f,
   bend: f32,
   color: u32,
   width: f32,
@@ -109,11 +111,11 @@ fn dotFragment(@builtin(position) position: vec4f) -> @location(0) vec4f {
 struct Way { a: vec2f, b: vec2f, c: vec2f, d: vec2f }
 
 fn trace(link: Link) -> Way {
-  let start = placeOf(link.ends.x);
-  let end = placeOf(link.ends.y);
+  let start = placeOf(link.ends.x) + link.start;
+  let end = placeOf(link.ends.y) + link.end;
   if (frame.leadsDown == 0) {
-    let a = start + link.start;
-    let d = end + link.end;
+    let a = start;
+    let d = end;
     // Around the right of both when they are on the same side, or else in between.
     let middle = select((a.x + d.x) / 2, max(a.x, d.x) + link.bend, link.bend > 0);
     return Way(a, vec2f(middle, a.y), vec2f(middle, d.y), d);
@@ -126,8 +128,14 @@ fn trace(link: Link) -> Way {
   }
   let way = (end - start) / max(distance(start, end), 0.001);
   let aside = vec2f(link.bend * 0.4, 0);
-  let a = start + way * link.radii.x + aside;
-  let d = end - way * link.radii.y + aside;
+  var a = start + way * link.radii.x;
+  var d = end - way * link.radii.y;
+  // Below a circle it keeps clear of what is written there.
+  let bottoms = vec2f(start.y, end.y) + link.radii + link.feet;
+  if (d.y > bottoms.x) { a = vec2f(start.x, bottoms.x); }
+  else if (a.y > bottoms.y) { d = vec2f(end.x, bottoms.y); }
+  a += aside;
+  d += aside;
   let reach = max(abs(d.y - a.y) / 2, 16) * select(1., -1., d.y < a.y);
   return Way(a, a + vec2f(link.bend, reach), d + vec2f(link.bend, -reach), d);
 }
