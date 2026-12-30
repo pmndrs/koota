@@ -122,6 +122,7 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
   (ctx.traitsByBit[generationId] ??= [])[slot % 31] = data;
   ctx.traits.add(trait);
   ctx.removalWordsAt = -1;
+  if (definition.lossOf !== undefined) ensureTraitInstance(ctx, definition.lossOf).loss = data;
 
   traitCtx.onRegister?.(ctx, data);
 

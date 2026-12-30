@@ -563,8 +563,7 @@ export function dropTargetQueries(ctx: WorldContext, targetQueries: QueryInstanc
 
 /** The query matches only entities that hold the pair, or that added or changed it. */
 function needsPair(query: QueryInstance, pair: ResolvedRelationFilter): boolean {
-  if (pair.term !== 4) return pair.term === 1;
-  return query.trackedTerms.some((term) => term.pair === pair && term.required);
+  return pair.term === 1 || query.trackedTerms.some((term) => term.pair === pair && term.required);
 }
 
 /** Find or create the world’s instance for an inline parameter list. */

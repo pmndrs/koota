@@ -358,22 +358,10 @@ export function markNewStamps(
  * Readers are told of each gain, so only the table of writes keeps its blocks.
  */
 export function stampTrait(ctx: WorldContext, instance: TraitInstance, eid: number, type: EventType) {
-  if (instance.loss !== undefined) stampLoss(ctx, instance.loss, eid, type);
   if (type === 'remove') return;
   const { addedStamps, changedStamps } = instance;
   if (type === 'add' && addedStamps !== null) setStamp(addedStamps, eid, ctx.reads);
   if (changedStamps !== null) writeStamp(changedStamps, eid, ctx.reads);
-}
-
-/**
- * Has a living entity gain the loss tag of a trait it lost and give it up when it gains the trait
- * back. Destroy records no event, so it leaves no tag.
- */
-function stampLoss(ctx: WorldContext, loss: TraitInstance, eid: number, type: EventType) {
-  if (type === 'remove') {
-    holdEntityMembership(eid, loss);
-    if (loss.addedStamps !== null) setStamp(loss.addedStamps, eid, ctx.reads);
-  } else if (holdsTrait(ctx, eid, loss)) dropEntityMembership(eid, loss);
 }
 
 /**

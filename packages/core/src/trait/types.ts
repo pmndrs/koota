@@ -294,7 +294,7 @@ export interface TraitInstance<T extends Trait = Trait, S extends Schema = Extra
   addedStamps: Stamps | null;
   /** When each holder last gained or wrote the trait. Kept while a Changed query reads it. */
   changedStamps: Stamps | null;
-  /** The trait's loss tag in this world, once a Removed query reads it. */
+  /** The trait's loss tag in this world, once a Removed query has read it. */
   loss: TraitInstance | undefined;
   generationId: number;
   /** Its edge in the archetype graph. */

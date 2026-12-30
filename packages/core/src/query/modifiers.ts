@@ -143,34 +143,23 @@ export function getTrackingType(modifier: Modifier): 'add' | 'change' | null {
   return null;
 }
 
-export function createAdded(): TrackingModifierFactory<'added'> {
+/** The part every tracking modifier shares. Each has an id, so its queries are readers of their own. */
+function createTracking<Kind extends 'added' | 'changed' | 'removed'>(kind: Kind) {
   const id = createTrackingId();
-  const type = `added-${id}` as const;
+  const type = `${kind}-${id}` as const;
   const cache: ModifierCache = new WeakMap();
+  return (inputs: ModifierInput[]) =>
+    internModifier(cache, type, id, inputs) as Modifier<any, typeof type>;
+}
 
-  return <T extends (TraitInput | RelationPair)[]>(
-    ...inputs: T
-  ): Modifier<ExtractModifierTraits<T>, `added-${number}`> => {
-    return internModifier(cache, type, id, inputs) as Modifier<
-      ExtractModifierTraits<T>,
-      `added-${number}`
-    >;
-  };
+export function createAdded(): TrackingModifierFactory<'added'> {
+  const create = createTracking('added');
+  return (...inputs) => create(inputs);
 }
 
 export function createChanged(): TrackingModifierFactory<'changed'> {
-  const id = createTrackingId();
-  const type = `changed-${id}` as const;
-  const cache: ModifierCache = new WeakMap();
-
-  return <T extends (TraitInput | RelationPair)[]>(
-    ...inputs: T
-  ): Modifier<ExtractModifierTraits<T>, `changed-${number}`> => {
-    return internModifier(cache, type, id, inputs) as Modifier<
-      ExtractModifierTraits<T>,
-      `changed-${number}`
-    >;
-  };
+  const create = createTracking('changed');
+  return (...inputs) => create(inputs);
 }
 
 /**
@@ -178,10 +167,7 @@ export function createChanged(): TrackingModifierFactory<'changed'> {
  * lost the trait and has not gained it back, and a tag hands a walk nothing.
  */
 export function createRemoved(): RemovedModifierFactory {
-  const id = createTrackingId();
-  const type = `removed-${id}` as const;
-  const cache: ModifierCache = new WeakMap();
-
+  const create = createTracking('removed');
   return (...traits) => {
     for (let i = 0; i < traits.length; i++) {
       if (assertsEnabled && traits[i][$internal]?.kind !== 'trait') {
@@ -191,7 +177,7 @@ export function createRemoved(): RemovedModifierFactory {
       }
       traits[i] = ensureLossTag(traits[i]);
     }
-    return internModifier(cache, type, id, traits) as Modifier<[], `removed-${number}`>;
+    return create(traits);
   };
 }
 

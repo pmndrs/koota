@@ -68,26 +68,22 @@ function addTrackingModifier(
 ): TrackedTerm[] {
   const type = getTrackingType(modifier)!;
   const terms: TrackedTerm[] = [];
-  const track = (instance: TraitInstance, pair: ResolvedRelationFilter | null) => {
+  const track = (instance: TraitInstance, pair: ResolvedRelationFilter | null, from: number) => {
     query.traitInstances.push(instance);
-    terms.push({ required, instance, pair, type, stamps: createStamps(), from: 0 });
+    terms.push({ required, instance, pair, type, stamps: createStamps(), from });
   };
 
   for (const trait of modifier.traits) {
-    const instance = ensureTraitInstance(ctx, trait);
-    track(instance, null);
-    // The trait a loss tag stands for keeps the tag and tells the query of each change to it.
     const source = trait[$internal].lossOf;
-    if (source === undefined) continue;
-    const sourceInstance = ensureTraitInstance(ctx, source);
-    sourceInstance.loss = instance;
-    query.traitInstances.push(sourceInstance);
+    track(ensureTraitInstance(ctx, trait), null, source === undefined ? 0 : ctx.reads);
+    // A loss tag changes with the trait it stands for, so the query listens to that trait too.
+    if (source !== undefined) query.traitInstances.push(ensureTraitInstance(ctx, source));
   }
   // A tracked pair joins the relation filters for their list membership and target query, and the
   // relation's tracking list so a pair write reaches it.
   for (const pair of modifier.pairs ?? []) {
     const filter = addPairFilter(ctx, query, pair, 4);
-    track(getTraitInstance(ctx.traitInstances, filter.relation[$internal].trait)!, filter);
+    track(getTraitInstance(ctx.traitInstances, filter.relation[$internal].trait)!, filter, 0);
   }
 
   query.trackedTerms.push(...terms);

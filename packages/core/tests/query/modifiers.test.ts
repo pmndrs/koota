@@ -4,6 +4,7 @@ import {
   createChanged,
   createRemoved,
   createWorld,
+  identifier,
   Not,
   Or,
   relation,
@@ -554,6 +555,24 @@ describe('Query modifiers', () => {
 
     entity.remove(Bar);
     expect(world.query(Removed(Foo, Bar)).first).toBe(entity);
+  });
+
+  it('reports a loss beside a relation, a key or a value', () => {
+    const Removed = createRemoved();
+    const ChildOf = relation();
+    const Slot = identifier();
+    const atOrigin = Where(Position, ({ x }) => x === 0);
+    const parent = world.spawn();
+    const entity = world.spawn(Foo, Position, ChildOf(parent), Slot('left'));
+    const reads = [
+      () => world.query(Removed(Foo), ChildOf(parent)),
+      () => world.query(Removed(Foo), Slot('left')),
+      () => world.query(Removed(Foo), atOrigin),
+    ];
+    for (const read of reads) expect(read().length).toBe(0);
+
+    entity.remove(Foo);
+    for (const read of reads) expect(read().toArray()).toEqual([entity]);
   });
 
   it('follows a tag in both directions with Changed and Removed in an Or', () => {

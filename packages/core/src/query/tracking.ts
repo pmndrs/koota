@@ -4,7 +4,6 @@ import { getMatchWords } from '../archetype/rows';
 import { getEntityId } from '../entity/handle';
 import { setPage } from '../entity/page-table';
 import type { Entity } from '../entity/types';
-import { $internal } from '../internal';
 import {
   createStamps,
   endStamps,
@@ -95,7 +94,6 @@ export function createTrackingReader(
   const terms = query.trackedTerms;
   for (const term of terms) {
     if (term.pair === null) term.stamps = startStamps(ctx, term.instance, term.type);
-    if (term.instance.trait[$internal].lossOf !== undefined) term.from = born;
   }
   if (plain !== null) bindTrackingStamps(query, query.reader);
   // Removed terms have no past to offer, so a reader with no other starts with nothing.
@@ -159,13 +157,16 @@ function findCandidateTerms(params: QueryParameter[]): QueryParameter[] | null {
 /**
  * Plain candidates already hold every required trait, so a reader of gained traits or of one
  * written trait reads their stamps alone. Writes to separate Changed traits can arrive without
- * touching the first trait's block, so those readers still use the general matcher.
+ * touching the first trait's block, and Removed beside Added reads from another count, so those
+ * readers still use the general matcher.
  */
 function bindTrackingStamps(query: QueryInstance, reader: TrackingReader) {
   if (query.identifierFilters !== undefined || query.filters !== null) return;
-  const [first, ...others] = query.trackedTerms;
-  if (others.some((term) => term.type !== 'add' || term.from !== first.from)) return;
-  if (others.length !== 0 && first.type !== 'add') return;
+  const terms = query.trackedTerms;
+  const [first, ...others] = terms;
+  if (terms.length > 1 && terms.some((term) => term.type !== 'add' || term.from !== first.from)) {
+    return;
+  }
   reader.first = first.stamps;
   if (first.type === 'change') reader.changed = first.instance;
   if (others.length !== 0) reader.additional = others.map((term) => term.stamps);
