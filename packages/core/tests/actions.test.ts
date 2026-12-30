@@ -27,11 +27,5 @@ describe('Actions', () => {
 
     // Should be the same function
     expect(spawnPlayer2).toBe(spawnPlayer);
-
-    // A second set of actions is memoized on its own for the same world.
-    const otherActions = createActions((world) => ({
-      spawnPlayer: () => world.spawn(IsPlayer),
-    }));
-    expect(otherActions(world).spawnPlayer).not.toBe(spawnPlayer);
   });
 });

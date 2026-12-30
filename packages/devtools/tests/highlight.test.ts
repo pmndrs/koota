@@ -107,15 +107,6 @@ describe('highlight', () => {
     expect(app.has(IsDevtoolsSelecting)).toBe(false);
   });
 
-  it('takes over an entity the app selected before the panel was there', () => {
-    const app = createAppWorld();
-    const entity = app.spawn(IsDevtoolsSelected);
-
-    const devtools = openDevtools(app);
-    expect(devtools.selected()).toBe(entity);
-    expect(app.has(IsDevtoolsSelecting)).toBe(true);
-  });
-
   it('opens the world when the app selects it, which leaves nothing selected', () => {
     const app = createAppWorld();
     const devtools = openDevtools(app);

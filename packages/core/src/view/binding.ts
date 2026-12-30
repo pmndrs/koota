@@ -1,4 +1,4 @@
-import type { SparseSet } from '@koota/collections';
+import type { EntitySet } from '../query/entity-set';
 import { isIdentifier, isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
 import { isGlobalModifier, isReadModifier } from '../query/modifiers';
@@ -377,7 +377,7 @@ function matchesPairProjection(
   scope: ViewScope | null,
   pair: RelationPair,
   entry: Trait | Projection | undefined,
-  target: SparseSet | undefined
+  target: EntitySet | undefined
 ): boolean {
   if (entry === undefined || !('instance' in entry)) return false;
   const instance = getTraitInstance(ctx.traitInstances, pair.relation[$internal].trait);
@@ -393,7 +393,7 @@ function matchesPairProjection(
  * Target queries are compared by identity or entry by entry first, and hashed only when
  * that fails, so a cached binding lookup does not pay for a hash.
  */
-function findTargetMatches(scope: ViewScope | null, pair: RelationPair): SparseSet | undefined {
+function findTargetMatches(scope: ViewScope | null, pair: RelationPair): EntitySet | undefined {
   const pairs = scope?.filters?.pairs;
   if (pairs === undefined) return undefined;
   const targetQuery = pair.targetQuery!;

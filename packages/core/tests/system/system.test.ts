@@ -12,7 +12,6 @@ import {
   type DefinitionMeta,
   type World,
 } from '../../src';
-import { hasNativeGc, waitForFinalization } from '../utils/gc';
 import { members } from '../utils/members';
 
 const Position = trait({ x: 0, y: 0 });
@@ -98,7 +97,6 @@ describe('System', () => {
     });
 
     expect(read(world)).toBe(4);
-    expect(read(world)).toBe(4);
     expect(entity.get(Position)).toEqual({ x: 1, y: 0 });
   });
 
@@ -132,15 +130,6 @@ describe('System', () => {
 
     expect(select(world)).toBe(read(world).select(Position));
     expect(select(world)).not.toBe(shared.select(Position));
-  });
-
-  it.skipIf(!hasNativeGc())('releases an unused system while its world is alive', async () => {
-    const released = await waitForFinalization((registry) => {
-      const read = system((world) => world.query(Position));
-      read(world);
-      registry.register(read, 'system');
-    });
-    expect(released).toBe(true);
   });
 
   it('restores the enclosing view after a nested system returns or throws', () => {

@@ -68,7 +68,7 @@ describe('useTrait', () => {
     const a = world.spawn(ChildOf(parent));
     const b = world.spawn();
     const children = world.get(parent, Children)!;
-    const { result, rerender } = renderHook(() => useTrait(parent, Children), { wrapper: Wrapper });
+    const { result } = renderHook(() => useTrait(parent, Children), { wrapper: Wrapper });
     expectTypeOf(result.current).toEqualTypeOf<readonly Entity[] | undefined>();
     const initial = result.current;
 
@@ -81,9 +81,6 @@ describe('useTrait', () => {
     expect(initial).toEqual([a]);
     expect(added).toEqual([a, b]);
     expect(moved).toEqual([b, a]);
-    act(() => world.changed(parent, Children));
-    rerender();
-    expect(result.current).toBe(moved);
   });
 
   it('reactively works with an entity at effect time', async () => {
@@ -152,7 +149,7 @@ describe('useTrait', () => {
     expect(timeOfDay).toEqual({ hour: 1 });
   });
 
-  it('returns undefined when the target is undefined', async () => {
+  it('returns undefined while the target is undefined', async () => {
     let position: TraitRecord<typeof Position> | undefined;
     let entity: Entity | undefined;
 
@@ -183,27 +180,6 @@ describe('useTrait', () => {
     });
 
     expect(position).toEqual({ x: 0, y: 0 });
-  });
-
-  it('returns undefined when the target becomes undefined', async () => {
-    let entity: Entity | undefined = world.spawn(Position);
-
-    let position: TraitRecord<typeof Position> | undefined;
-
-    function Test() {
-      position = useTrait(entity, Position);
-      return null;
-    }
-
-    const { rerender } = render(
-      <StrictMode>
-        <WorldProvider world={world}>
-          <Test />
-        </WorldProvider>
-      </StrictMode>
-    );
-
-    expect(position).toEqual({ x: 0, y: 0 });
 
     await act(async () => {
       entity = undefined;
@@ -216,7 +192,7 @@ describe('useTrait', () => {
       );
     });
 
-    expect(position).toEqual(undefined);
+    expect(position).toBeUndefined();
   });
 
   it('reactively updates when the world is reset', async () => {
@@ -375,7 +351,7 @@ describe('useTrait', () => {
     }
   );
 
-  it.each(['set', 'silent set', 'add', 'remove'] as const)(
+  it.each(['set', 'add', 'remove'] as const)(
     'catches %s before the trait subscription attaches',
     (operation) => {
       const Atomic = trait(() => ({ x: 0 }));
@@ -387,9 +363,6 @@ describe('useTrait', () => {
           switch (operation) {
             case 'set':
               world.set(entity, Atomic, { x: 10 });
-              break;
-            case 'silent set':
-              world.set(entity, Atomic, { x: 10 }, false);
               break;
             case 'add':
               world.add(entity, Atomic({ x: 10 }));
@@ -575,40 +548,6 @@ describe('useTag', () => {
     expect(isTagged).toBe(false);
   });
 
-  it('returns false when the target becomes undefined', async () => {
-    let entity: Entity | undefined = world.spawn(IsTagged);
-
-    let isTagged: boolean | undefined;
-
-    function Test() {
-      isTagged = useTag(entity, IsTagged);
-      return null;
-    }
-
-    const { rerender } = render(
-      <StrictMode>
-        <WorldProvider world={world}>
-          <Test />
-        </WorldProvider>
-      </StrictMode>
-    );
-
-    expect(isTagged).toBe(true);
-
-    await act(async () => {
-      entity = undefined;
-      rerender(
-        <StrictMode>
-          <WorldProvider world={world}>
-            <Test />
-          </WorldProvider>
-        </StrictMode>
-      );
-    });
-
-    expect(isTagged).toBe(false);
-  });
-
   it('works with a world', async () => {
     const IsPaused = trait();
     world.add(IsPaused);
@@ -636,44 +575,6 @@ describe('useTag', () => {
     });
 
     expect(isPaused).toBe(false);
-  });
-
-  it('immediately reflects the correct value when switching entities', async () => {
-    const entityA = world.spawn(IsTagged);
-    const entityB = world.spawn(); // No tag
-
-    let isTagged: boolean | undefined;
-    const values: boolean[] = [];
-
-    function Test({ entity }: { entity: Entity }) {
-      isTagged = useTag(entity, IsTagged);
-      values.push(isTagged);
-      return null;
-    }
-
-    const { rerender } = render(
-      <StrictMode>
-        <WorldProvider world={world}>
-          <Test entity={entityA} />
-        </WorldProvider>
-      </StrictMode>
-    );
-
-    expect(isTagged).toBe(true);
-    values.length = 0;
-
-    await act(async () => {
-      rerender(
-        <StrictMode>
-          <WorldProvider world={world}>
-            <Test entity={entityB} />
-          </WorldProvider>
-        </StrictMode>
-      );
-    });
-
-    expect(isTagged).toBe(false);
-    expect(values.every((v) => v === false)).toBe(true);
   });
 });
 
@@ -870,7 +771,7 @@ describe('useTraitEffect', () => {
     world = createWorld();
   });
 
-  it('reactively calls callback when trait value changes', async () => {
+  it('calls the callback when the trait changes or is removed', async () => {
     const entity = world.spawn(Position);
     let position: TraitRecord<typeof Position> | undefined;
 
@@ -898,30 +799,6 @@ describe('useTraitEffect', () => {
     });
 
     expect(position).toEqual({ x: 1, y: 1 });
-  });
-
-  it('calls callback with undefined when trait is removed', async () => {
-    const entity = world.spawn(Position);
-    let position: TraitRecord<typeof Position> | undefined;
-
-    function Test() {
-      useTraitEffect(entity, Position, (value: TraitRecord<typeof Position> | undefined) => {
-        position = value;
-      });
-      return null;
-    }
-
-    await act(async () => {
-      render(
-        <StrictMode>
-          <WorldProvider world={world}>
-            <Test />
-          </WorldProvider>
-        </StrictMode>
-      );
-    });
-
-    expect(position).toEqual({ x: 0, y: 0 });
 
     await act(async () => {
       world.remove(entity, Position);

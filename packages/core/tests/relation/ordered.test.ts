@@ -121,13 +121,10 @@ describe('Ordered relation views', () => {
     const parent = world.spawn();
     const child = world.spawn(ChildOf(parent));
     parent.add(Children);
-    const previous = parent.get(Children)!;
-    expect(previous.toArray()).toEqual([child]);
+    expect(parent.get(Children)!.toArray()).toEqual([child]);
     parent.remove(Children);
     parent.add(Children);
-    const children = parent.get(Children)!;
-    expect(children).not.toBe(previous);
-    expect(children.toArray()).toEqual([child]);
+    expect(parent.get(Children)!.toArray()).toEqual([child]);
   });
 
   it('collects existing children in the order they were attached', () => {

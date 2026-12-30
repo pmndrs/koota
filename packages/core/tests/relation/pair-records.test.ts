@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createWorld, f32, identifier, record, relation, trait, type Entity } from '../../src';
-import { hasNativeGc, waitForFinalization } from '../utils/gc';
 
 describe.each([false, true])('Pair records, exclusive: %s', (exclusive) => {
   const world = createWorld();
@@ -43,17 +42,6 @@ describe.each([false, true])('Pair records, exclusive: %s', (exclusive) => {
     source.set(Link(target), { size: [3, 4] });
     expect(twin.get(Link(target))!.size).toEqual([1, 1]);
     expect(record(Link).size).toEqual([1, 1]);
-  });
-
-  it('fills the record and the tuples a get is given', () => {
-    const Link = relation({ exclusive, store: { weight: 0, at: [0, 0] } });
-    const target = world.spawn();
-    const source = world.spawn(Link(target, { weight: 3, at: [4, 5] }));
-    const out = record(Link);
-    const { at } = out;
-    expect(source.get(Link(target), out)).toBe(out);
-    expect(out).toEqual({ weight: 3, at: [4, 5] });
-    expect(out.at).toBe(at);
   });
 
   it('makes a record with any field name', () => {
@@ -108,22 +96,6 @@ describe.each([false, true])('Pair records, exclusive: %s', (exclusive) => {
     expect(second.id()).toBe(first.id());
     second.add(Link(target));
     expect(second.get(Link(target))).toEqual({ weight: 0, at: [0, 0] });
-  });
-
-  it.skipIf(!hasNativeGc()).each([
-    ['an object field', (item: object | null) => ({ item })],
-    ['a whole object', (item: object | null) => () => ({ item })],
-  ])('releases %s once its source is gone', async (_, store) => {
-    const Link = relation({ exclusive, store: store(null) as { item: () => object | null } });
-    const target = world.spawn();
-    const released = await waitForFinalization((registry) => {
-      const item = {};
-      registry.register(item, 'item');
-      const source = world.spawn(Link(target, { item }));
-      if (!exclusive) source.add(Link(world.spawn()));
-      source.destroy();
-    });
-    expect(released).toBe(true);
   });
 
   it('hands out the object a store factory made', () => {

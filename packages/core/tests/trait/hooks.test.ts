@@ -386,32 +386,19 @@ describe('trait hooks', () => {
       expect(entity.get(Link(parent))).toEqual({ weight: 5 });
     });
 
-    it('should fire only when a trait is first registered', () => {
+    it('should fire when a trait is first registered, until it unsubscribes', () => {
       world.spawn(Position);
 
       const cb = vi.fn();
-      world.onTraitRegistered(cb);
+      const unsub = world.onTraitRegistered(cb);
 
       const Fresh = trait({ value: 0 });
       world.spawn(Fresh);
       world.spawn(Position);
+      unsub();
+      world.spawn(trait());
 
       expect(cb).toHaveBeenCalledExactlyOnceWith(Fresh);
-    });
-
-    it('should stop firing after unsubscribe', () => {
-      const cb = vi.fn();
-      const unsub = world.onTraitRegistered(cb);
-
-      const A = trait();
-      world.spawn(A);
-      expect(cb).toHaveBeenCalledWith(A);
-
-      unsub();
-      const B = trait();
-      world.spawn(B);
-      const calls = cb.mock.calls.filter((c: any) => c[0] === B);
-      expect(calls.length).toBe(0);
     });
   });
 });

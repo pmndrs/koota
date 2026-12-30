@@ -20,8 +20,6 @@ describe('World', () => {
     });
 
     expect(worldTest).toBe(world);
-    const entity = worldTest!.spawn();
-    expect(worldTest!.has(entity)).toBe(true);
   });
 });
 

@@ -30,7 +30,7 @@ export default defineConfig((options) => ({
       groups: [
         {
           name: 'core',
-          test: /packages[\\/](core|collections)[\\/]src[\\/].*(?<![\\/]replace)(?<!\.d)\.ts$/,
+          test: /packages[\\/]core[\\/]src[\\/].*(?<![\\/]replace)(?<!\.d)\.ts$/,
         },
       ],
     },

@@ -1,4 +1,4 @@
-import { SparseSet } from '@koota/collections';
+import { EntitySet } from './entity-set';
 import { deferCommand } from '../command/buffer';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
@@ -44,7 +44,7 @@ export function batchQueryUpdates(
       const inputs = pending[pending.length - 1];
       const { dense, length } = inputs.subjects!;
       for (let i = 0; i < length; i++) {
-        recheckQuery(inputs.query, dense[i] as Entity, inputs.tracked?.[i] === true);
+        recheckQuery(inputs.query, dense[i], inputs.tracked?.[i] === true);
       }
       pending.pop();
       inputs.subjects!.clear();
@@ -77,7 +77,7 @@ export function queueQueryRecheck(
   tracked = false
 ) {
   if (ctx.queryRoot === undefined) return recheckQuery(inputs.query, entity, tracked);
-  const subjects = (inputs.subjects ??= new SparseSet());
+  const subjects = (inputs.subjects ??= new EntitySet());
   const index = subjects.length;
   if (index === 0) {
     const pending = ctx.pendingQueries;

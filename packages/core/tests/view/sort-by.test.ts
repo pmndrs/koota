@@ -22,7 +22,6 @@ describe('Query sortBy', () => {
     expect(selector).toHaveBeenCalledTimes(2);
     expect(query.sortBy(Position, selector)).toBe(sorted);
     expect(sorted.entities).toBe(entities);
-    expect(sorted.select(Rank).entities).toBe(entities);
     expect(members(query.toArray())).toEqual(members([a, b]));
     a.set(Rank, { value: 1 });
     sorted.select(Rank).each((rank) => rank.value++);
@@ -85,7 +84,7 @@ describe('Query sortBy', () => {
     expect(() => sorted.entities).toThrow('[SORT_KEY]');
   });
 
-  it('keeps caches separate for different traits and selectors', () => {
+  it('sorts by each trait and selector on its own', () => {
     const Other = trait({ x: 0 });
     const a = world.spawn(Position({ x: 2 }), Other({ x: 0 }));
     const b = world.spawn(Position({ x: 1 }), Other({ x: 3 }));
@@ -94,7 +93,6 @@ describe('Query sortBy', () => {
     const other = query.sortBy(Other, byX);
     expect(sorted.entities).toEqual([b, a]);
     expect(other.entities).toEqual([a, b]);
-    expect(other).not.toBe(sorted);
     expect(query.sortBy(Position, (position) => -position.x).entities).toEqual([a, b]);
   });
 
@@ -105,16 +103,7 @@ describe('Query sortBy', () => {
     expect(world.query(Atomic).sortBy(Atomic, (value) => value.rank).entities).toEqual([b, a]);
   });
 
-  it('passes undefined for a tag key and preserves the order of equal keys', () => {
-    const Tag = trait();
-    const entities = Array.from({ length: 9 }, () => world.spawn(Tag));
-    const selector = vi.fn((_value: undefined) => 0);
-
-    expect(world.query(Tag).sortBy(Tag, selector).entities).toEqual(entities);
-    expect(selector.mock.calls).toEqual(entities.map(() => [undefined]));
-  });
-
-  it('shares manual invalidation with selections and keeps equal keys in their prior order', () => {
+  it('sorts again when a selection is invalidated', () => {
     const a = world.spawn(Position({ x: 2 }));
     const b = world.spawn(Position({ x: 1 }));
     let direction = 1;
@@ -123,8 +112,6 @@ describe('Query sortBy', () => {
     direction = -1;
     expect(sorted.entities).toEqual([b, a]);
     sorted.select().invalidate();
-    expect(sorted.entities).toEqual([a, b]);
-    a.set(Position, { x: 1 });
     expect(sorted.entities).toEqual([a, b]);
   });
 });

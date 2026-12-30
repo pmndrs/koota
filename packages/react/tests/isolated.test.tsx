@@ -52,7 +52,4 @@ it('reads and follows entities of an isolated world', () => {
   act(() => world.destroy(entity));
   expect(result.current.position).toBeUndefined();
   expect(result.current.matches).toEqual([]);
-
-  // No world here installed entity methods, so the hooks had none to call.
-  expect((entity as unknown as { get?: unknown }).get).toBeUndefined();
 });

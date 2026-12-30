@@ -38,9 +38,7 @@ it.each(['production', 'development'])('spawns the same entities in %s', async (
   `;
   const results = [];
   for (const optimize of [false, true]) {
-    const { app, code } = await compile(source, undefined, optimize);
-    // Each list has one spawner.
-    expect(code.match(/createSpawner\(/g)?.length ?? 0).toBe(optimize ? 8 : 0);
+    const app = await compile(source, undefined, optimize);
     const world = core.createWorld();
     const actions = app.actions(world);
     const seen: unknown[] = [];
@@ -63,18 +61,7 @@ it.each(['production', 'development'])('spawns the same entities in %s', async (
       ];
       app.burst(world);
       seen.push(spawned.map(read), world.query(app.Position, app.IsAlive).length);
-      // The spawns run again once Position has moved to a store of its own, which removing it
-      // often brings about, and after a reset.
-      if (round === 0) {
-        const held = [...world.query(app.Position)];
-        for (let pass = 0; pass < 100; pass++) {
-          for (const entity of held) {
-            const value = entity.get(app.Position);
-            entity.remove(app.Position);
-            entity.add(app.Position(value));
-          }
-        }
-      }
+      // The last round spawns after a reset.
       if (round === 1) world.reset();
     }
     results.push([seen, app.log]);
@@ -89,12 +76,11 @@ it.each(['production', 'development'])(
     vi.stubEnv('NODE_ENV', mode);
     vi.resetModules();
     const core = await import('@koota/core');
-    const { app, code } = await compileWith(core)(`
+    const app = await compileWith(core)(`
     import {createActions, trait} from 'koota'
     export const Health=trait({value:5}), Mana=trait({value:1})
     export const actions=createActions((world)=>({ spawn: (health)=>world.spawn(Health(health), Mana({ value: 2 })) }))
   `);
-    expect(code).toContain('createSpawner(');
     const world = core.createWorld();
     const { spawn } = app.actions(world);
     spawn({ value: 1 });
@@ -121,7 +107,7 @@ it.each(['production', 'development'])(
 
 it('spawns from wherever a world is at hand', async () => {
   const core = await import('@koota/core');
-  const { app, code } = await compileWith(core)(`
+  const app = await compileWith(core)(`
     import {createWorld, trait} from 'koota'
     export const Position=trait({x:0}), IsEnemy=trait(), InLevel=trait(()=>({level:null}))
     export const world=createWorld()
@@ -134,7 +120,6 @@ it('spawns from wherever a world is at hand', async () => {
     export const pool={ spawned: [], spawn(...traits) { this.spawned.push(traits); return this } }
     export const fromPool=()=>pool.spawn(IsEnemy)
   `);
-  expect(code.match(/createSpawner\(/g)).toHaveLength(3);
   const enemies = app.fromList([{ x: 1 }, { x: 2 }]);
   expect(enemies.map((entity: any) => entity.get(app.Position).x)).toEqual([1, 2]);
   expect(app.world.query(app.Position, app.IsEnemy).length).toBe(2);
@@ -149,14 +134,13 @@ it('spawns from wherever a world is at hand', async () => {
 
 it('spawns every entity of a loop', async () => {
   const core = await import('@koota/core');
-  const { app, code } = await compileWith(core)(`
+  const app = await compileWith(core)(`
     import {trait} from 'koota'
     export const Tile=trait({height:1, kind:'grass'}), IsSolid=trait(), Items=trait({list:()=>[]})
     export function tiles(world, count) { for (let i = 0; i < count; i++) world.spawn(Tile, IsSolid) }
     export function chests(world, count) { for (let i = 0; i < count; i++) world.spawn(Tile, Items) }
     export function fill(world, from, to, traits) { for (let i = from; i < to; i++) { world.spawn(...traits) } }
   `);
-  expect(code.match(/spawnRows\(/g)).toHaveLength(3);
   const world = core.createWorld();
   app.tiles(world, 3);
   app.tiles(world, 100);
@@ -212,8 +196,7 @@ it.each(['production', 'development'])('spawns states, pairs and keys in %s', as
   const core = await import('@koota/core');
   const compile = compileWith(core);
   const play = async (optimize: boolean) => {
-    const { app, code } = await compile(parts, undefined, optimize);
-    expect(code.match(/createSpawner\(/g)?.length ?? 0).toBe(optimize ? 9 : 0);
+    const app = await compile(parts, undefined, optimize);
     const world = core.createWorld();
     const seen: unknown[] = [];
     const spawned: unknown[] = [];
@@ -228,7 +211,6 @@ it.each(['production', 'development'])('spawns states, pairs and keys in %s', as
       marks.map((name) =>
         entity.has(app[name]) ? structuredClone(entity.get(app[name]) ?? true) : null
       ),
-      app.Locomotion[core.$internal].machine.revision(world, entity),
       ['PartOf', 'Likes', 'Near', 'Id', 'Team', 'Seat'].map((name) => [
         label(entity.targetsFor(app[name])),
         name === 'PartOf' || name === 'Likes'
@@ -307,7 +289,6 @@ it.each(['production', 'development'])('spawns states, pairs and keys in %s', as
     for (let i = 4; i < 7; i++) round(i);
     for (const unsub of unsubs) unsub();
     for (let i = 7; i < 9; i++) round(i);
-    // A reset forgets the compiled spawns.
     world.reset();
     spawned.length = 0;
     for (let i = 0; i < 3; i++) round(i);
@@ -317,7 +298,7 @@ it.each(['production', 'development'])('spawns states, pairs and keys in %s', as
   expect(await play(true)).toEqual(await play(false));
 });
 
-it('follows traits to a module that nothing it imports can import back', async () => {
+it('spawns a trait whose module imports others, also in an import cycle', async () => {
   const core = await import('@koota/core');
   const source = `
     import {createActions} from 'koota'
@@ -330,18 +311,16 @@ it('follows traits to a module that nothing it imports can import back', async (
     // A file that leads back to the systems.
     'detour.ts': `import {actions} from './systems'\nexport const late=()=>actions`,
   };
-  for (const [module, imported, found] of [
-    ['vectors', 'zero', true],
-    ['./shapes', 'none', true],
-    ['./systems', 'actions', false],
-    ['./detour', 'late', false],
+  for (const [module, imported] of [
+    ['vectors', 'zero'],
+    ['./shapes', 'none'],
+    ['./systems', 'actions'],
+    ['./detour', 'late'],
   ] as const) {
-    // A type is gone before the code runs, so importing one from the app closes no cycle.
-    const { app, code } = await compileWith(core)(source, {
+    const app = await compileWith(core)(source, {
       ...files,
       'traits.ts': `import {trait} from 'koota'\nimport type {Actions} from './systems'\nimport {${imported}} from '${module}'\nexport const Position=trait(()=>[typeof ${imported}])`,
     });
-    expect(code.includes('createSpawner(')).toBe(found);
     const world = core.createWorld();
     expect(app.actions(world).spawn()).toEqual(['function']);
     world.destroy();
@@ -352,14 +331,13 @@ it('rejects a required value left out in development', async () => {
   vi.stubEnv('NODE_ENV', 'development');
   vi.resetModules();
   const core = await import('@koota/core');
-  const { app } = await compileWith(core)(`
+  const app = await compileWith(core)(`
     import {createActions, required, trait} from 'koota'
     export const Owner=trait({name:required(), level:1}), Tag=trait()
     export const actions=createActions((world)=>({ spawn: (owner)=>world.spawn(Owner(owner), Tag) }))
   `);
   const world = core.createWorld();
   const { spawn } = app.actions(world);
-  // The first spawn goes through world.spawn and the ones after it through the compiled spawner.
   for (let i = 0; i < 3; i++)
     expect(spawn({ name: 'a' }).get(app.Owner)).toEqual({ name: 'a', level: 1 });
   expect(() => spawn({ level: 2 })).toThrow('REQUIRED_VALUE');

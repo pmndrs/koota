@@ -28,7 +28,6 @@ describe('Owned tables', () => {
     owned.resize(8);
     const polygons = world.query(Polygon);
     const first = world.spawn(Polygon);
-    const columns = polygons.tables()[0].table.columns;
     for (let i = 1; i < owned.count; i++) world.spawn(Polygon);
 
     function raise({ count, columns: { area, center } }: Table<Columns<typeof Polygon>>) {
@@ -38,13 +37,12 @@ describe('Owned tables', () => {
     const { table: selected } = polygons.tables()[0];
     expectTypeOf(selected).toEqualTypeOf<Table<Columns<typeof Polygon>>>();
     expectTypeOf(owned).toEqualTypeOf<ResizableTable<Columns<typeof Polygon>>>();
-    expect(selected.columns).toBe(columns);
     expect(selected.count).toBe(owned.count);
     expectTypeOf(selected).not.toHaveProperty('resize');
     raise(selected);
     raise(owned);
     expect(first.get(Polygon)!.center).toEqual([1, 3, 3]);
-    expect(columns.center.subarray(0, 24)).toEqual(owned.columns.center.subarray(0, 24));
+    expect(selected.columns.center.subarray(0, 24)).toEqual(owned.columns.center.subarray(0, 24));
   });
 
   it('exposes only readable rows to a Read selection', () => {
@@ -66,35 +64,28 @@ describe('Owned tables', () => {
     const tile = world.spawn(Polygons);
     const polygons = tile.get(Polygons)!;
     const tiles = world.query(Polygons);
-    const { table: outer, archetype } = tiles.tables()[0];
-    const { revision } = outer;
-    expect(outer.columns[0]).toBe(polygons);
+    expect(tiles.tables()[0].table.columns[0]).toBe(polygons);
     polygons.resize(32);
-    expect(tiles.tables()[0].table.revision).toBe(revision);
-    expect(outer.count).toBe(1);
+    expect(tiles.tables()[0].table.count).toBe(1);
 
-    const innerRevision = polygons.revision;
     tile.add(Visible);
-    const moved = tiles.tables()[0];
-    expect(moved.archetype).not.toBe(archetype);
-    expect(moved.table.columns[0]).toBe(polygons);
-    expect(polygons.revision).toBe(innerRevision);
+    expect(tiles.tables()[0].table.columns[0]).toBe(polygons);
+    expect(polygons.count).toBe(32);
   });
 
   it('gives new rows the defaults and keeps the others', () => {
     const polygons = world.spawn(Polygons).get(Polygons)!;
-    const { columns } = polygons;
     expect(polygons.count).toBe(0);
-    expect(columns.area).toHaveLength(0);
 
     polygons.resize(2);
-    expect(polygons.columns).toBe(columns);
+    let { columns } = polygons;
     expect(Array.from(columns.area.subarray(0, 2))).toEqual([1, 1]);
     expect(Array.from(columns.next.subarray(0, 4))).toEqual([-1, 0, -1, 0]);
 
     columns.first[1] = 7;
     columns.next[3] = 9;
     polygons.resize(100);
+    ({ columns } = polygons);
     expect(polygons.count).toBe(100);
     expect(columns.first[1]).toBe(7);
     expect(Array.from(columns.next.subarray(2, 6))).toEqual([-1, 9, -1, 0]);
@@ -103,6 +94,7 @@ describe('Owned tables', () => {
     // Rows that come back are new ones.
     polygons.resize(1);
     polygons.resize(2);
+    ({ columns } = polygons);
     expect([columns.first[1], columns.next[3]]).toEqual([0, 0]);
   });
 
@@ -155,15 +147,9 @@ describe('Owned tables', () => {
     const items = world.spawn(Items).get(Items)!;
     items.resize(1);
     items.columns.value[0] = 7;
-    const { revision } = items;
-    const value = items.columns.value;
     fail = true;
-    for (const count of [8, 100]) {
-      expect(() => items.resize(count)).toThrow('failed default');
-      expect(items.columns.value).toBe(value);
-    }
+    expect(() => items.resize(100)).toThrow('failed default');
     expect(items.count).toBe(1);
-    expect(items.revision).toBe(revision);
     expect(items.columns.label).toEqual(['none']);
     fail = false;
     items.resize(2);

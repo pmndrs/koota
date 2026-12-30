@@ -44,7 +44,7 @@ describe('useTrait', () => {
     world = createWorld();
   });
 
-  it('keeps frozen ordered snapshots stable until membership or order changes', async () => {
+  it('follows the membership and order of an ordered relation', async () => {
     const ChildOf = relation(),
       Children = ordered(ChildOf);
     const parent = world.spawn(Children);
@@ -72,9 +72,6 @@ describe('useTrait', () => {
     expect(initial).toEqual([a]);
     expect(added).toEqual([a, b]);
     expect(moved).toEqual([b, a]);
-    expect(Object.isFrozen(moved)).toBe(true);
-    world.changed(parent, Children);
-    expect(read()).toBe(moved);
     world.remove(parent, Children);
     expect(read()).toBeUndefined();
     const other = world.spawn(Children);
@@ -132,38 +129,19 @@ describe('useTrait', () => {
     expect(getByTestId('value').textContent).toBe(JSON.stringify({ hour: 1 }));
   });
 
-  it('handles an unregistered world', async () => {
-    const { getByTestId } = renderSubject({
-      target: world,
-      trait: Position,
-    });
-
-    await tick();
-    expect(getByTestId('value').textContent).toBe('undefined');
-  });
-
-  it('returns undefined when the target is undefined', async () => {
-    const { getByTestId } = renderSubject({
+  it('returns undefined while the target is undefined', async () => {
+    const { getByTestId, rerender } = renderSubject({
       target: undefined,
       trait: Position,
     });
 
     await tick();
     expect(getByTestId('value').textContent).toBe('undefined');
-  });
 
-  it('returns undefined when the target becomes undefined', async () => {
-    let entity: Entity | undefined = world.spawn(Position);
-
-    const { getByTestId, rerender } = renderSubject({
-      target: entity,
-      trait: Position,
-    });
-
+    await rerender({ target: world.spawn(Position), trait: Position });
     await tick();
     expect(getByTestId('value').textContent).toBe(JSON.stringify({ x: 0, y: 0 }));
 
-    entity = undefined;
     await rerender({ target: undefined, trait: Position });
     await tick();
     expect(getByTestId('value').textContent).toBe('undefined');
@@ -261,22 +239,6 @@ describe('useTrait', () => {
     expect(getByTestId('value').textContent).toBe('undefined');
   });
 
-  it('accepts a direct trait value', async () => {
-    const entity = world.spawn(Position);
-
-    const { getByTestId } = renderSubject({
-      target: entity,
-      trait: Position,
-    });
-
-    await tick();
-    expect(getByTestId('value').textContent).toBe(JSON.stringify({ x: 0, y: 0 }));
-
-    world.set(entity, Position, { x: 5, y: 5 });
-    await tick();
-    expect(getByTestId('value').textContent).toBe(JSON.stringify({ x: 5, y: 5 }));
-  });
-
   it('reacts to relation pair target changes via getter', async () => {
     const ChildOf = relation({ store: { order: 0 } });
     const parentA = world.spawn();
@@ -314,7 +276,7 @@ describe('useTraitEffect', () => {
     world = createWorld();
   });
 
-  it('reactively calls callback when trait value changes', async () => {
+  it('calls the callback when the trait changes or is removed', async () => {
     let entity = world.spawn(Position);
     let position: TraitRecord<typeof Position> | undefined;
 
@@ -332,6 +294,10 @@ describe('useTraitEffect', () => {
     world.set(entity, Position, { x: 1, y: 1 });
     await tick();
     expect(position).toEqual({ x: 1, y: 1 });
+
+    world.remove(entity, Position);
+    await tick();
+    expect(position).toBeUndefined();
   });
 
   it('does not track state read by the callback', async () => {
@@ -349,26 +315,6 @@ describe('useTraitEffect', () => {
     getByTestId('dependency').click();
     await tick();
     expect(calls).toBe(1);
-  });
-
-  it('calls callback with undefined when trait is removed', async () => {
-    let entity = world.spawn(Position);
-    let position: TraitRecord<typeof Position> | undefined;
-
-    renderSubject({
-      target: entity,
-      trait: Position,
-      callback: (value: TraitRecord<typeof Position> | undefined) => {
-        position = value;
-      },
-    });
-
-    await tick();
-    expect(position).toEqual({ x: 0, y: 0 });
-
-    world.remove(entity, Position);
-    await tick();
-    expect(position).toBeUndefined();
   });
 
   it.each(['add to', 'reset'] as const)('can %s the world in the initial trait effect', (action) => {

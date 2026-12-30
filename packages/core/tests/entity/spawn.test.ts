@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWorld, identifier, machine, relation, trait } from '../../src';
 import { members } from '../utils/members';
 
@@ -19,24 +19,21 @@ describe('Spawn', () => {
     const Moving = trait({ speed: 1 });
     const Motion = machine({ states: { Idle, Moving }, initial: Idle });
     const parent = world.spawn();
-    const spawns = [
-      () => world.spawn(Position({ x: 1 }), ChildOf(parent), Name('a'), Motion, Tag),
-      () => world.spawn(Name('b'), Motion, Moving({ speed: 3 }), Position({ x: 2 }), ChildOf(parent)),
-    ];
-
-    // The second round finds both lists known.
-    for (let round = 0; round < 2; round++) {
-      const [a, b] = spawns.map((spawn) => spawn());
-      expect([a.get(Position), b.get(Position)]).toEqual([{ x: 1 }, { x: 2 }]);
-      expect([a.has(Tag), b.has(Tag)]).toEqual([true, false]);
-      expect([a.has(Idle), b.has(Idle)]).toEqual([true, false]);
-      expect(b.get(Moving)).toEqual({ speed: 3 });
-      expect(members(world.query(ChildOf(parent)))).toEqual(members([a, b]));
-      expect(world.lookup(parent, Name('a'))).toBe(a);
-      expect(world.lookup(parent, Name('b'))).toBe(b);
-      a.destroy();
-      b.destroy();
-    }
+    const a = world.spawn(Position({ x: 1 }), ChildOf(parent), Name('a'), Motion, Tag);
+    const b = world.spawn(
+      Name('b'),
+      Motion,
+      Moving({ speed: 3 }),
+      Position({ x: 2 }),
+      ChildOf(parent)
+    );
+    expect([a.get(Position), b.get(Position)]).toEqual([{ x: 1 }, { x: 2 }]);
+    expect([a.has(Tag), b.has(Tag)]).toEqual([true, false]);
+    expect([a.has(Idle), b.has(Idle)]).toEqual([true, false]);
+    expect(b.get(Moving)).toEqual({ speed: 3 });
+    expect(members(world.query(ChildOf(parent)))).toEqual(members([a, b]));
+    expect(world.lookup(parent, Name('a'))).toBe(a);
+    expect(world.lookup(parent, Name('b'))).toBe(b);
   });
 
   it('keeps every target of a repeated relation and the last of an exclusive one', () => {
@@ -71,6 +68,8 @@ describe('Spawn', () => {
     dead.destroy();
     const taken = world.spawn(ChildOf(parent), Name('taken'));
 
+    const added = vi.fn();
+    world.onAdd(Position, added);
     const pairs = () => [ChildOf(parent), Name('free')] as const;
     expect(() => world.spawn(...pairs(), Health)).toThrow('No value');
     expect(() => world.spawn(Position, ...pairs(), Owes(other))).toThrow('No value');
@@ -81,6 +80,7 @@ describe('Spawn', () => {
     expect(world.query(Position).length).toBe(0);
     expect(world.query(Owes('*')).length).toBe(0);
     expect(world.lookup(parent, Name('free'))).toBeUndefined();
+    expect(added).not.toHaveBeenCalled();
 
     fails = false;
     const entity = world.spawn(Health, ...pairs(), Owes(other));

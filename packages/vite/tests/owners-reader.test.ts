@@ -54,8 +54,7 @@ it.each(['production', 'development'])('reads the owners of a key in %s', async 
   const core = await import('@koota/core');
   const compile = compileWith(core);
   const play = async (optimize: boolean) => {
-    const { app, code } = await compile(source, traits, optimize);
-    expect(code.includes('.lookupAll(')).toBe(!optimize);
+    const app = await compile(source, traits, optimize);
     const world = core.createWorld();
     const log: unknown[] = [];
     // The runs take different ids, so an entity is logged by when it was spawned.
@@ -113,28 +112,30 @@ it.each(['production', 'development'])('reads the owners of a key in %s', async 
   expect(await play(true)).toEqual(await play(false));
 });
 
-it('leaves a list alone that could be changed or kept by someone else', async () => {
+it('hands out lists that the app can change', async () => {
   const core = await import('@koota/core');
-  const { code } = await compileWith(core)(
-    `
+  const source = `
     import {system, identifier} from 'koota'
     export const Team=identifier({exclusive:false})
-    export const a=system((world, key)=>world.lookupAll(Team(key)))
-    export const b=system((world, key)=>world.lookupAll(Team(key)).sort())
-    export const c=system((world, key, keep)=>keep(world.lookupAll(Team(key))))
-    export const d=system((world, key)=>{ const team=world.lookupAll(Team(key)); team[0]=key; return team.length })
-    export const e=system((world, key)=>{ const team=world.lookupAll(Team(key)); team.length=0; return team.length })
-    export const f=system((world, key)=>{ const team=world.lookupAll(Team(key)); const other=team; other.pop(); return team.length })
-    export const g=system((world, key)=>({...world.lookupAll(Team(key))}))
-    export const h=system((world, key)=>world.lookupAll(Team(key)).map((one, i, team)=>team))
-    export const i=system((world, key, how)=>world.lookupAll(Team(key))[how]())
-    export const j=system((world, key, by)=>world.lookupAll(Team(key)).filter(by))
-    export const k=system((world, key)=>world.lookupAll(key, Team(key)).length)
-    export const l=system((world, key)=>world.lookupAll(...Team(key)).length)
-  `,
-    undefined,
-    true
-  );
-  expect(code).not.toContain('createOwnersReader');
-  expect(code.match(/\.lookupAll\(/g)).toHaveLength(12);
+    export const kept=system((world, key)=>world.lookupAll(Team(key)))
+    export const reversed=system((world, key)=>world.lookupAll(Team(key)).reverse())
+    export const passed=system((world, key)=>((list)=>list.splice(0, 1))(world.lookupAll(Team(key))))
+    export const written=system((world, key)=>{ const team=world.lookupAll(Team(key)); team[0]=key; return team })
+    export const cut=system((world, key)=>{ const team=world.lookupAll(Team(key)); team.length=1; return team })
+    export const renamed=system((world, key)=>{ const team=world.lookupAll(Team(key)); const other=team; other.pop(); return team })
+    export const mapped=system((world, key)=>world.lookupAll(Team(key)).map((one, i, team)=>team.length))
+  `;
+  for (const optimize of [false, true]) {
+    const app = await compileWith(core)(source, undefined, optimize);
+    const world = core.createWorld();
+    const [a, b] = [world.spawn(app.Team('red')), world.spawn(app.Team('red'))];
+    expect(app.reversed(world, 'red')).toEqual([b, a]);
+    expect(app.passed(world, 'red')).toEqual([a]);
+    expect(app.written(world, 'red')).toEqual(['red', b]);
+    expect(app.cut(world, 'red')).toEqual([a]);
+    expect(app.renamed(world, 'red')).toEqual([a]);
+    expect(app.mapped(world, 'red')).toEqual([2, 2]);
+    expect(app.kept(world, 'red')).toEqual([a, b]);
+    world.destroy();
+  }
 });

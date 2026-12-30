@@ -1,4 +1,4 @@
-import { SparseSet } from '@koota/collections';
+import { EntitySet } from './entity-set';
 import { getMatchWords } from '../archetype/rows';
 import { assertsEnabled } from '../build-flags';
 import { getEntityId } from '../entity/handle';
@@ -42,7 +42,7 @@ function resolveRelationFilter(
     ...pair,
     term,
     resolvedTargetQuery: resolveTargetQuery(targetQuery),
-    targetQueryMatches: new SparseSet(),
+    targetQueryMatches: new EntitySet(),
   };
 }
 

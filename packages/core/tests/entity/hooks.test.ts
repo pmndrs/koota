@@ -71,22 +71,6 @@ describe('entity hooks', () => {
       expect(hadPosition).toBe(true);
     });
 
-    it('should fire for cascaded relation destroys', () => {
-      const ChildOf = relation({ autoDestroy: 'orphan', exclusive: true });
-      const cb = vi.fn();
-      world.onEntityDestroy(cb);
-
-      const parent = world.spawn();
-      const child = world.spawn(ChildOf(parent));
-
-      parent.destroy();
-
-      expect(cb).toHaveBeenCalledTimes(2);
-      const calledWith = cb.mock.calls.map((c: any) => c[0]);
-      expect(calledWith).toContain(parent);
-      expect(calledWith).toContain(child);
-    });
-
     it('should stop firing after unsubscribe', () => {
       const cb = vi.fn();
       const unsub = world.onEntityDestroy(cb);

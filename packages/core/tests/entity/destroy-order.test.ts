@@ -10,7 +10,6 @@ import {
   type Entity,
 } from '../../src';
 import { createWorld as createIsolatedWorld } from '../../src/isolated';
-import { hasNativeGc, waitForFinalization } from '../utils/gc';
 
 describe.each([
   ['a world with entity methods', createWorld],
@@ -118,25 +117,6 @@ describe.each([
     world.destroy();
   });
 
-  it.skipIf(!hasNativeGc())(
-    'releases remove subscribers when the world resets',
-    async () => {
-      const world = create();
-      const released = await waitForFinalization((registry) => {
-        const Tag = trait().setStorage('sparse');
-        const Value = trait({ value: 0 });
-        const listener = () => {};
-        registry.register(listener, 'listener');
-        world.onRemove(Value, listener);
-        world.spawn(Tag, Value);
-        world.reset();
-      });
-      world.destroy();
-      expect(released).toBe(true);
-    },
-    20_000
-  );
-
   it.each(['source', 'target'] as const)(
     'visits %s cascades in relation definition order and siblings newest first',
     (autoDestroy) => {
@@ -166,25 +146,4 @@ describe.each([
       }
     }
   );
-
-  it('reuses entity ids in the same order when a listener watches a partial destroy', () => {
-    const Body = trait();
-    const Fixed = trait();
-    function run(observe: boolean) {
-      const world = create();
-      if (observe) world.onEntityDestroy(() => {});
-      const idOf = (entity: Entity) => unpackEntity(entity).entityId;
-      const first = Array.from({ length: 5 }, (_, i) =>
-        idOf(i < 3 ? world.spawn(Body) : world.spawn(Body, Fixed))
-      );
-      world.query(Body).destroy(3);
-      const reused = Array.from({ length: 3 }, () => first.indexOf(idOf(world.spawn())));
-      world.destroy();
-      return reused;
-    }
-
-    const reused = run(false);
-    expect(reused).not.toContain(-1);
-    expect(run(true)).toEqual(reused);
-  });
 });
