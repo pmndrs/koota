@@ -1,4 +1,5 @@
 import { required, trait } from 'koota';
-import type { createScene } from './scene';
+import type { InstancedMesh3D } from 'pixi3d/pixi7';
 
-export const PixiScene = trait(required<ReturnType<typeof createScene>>());
+// The instance of the circle that draws a body.
+export const CircleInstance = trait(required<InstancedMesh3D>());

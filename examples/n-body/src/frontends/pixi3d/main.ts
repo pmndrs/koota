@@ -5,11 +5,11 @@ import { createWorld } from '../../world';
 import { attachPointer } from '../pointer';
 import { createScene } from './scene';
 import { renderFrame } from './schedule';
-import { PixiScene } from './traits';
+import { attachBodies } from './views';
 
 const world = createWorld();
 const scene = createScene();
-world.add(PixiScene(scene));
+attachBodies(world, scene);
 bodyActions(world).initialize();
 
 const { ticker, view } = scene.app;
