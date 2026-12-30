@@ -111,8 +111,9 @@ function applyMove(_ctx: WorldContext, entity: Entity, view: RelationView, index
   index = index < 0 ? Math.max(0, view.length + index) : Math.min(index, view.length - 1);
   if (from === index) return;
   const entities = view.source.write();
-  if (from < index) entities.copyWithin(from, from + 1, index + 1);
-  else entities.copyWithin(index + 1, index, from);
+  // V8 moves the elements of copyWithin one property at a time, so a loop is many times faster.
+  for (let i = from; i < index; i++) entities[i] = entities[i + 1];
+  for (let i = from; i > index; i--) entities[i] = entities[i - 1];
   entities[index] = entity;
   view.changed();
 }

@@ -2,14 +2,7 @@ import { beginDefer, endDefer } from '../command/buffer';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
 import { endEach, takeIterationBuffers, walkDetecting } from './iteration';
-import type {
-  Callback,
-  EntitySource,
-  IterationBufferPool,
-  ViewBinding,
-  ViewIterator,
-  WalkGuard,
-} from './types';
+import type { Callback, EntitySource, ViewBinding, ViewIterator, WalkGuard } from './types';
 
 /**
  * Shared traversal over entity sequences. Every callback walk opens a defer scope, so structural
@@ -23,21 +16,14 @@ export class EntityView {
   source: EntitySource;
   /** Null when nothing else can change the sequence while it is read. */
   guard: WalkGuard;
-  /** Where walks of this view check out their buffers. */
-  pool: IterationBufferPool;
+  /** The round of the last walk of a list, which shares its binding with other lists. */
+  round = -1;
 
-  constructor(
-    ctx: WorldContext,
-    binding: ViewBinding,
-    source: EntitySource,
-    guard: WalkGuard,
-    pool: IterationBufferPool
-  ) {
+  constructor(ctx: WorldContext, binding: ViewBinding, source: EntitySource, guard: WalkGuard) {
     this.ctx = ctx;
     this.binding = binding;
     this.source = source;
     this.guard = guard;
-    this.pool = pool;
   }
 
   /** Whether the entity is in the view. */
@@ -140,16 +126,17 @@ export class EntityView {
     const source = this.getSource();
     const { dense, length } = source;
     if (length === 0) return this;
-    const { ctx, binding, pool } = this;
+    const { ctx, binding } = this;
     const guard = this.guard;
     const entities = dense as Entity[];
-    const buffers = takeIterationBuffers(pool, binding);
+    const buffers = takeIterationBuffers(binding);
     buffers.guard = guard;
     // A write inside the callback can take an entity out of the sequence at once.
     buffers.source = source;
     buffers.reading = dense;
     guard.readers++;
     guard.iterating++;
+    if (binding.scope === null) buffers.stepped = this;
     beginDefer(ctx);
     if (binding.untracked === ctx.trackingRevision) {
       // The untracked walk ends itself when the callback throws.
