@@ -339,6 +339,18 @@ describe('Query modifiers', () => {
     expect(exit).toHaveBeenCalledExactlyOnceWith(entity);
   });
 
+  it('does not enter a dying entity into a query that excludes a pair it held', () => {
+    const Added = createAdded();
+    const ChildOf = relation();
+    const parent = world.spawn();
+    const enter = vi.fn();
+    world.onEnter([Added(Position), Not(ChildOf(parent))], enter);
+
+    world.spawn(Position, ChildOf(parent)).destroy();
+
+    expect(enter).not.toHaveBeenCalled();
+  });
+
   it('seeds independent Changed readers from current membership', () => {
     const Changed = createChanged();
     const untouched = world.spawn(Position);

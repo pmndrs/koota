@@ -724,8 +724,8 @@ function exitTargetQueries(ctx: WorldContext, entity: Entity, target: Entity) {
 
 /**
  * Re-evaluate the queries that filter on or track the pairs of a relation after a pair event. A
- * pair write or a dying entity leaves static membership alone and only concerns tracking queries.
- * Anchored queries are not among them. The write that changed the pair matches those.
+ * pair write leaves static membership alone and only concerns tracking queries. Anchored queries
+ * are not among them. The write that changed the pair matches those.
  */
 export /* @inline */ function reconcileRelationQueries(
   ctx: WorldContext,
@@ -792,10 +792,7 @@ function reconcileIdentifiedRelationQueries(
   }
 }
 
-/**
- * A dying entity only leaves static queries, since losing a forbidden trait must not let it enter
- * one. A tracking query somebody listens to lets it go, and every pair it held counts as removed.
- */
+/** A dying entity only leaves queries. Losing a forbidden trait or pair must not let it enter one. */
 export function reconcileDyingTraitQueries(
   ctx: WorldContext,
   entity: Entity,
@@ -822,35 +819,23 @@ function exitDyingQueries(
 ) {
   const noted = targets !== undefined && instance.subscribedShapes.length !== 0;
   if (noted) noteDyingPairs(ctx, instance, targets);
-  exitStaticQueries(ctx, entity, instance.queries);
+  exitQueries(ctx, entity, instance.queries);
   // A shape that was not told left with an earlier trait or never held the entity.
   if (noted) dropPairNotes(ctx);
-  if (targets !== undefined) exitStaticQueries(ctx, entity, instance.relationQueries);
+  if (targets !== undefined) exitQueries(ctx, entity, instance.relationQueries);
   if (instance.anchorRelations.length !== 0) exitAnchoredQueries(ctx, entity, instance, targets);
-  if (instance.trackingQueries.length !== 0) exitTrackingQueries(entity, instance);
-  if (targets !== undefined && instance.relationQueries.length !== 0) {
-    if (typeof targets === 'number')
-      reconcilePairQueries(ctx, instance, entity, targets, 'remove', true);
-    else for (const t of targets) reconcilePairQueries(ctx, instance, entity, t, 'remove', true);
-  }
+  exitQueries(ctx, entity, instance.trackingQueries);
 }
 
 /**
- * A watched tracking query lets a dying entity go as it loses the trait, since the row it would
- * be matched against still names what the entity held.
+ * Every query lets a dying entity go without matching it, since the row it would be matched against
+ * still names what it held. A tracking query keeps entities only while somebody listens to it.
  */
-function exitTrackingQueries(entity: Entity, instance: TraitInstance) {
-  const queries = instance.trackingQueries;
-  for (let i = 0; i < queries.length; i++) {
-    if (queries[i].watched) removeEntityFromQuery(queries[i], entity);
-  }
-}
-
-function exitStaticQueries(ctx: WorldContext, entity: Entity, queries: QueryInstance[]) {
+function exitQueries(ctx: WorldContext, entity: Entity, queries: QueryInstance[]) {
   for (let i = 0; i < queries.length; i++) {
     const query = queries[i];
     if (!query.listed) releaseDyingMatch(ctx, query, entity);
-    else if (!query.isTracking) removeEntityFromQuery(query, entity);
+    else if (!query.isTracking || query.watched) removeEntityFromQuery(query, entity);
   }
 }
 
