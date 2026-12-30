@@ -43,8 +43,8 @@ export class EntityView {
    */
   gather(into?: Entity[]): Entity[] {
     const { dense, length } = this.getSource();
-    if (into === undefined) return dense.slice(0, length) as Entity[];
-    for (let i = 0; i < length; i++) into[i] = dense[i] as Entity;
+    if (into === undefined) return dense.slice(0, length);
+    for (let i = 0; i < length; i++) into[i] = dense[i];
     while (into.length > length) into.pop();
     return into;
   }
@@ -60,7 +60,7 @@ export class EntityView {
 
   get first(): Entity | undefined {
     const { dense, length } = this.getSource();
-    return length !== 0 ? (dense[0] as Entity) : undefined;
+    return length !== 0 ? dense[0] : undefined;
   }
 
   /**
@@ -91,7 +91,7 @@ export class EntityView {
 
   toArray(): Entity[] {
     const { dense, length } = this.getSource();
-    return dense.slice(0, length) as Entity[];
+    return dense.slice(0, length);
   }
 
   forEach(callback: (entity: Entity, index: number) => void) {
@@ -103,7 +103,7 @@ export class EntityView {
     guard.iterating++;
     beginDefer(this.ctx);
     try {
-      for (let i = 0; i < length; i++) callback(dense[i] as Entity, i);
+      for (let i = 0; i < length; i++) callback(dense[i], i);
     } finally {
       guard.iterating--;
       if (source.dense === dense) guard.readers--;
@@ -154,7 +154,7 @@ function nextViewIterator(this: ViewIterator): IteratorResult<Entity> {
   let value = 0 as Entity;
   let done = true;
   if (index < this.length) {
-    value = this.dense[index] as Entity;
+    value = this.dense[index];
     this.index = (index + 1) | 0;
     done = false;
   } else {

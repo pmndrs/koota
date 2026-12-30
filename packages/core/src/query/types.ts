@@ -1,6 +1,6 @@
 import type { $internal, $stable } from '../internal';
 import type { DefinitionMeta } from '../meta';
-import type { SparseSet } from './sparse-set';
+import type { EntitySet } from './entity-set';
 import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { Relation, RelationPair } from '../relation/types';
@@ -45,7 +45,7 @@ export type QuerySubscriber = (entity: Entity) => void;
 export type QueryInputs = {
   depth: number;
   query: QueryInstance;
-  subjects: SparseSet | undefined;
+  subjects: EntitySet | undefined;
   /** One flag per dense subject, set if any input was a new tracking event. */
   tracked: boolean[] | undefined;
 };
@@ -152,7 +152,7 @@ export type ResolvedRelationFilter = RelationPair & {
    */
   term: 1 | 2 | 3 | 4 | 5;
   resolvedTargetQuery: Query<QueryParameter[]> | undefined;
-  targetQueryMatches: SparseSet | undefined;
+  targetQueryMatches: EntitySet | undefined;
   /**
    * The stamps of a pair a tracking modifier names. A target entering or leaving the pair's
    * target query counts as the pair being gained or lost. Null for any other pair.
@@ -322,9 +322,9 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
    * A plain query's matches when it keeps a list. A tracking query keeps pending matches
    * here for its subscribers.
    */
-  entities: SparseSet;
+  entities: EntitySet;
   /** The set live views read. Plain queries share entities. Tracking queries refill this set on each run. */
-  exposed: SparseSet;
+  exposed: EntitySet;
   /** Callback walks in progress over the results. A nested run keeps the exposed batch while it is nonzero. */
   iterating: number;
   /** Active readers of the exposed array. A removal detaches it while nonzero. */

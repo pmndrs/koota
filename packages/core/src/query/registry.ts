@@ -1,7 +1,7 @@
 import { syncTraitQuiet } from '../archetype/graph';
 import { runAtRest } from '../command/buffer';
 import { listeners } from '../hook/hook';
-import { SparseSet } from './sparse-set';
+import { EntitySet } from './entity-set';
 import { warningsEnabled } from '../build-flags';
 import { getEntityId } from '../entity/handle';
 import { createSlotPage, setPage } from '../entity/page-table';
@@ -76,7 +76,7 @@ export function registerQuery<T extends QueryParameter[]>(
     traitInstances: [],
     masks: [],
     trackingGroups: [],
-    entities: new SparseSet(),
+    entities: new EntitySet(),
     exposed: null!,
     iterating: 0,
     readers: 0,
@@ -294,7 +294,7 @@ function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
     }
   }
 
-  query.exposed = query.isTracking ? new SparseSet() : query.entities;
+  query.exposed = query.isTracking ? new EntitySet() : query.entities;
 
   // Spawn resets tracking queries and adds entities that satisfy a query without traits.
   // Fresh entities own no keys, so identifier queries reset their trackers on eviction instead.

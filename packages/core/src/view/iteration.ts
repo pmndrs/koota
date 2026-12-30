@@ -1,4 +1,4 @@
-import type { SparseSet } from '../query/sparse-set';
+import type { EntitySet } from '../query/entity-set';
 import { compileMarkedRows, readRowMarks } from '../archetype/marks';
 import { compileRowBlocks } from '../archetype/row-blocks';
 import { compileRowLookup } from '../archetype/entity-rows';
@@ -665,7 +665,7 @@ for (let i = 0; i < 32; i++) {
 function filterTargetSnapshot(
   targets: readonly Entity[],
   snapshot: Entity[],
-  matches: SparseSet
+  matches: EntitySet
 ): Entity[] {
   let length = 0;
   for (let i = 0; i < targets.length; i++) {
