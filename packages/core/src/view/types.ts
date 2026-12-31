@@ -417,6 +417,8 @@ export type IterationBuffers = {
   tests: Trait[] | undefined;
   /** The tables of each query a kernel walks at every row. */
   inner: Table[][] | undefined;
+  /** The table a kernel reads another entity from at every row. */
+  followed: Table | undefined;
   /** The binding the buffers belong to. */
   binding: ViewBinding;
   /** Whose round the walk steps. The views of many lists or targets share a binding. */

@@ -22,6 +22,11 @@ export /* @inline @pure */ function readTarget(
   return page === undefined ? NO_TARGET : (page[entity & 1023] as Entity);
 }
 
+/** The target of an entity that is known to hold the exclusive relation. */
+export /* @inline @pure */ function readHeldTarget(pages: Int32Array[], entity: Entity): Entity {
+  return pages[(entity << 8) >>> 18][entity & 1023] as Entity;
+}
+
 /** The slot of an entity in any other relation, which is the list of its targets or nothing. */
 export /* @inline @pure */ function readTargetList(
   pages: RelationTargetPages | undefined,

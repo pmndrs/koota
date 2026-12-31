@@ -221,6 +221,11 @@ export type Kernel = {
   marked: boolean;
   /** The views walked in the body, which the kernel goes through as loops of its own. */
   nested: (() => string)[];
+  /**
+   * The fields the body reads of another entity through a view. The kernel takes the view's one
+   * table last, which the engine finds by what it is given after the kernel.
+   */
+  follows?: { fields: string[]; given: string };
   /** The traits the callback asks its own entity for, each by the name its marks go by. */
   tests: Map<Definition, { trait: ESTree.Node; name: string }>;
   /**
@@ -228,6 +233,8 @@ export type Kernel = {
    * It comes with the names it reads that the row made, and whether each is a const.
    */
   leaves?: { branch: ESTree.Node; carried: [name: string, fixed: boolean][] };
+  /** The name a helper of the engine goes by. */
+  helper: (name: string) => string;
   /** Makes the kernel once, where the callback itself is made once. */
   lift?: (value: string) => string;
   /**

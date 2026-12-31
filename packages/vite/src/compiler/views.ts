@@ -66,7 +66,7 @@ export function recordTerms({ module }: Compilation, terms: ESTree.Argument[]) {
   return result;
 }
 
-/** Whether a view leaves rows of its tables out, by a tag, a state or a term it must lack. */
+/** Whether a view leaves rows of its tables out, by a tag, a state, a pair or a term it must lack. */
 export function filters(c: Compilation, host: Host, call: ESTree.CallExpression): boolean {
   if (method(call.callee) === 'select') {
     const source = (call.callee as ESTree.MemberExpression).object as ESTree.Expression;
@@ -75,7 +75,10 @@ export function filters(c: Compilation, host: Host, call: ESTree.CallExpression)
   return call.arguments.some((term) => {
     const info = c.module.known(term);
     if (info) return !!info.tag || info.kind === 'machine';
-    return term.type === 'CallExpression' && c.module.imports.name(term.callee) === 'Not';
+    if (term.type !== 'CallExpression') return false;
+    return (
+      c.module.imports.name(term.callee) === 'Not' || c.module.known(term.callee)?.kind === 'relation'
+    );
   });
 }
 

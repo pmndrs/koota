@@ -18,6 +18,7 @@ import {
   compileTableRunLoop,
 } from '../storage/table-iteration';
 import type { CursorKind, TableCursor } from '../storage/types';
+import { $internal } from '../internal';
 import { notifyTraitChanged, notifyWalkChanges } from '../trait/hooks';
 import { compileHoldsTrait } from '../trait/membership';
 import type { TraitInstance } from '../trait/types';
@@ -427,13 +428,17 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
         part.type === 'self' ||
         part.type === 'global' ||
         part.type === 'globalRead' ||
-        part.type === 'globalAbsent'
+        part.type === 'globalAbsent' ||
+        (part.type === 'slot' && part.instance.context.relation![$internal].exclusive)
     );
   // The kernel takes what the callback takes, with a table's columns where a record would be
-  // and the entities of the table where the entity would be.
+  // and the entities of the table where the entity would be. A target is read from the relation's
+  // pages by the entity, so both take its place.
   let column = 0;
   const kernelArgs = projection.map((part, j) => {
     if (typeof part !== 'function' && part.type === 'self') return 'ctx.archetypes.byId[pg].entities';
+    if (typeof part !== 'function' && part.type === 'slot')
+      return `instances[${j}].relationTargets, ctx.archetypes.byId[pg].entities`;
     if (typeof part !== 'function' && part.type !== 'read') return projectedArgs[j];
     const k = column++;
     return `kp${k}[pg]`;
@@ -552,7 +557,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   ${rowed && swaps ? densePooled() : ''}
   ${byPage ? pages : ''}
   ${columnar && marks === null ? columns('columns', '', span) : ''}
-  ${columnar ? columns('marked', passing, enter('words, n, tested')) : ''}
+  ${columnar ? columns('marked', passing, enter('words, n, tested, buffers.followed, ctx.archetypes.rows')) : ''}
   return {
     each: function each(ctx, entities, length, callback, buffers, stores) {${each}},
     track: function track(ctx, entities, length, callback, buffers, stores) {${track}},
@@ -902,6 +907,7 @@ function addIterationBuffers(binding: ViewBinding): IterationBuffers {
     words: new Int32Array(0),
     tests: undefined,
     inner: undefined,
+    followed: undefined,
     cursors: [],
     targetSnapshots: [],
     globals: [],

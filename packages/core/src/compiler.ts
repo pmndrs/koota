@@ -8,6 +8,7 @@ import {
   createSiteQuery,
   createTargetList,
   eachColumns,
+  eachFollowed,
   eachMarked,
   eachNested,
   selectOwn,
@@ -15,6 +16,7 @@ import {
 import { createTargetWalk, endTargetWalk } from './query/target-walk';
 import { createPairAdder, createPairRemover } from './relation/pair-ops';
 import { createPairCheck, createPairReader, createTargetReader } from './relation/pair-reader';
+import { readHeldTarget } from './relation/target-pages';
 import { createTargetQuery } from './relation/target-query';
 import { createTupleCopy } from './storage/cursors';
 import { createEntityReader } from './storage/entity-reader';
@@ -50,12 +52,14 @@ export const $compiler = {
   createTupleCopy,
   createWorldReader,
   eachColumns,
+  eachFollowed,
   eachMarked,
   eachNested,
   endTargetWalk,
   getEntityId,
   hasEntity,
   readArchetypeId,
+  readHeldTarget,
   readRow,
   readsCopies,
   selectOwn,

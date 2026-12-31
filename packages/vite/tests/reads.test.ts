@@ -304,3 +304,44 @@ it('reads a table that an entity owns', async () => {
     world.destroy();
   }
 });
+
+it.each(['production', 'development'])('reads another entity at each row in %s', async (mode) => {
+  vi.stubEnv('NODE_ENV', mode);
+  vi.resetModules();
+  const core = await import('@koota/core');
+  const source = `
+    import {system,trait,relation,R} from 'koota'
+    export const Place=trait({x:0,scale:1}), Local=trait({x:0}), World=trait({x:0}), Tag=trait()
+    export const PartOf=relation({exclusive:true})
+    export const place=system((world,state)=>{
+      world.query(R(Local),World,PartOf('*')).each((local,part,actor)=>{
+        const base=state.places.get(actor)
+        part.x=base.x+local.x*base.scale
+      })
+    })
+  `;
+  const play = async (optimize: boolean) => {
+    const app = await compileWith(core)(source, undefined, optimize);
+    const world = core.createWorld();
+    const state = { places: world.query(core.R(app.Place)) };
+    const actors = [1, 2, 3].map((x) => world.spawn(app.Place({ x, scale: x })));
+    const parts = [0, 1, 2, 3, 4].map((x) =>
+      world.spawn(app.Local({ x }), app.World, app.PartOf(actors[x % 3]))
+    );
+    const log: unknown[] = [];
+    const look = () => {
+      app.place(world, state);
+      log.push(parts.map((part) => part.get(app.World)!.x));
+    };
+    look();
+    actors[0].set(app.Place, { x: 10 });
+    parts[1].add(app.PartOf(actors[0]));
+    look();
+    // The actors no longer share a table.
+    actors[1].add(app.Tag);
+    look();
+    world.destroy();
+    return log;
+  };
+  expect(await play(true)).toEqual(await play(false));
+});

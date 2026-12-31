@@ -68,12 +68,13 @@ export function readKernel(
     term.type === 'CallExpression' && module.imports.name(term.callee) === 'Global'
       ? module.handed(term)
       : undefined;
-  const places: ({ info: Definition; term: ESTree.Node } | 'self' | undefined)[] = [];
+  const places: ({ info: Definition; term: ESTree.Node } | 'self' | 'target' | undefined)[] = [];
   /** The place of each trait of the walk, which a read by entity looks its trait up in. */
   const held = new Map<Definition, number>();
   for (const term of terms) {
     const info = known(term);
-    if (!info) {
+    if (handsTarget(module, term)) places.push('target');
+    else if (!info) {
       const count = world(term);
       if (count === undefined) return;
       for (let i = 0; i < count; i++) places.push(undefined);
@@ -102,6 +103,8 @@ export function readKernel(
     marked,
     tests: new Map(),
     nested: [],
+    helper: (name) =>
+      emit.lift(host.start, `${emit.helper('$compiler')}.${name}`, undefined, host.lazy),
   };
   const inside = prefix !== emit.prefix;
   const inner = inside || marked ? [] : readNested(c, host, callback);
@@ -261,6 +264,16 @@ export function readKernel(
       }
       continue;
     }
+    if (at === 'target') {
+      const pages = `${prefix}p${place}`;
+      kernel.takes.push(`${pages}, ${pages}of`);
+      if (!param) continue;
+      if (param.type !== 'Identifier') return;
+      kernel.taken.push(
+        `${param.name} = ${kernel.helper('readHeldTarget')}(${pages}, ${pages}of[${row}])`
+      );
+      continue;
+    }
     kernel.takes.push(`${prefix}p${place}`);
     if (!param) continue;
     if (at === 'self') {
@@ -404,6 +417,44 @@ export function readKernel(
     return !!node.argument;
   });
   return rare ? undefined : kernel;
+}
+
+/** Whether a term hands the callback the one target of each row and nothing with it. */
+function handsTarget({ known, constant }: Module, term: ESTree.Argument) {
+  if (term.type !== 'CallExpression' || !constant(term)) return false;
+  const info = known(term.callee);
+  return info?.kind === 'relation' && !!info.store?.tag;
+}
+
+/**
+ * Finds the record a body takes from another entity by a view's get, kept in a const and read by
+ * its fields. The view has to come from outside the body, since a kernel takes its table before
+ * the loop. No row moves during a walk, so the body can do anything else.
+ */
+function findFollowed({ variables, parents, known }: Module, callback: ESTree.Node) {
+  if (callback.type !== 'ArrowFunctionExpression' || callback.body.type !== 'BlockStatement') return;
+  for (const statement of callback.body.body) {
+    if (statement.type !== 'VariableDeclaration' || statement.kind !== 'const') continue;
+    const [{ id, init }, next] = statement.declarations;
+    if (next || id.type !== 'Identifier' || init?.type !== 'CallExpression' || init.optional)
+      continue;
+    const [entity] = init.arguments;
+    if (method(init.callee) !== 'get' || init.arguments.length !== 1 || known(entity)) continue;
+    const { object: view } = init.callee as ESTree.MemberExpression;
+    let root: ESTree.Node = view;
+    while (root.type === 'MemberExpression' && method(root)) root = root.object;
+    const block = variables.get(root)?.scope.block as unknown as ESTree.Node | undefined;
+    if (!block || (block.start >= callback.start && block.end <= callback.end)) continue;
+    const reads: { node: ESTree.Node; field: string }[] = [];
+    for (const { init: made, identifier } of variables.get(id)!.references) {
+      if (made) continue;
+      const node = parents.get(identifier as Node) as ESTree.Expression;
+      const field = method(node);
+      if (!field || !readPosition(node as unknown as Node, parents)) return;
+      reads.push({ node, field });
+    }
+    return { view, entity, statement, reads };
+  }
 }
 
 /** A walk inside the rows of another. */
@@ -673,19 +724,49 @@ export function walkColumns(
   if (!/^\s*\.\s*each\s*\(\s*$/.test(emit.output.original.slice(callee.object.end, callback.start)))
     return;
   const terms = recordTerms(c, source.arguments);
+  // A walk that hands over a target gains from a loop only where it reads that entity. The query
+  // has to require the relation, which the terms of a select need not be.
+  const targeted = terms.some((term) => handsTarget(c.module, term));
+  const followed =
+    targeted && method(source.callee) === 'query' ? findFollowed(c.module, callback) : undefined;
+  if (targeted && !followed) return;
   const kernel = readKernel(c, host, callback, terms, filters(c, host, source));
-  if (!kernel) return;
+  // A branch that runs outside the loop has no row to read the other entity at.
+  if (!kernel || (followed && kernel.leaves)) return;
   const lift = (value: string) => emit.lift(host.start, value, undefined, host.lazy);
   kernel.ask = (question, term, ...rest) => {
     const given = [emit.text(term), ...rest.map((value) => JSON.stringify(value))];
     return lift(`${emit.helper('$compiler')}.${question}(${given.join(', ')})`);
   };
-  const each = kernel.nested.length ? 'Nested' : kernel.marked ? 'Marked' : 'Columns';
+  const each = followed
+    ? 'Followed'
+    : kernel.nested.length
+      ? 'Nested'
+      : kernel.marked
+        ? 'Marked'
+        : 'Columns';
   emit.output.appendLeft(call.start, `${emit.helper('$compiler')}.each${each}(`);
   emit.output.overwrite(callee.object.end, callback.start, ', ');
   if (kernel.tests.size) {
     const traits = [...kernel.tests.values()].map(({ trait }) => emit.text(trait));
     emit.output.overwrite(callback.end, call.end, `, ${lift(`[${traits.join(', ')}]`)})`);
+  }
+  if (followed) {
+    const { view, entity, statement, reads } = followed;
+    const p = emit.prefix;
+    const fields = [...new Set(reads.map(({ field }) => field))];
+    kernel.follows = { fields, given: `, ${emit.text(view)}, ${lift(JSON.stringify(fields))}` };
+    kernel.edits.push(
+      {
+        node: { start: statement.start, end: entity.start },
+        text: `const ${p}other = ${kernel.helper('readRow')}(${p}places, ${kernel.helper('getEntityId')}(`,
+      },
+      {
+        node: { start: entity.end, end: statement.end },
+        text: `));`,
+      },
+      ...reads.map(({ node, field }) => ({ node, text: `${p}f_${field}[${p}other]` }))
+    );
   }
   for (const { node } of kernel.edits) c.projected.add(node as unknown as Node);
   c.kernels.push(kernel);
@@ -826,9 +907,12 @@ export function writeKernels({ module, emit, kernels, totals }: Compilation) {
       : span(`${p}from`, `${p}to`);
     const loop = out.length ? `let ${out.join(', ')};\n  ${rounds}` : rounds;
     const rows = kernel.marked ? ['words', 'n'] : ['from', 'to'];
-    if (kernel.tests.size || kernel.nested.length) rows.push('marks');
+    if (kernel.tests.size || kernel.nested.length || kernel.follows) rows.push('marks');
     if (kernel.nested.length) rows.push('inner');
+    if (kernel.follows) rows.push('followed', 'places');
     kernel.nested.forEach((_, i) => hoists.push(`${p}i${i}tables = ${p}inner[${i}]`));
+    for (const field of kernel.follows?.fields ?? [])
+      hoists.push(`${p}f_${field} = ${p}followed.columns.${field}`);
     const last = kernel.marked
       ? `${p}words[${p}n - 2] + 32 - Math.clz32(${p}words[${p}n - 1])`
       : `${p}to`;
@@ -849,7 +933,7 @@ export function writeKernels({ module, emit, kernels, totals }: Compilation) {
     const made = kernel.lift ? kernel.lift(value) : value;
     output.appendRight(
       kernel.callback.end,
-      `, ${holds.length ? `${holds.join(' && ')} ? ${made} : undefined` : made}${kernel.nested.length ? `, [${kernel.nested.map((view) => view()).join(', ')}]` : ''}`
+      `, ${holds.length ? `${holds.join(' && ')} ? ${made} : undefined` : made}${kernel.nested.length ? `, [${kernel.nested.map((view) => view()).join(', ')}]` : ''}${kernel.follows?.given ?? ''}`
     );
   }
 }
