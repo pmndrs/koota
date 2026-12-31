@@ -2,11 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createAdded,
   createChanged,
-  createQuery,
   createWorld,
   identifier,
   machine,
   Or,
+  query,
   relation,
   Self,
   trait,
@@ -27,16 +27,16 @@ describe('query settlement', () => {
       const Position = trait({ x: 0 });
       const Active = trait();
       const Tracked = createTracker();
-      const query = createQuery(Tracked(Position), Active);
+      const definition = query(Tracked(Position), Active);
       const entered = vi.fn();
-      world.onEnter(query, entered);
+      world.onEnter(definition, entered);
 
       const entity = world.spawn(Position);
       entity.remove(Position);
       entity.add(Active, Position);
 
       expect(entered).toHaveBeenCalledExactlyOnceWith(entity);
-      expect(world.query(query).toArray()).toEqual([entity]);
+      expect(world.query(definition).toArray()).toEqual([entity]);
     }
   );
 
@@ -62,14 +62,14 @@ describe('query settlement', () => {
     const Position = trait({ x: 0 });
     const Health = trait({ hp: 10 });
     const Changed = createChanged();
-    const query = createQuery(
+    const definition = query(
       Changed(Position),
       Where(Health, (h) => h.hp > 0)
     );
     const first = world.spawn(Health, Position);
     const second = world.spawn(Health, Position);
     const entered = vi.fn();
-    world.onEnter(query, entered);
+    world.onEnter(definition, entered);
 
     const units = world.query(Health, Position, Self);
     units.each((health, position) => {
@@ -84,20 +84,20 @@ describe('query settlement', () => {
       if (entity === second) position.x++;
     });
     expect(entered).toHaveBeenCalledExactlyOnceWith(second);
-    expect(world.query(query).toArray()).toEqual([first, second]);
+    expect(world.query(definition).toArray()).toEqual([first, second]);
   });
 
   it('keeps an Or match through a read while its plain branch holds', () => {
     const Position = trait({ x: 0 });
     const Active = trait();
-    const query = createQuery(Or(createAdded()(Position), Active));
+    const definition = query(Or(createAdded()(Position), Active));
     const enter = vi.fn();
     const exit = vi.fn();
-    world.onEnter(query, enter);
-    world.onExit(query, exit);
+    world.onEnter(definition, enter);
+    world.onExit(definition, exit);
 
     const entity = world.spawn(Position, Active);
-    expect(world.query(query).toArray()).toEqual([entity]);
+    expect(world.query(definition).toArray()).toEqual([entity]);
     entity.remove(Position);
     expect(enter).toHaveBeenCalledExactlyOnceWith(entity);
     expect(exit).not.toHaveBeenCalled();
@@ -139,10 +139,10 @@ describe('query settlement', () => {
     const Link = relation();
     const parent = world.spawn(Name('open'));
     const child = world.spawn(Link(parent));
-    const open = Link(createQuery(Name('open')));
-    const closed = Link(createQuery(Name('closed')));
-    const either = createQuery(Or(open, closed));
-    const added = createQuery(createAdded()(closed, open));
+    const open = Link(query(Name('open')));
+    const closed = Link(query(Name('closed')));
+    const either = query(Or(open, closed));
+    const added = query(createAdded()(closed, open));
     const event = vi.fn();
     world.query(added);
     world.onEnter(either, event);
@@ -188,7 +188,7 @@ describe('query settlement', () => {
     const parent = world.spawn(Parent(target));
     const child = world.spawn(Follows(parent));
     const parents = world.query(Parent('*'));
-    const followed = createQuery(Follows(createQuery(Or(Pinned, Parent(target)))));
+    const followed = query(Follows(query(Or(Pinned, Parent(target)))));
     const seen: [Entity, Entity[]][] = [];
     world.onExit([Parent(target)], (entity) => seen.push([entity, parents.toArray()]));
     world.onExit(followed, (entity) => seen.push([entity, parents.toArray()]));
@@ -206,7 +206,7 @@ describe('query settlement', () => {
     const old = world.spawn();
     const next = world.spawn();
     const child = world.spawn(Parent(old), Name('child'));
-    const either = createQuery(Or(Parent(old), Parent(next)));
+    const either = query(Or(Parent(old), Parent(next)));
     const entered = vi.fn();
     const exited = vi.fn();
     world.onEnter(either, entered);
@@ -258,7 +258,7 @@ describe('query settlement', () => {
     const Value = trait({ n: 0 });
     const other = world.spawn(Value);
     const marked = world.query(Marked);
-    const changed = createQuery(createChanged()(Value));
+    const changed = query(createChanged()(Value));
     world.query(changed);
     const seen: number[][] = [];
     world.onEnter([Active], () => {
@@ -276,7 +276,7 @@ describe('query settlement', () => {
     const Value = trait({ n: 0 });
     world.spawn(Value);
     world.spawn(Value);
-    const changed = createQuery(createChanged()(Value));
+    const changed = query(createChanged()(Value));
     const events: string[] = [];
     world.onEnter(changed, (entity) => events.push(`changed ${entity.get(Value)!.n}`));
 
@@ -292,7 +292,7 @@ describe('query settlement', () => {
     const Marked = trait();
     const Value = trait({ n: 0 });
     const other = world.spawn(Value);
-    const changed = createQuery(createChanged()(Value));
+    const changed = query(createChanged()(Value));
     const events: string[] = [];
     world.onEnter(changed, () => events.push('changed'));
     world.onEnter([Marked], () => events.push('marked'));
@@ -309,7 +309,7 @@ describe('query settlement', () => {
   it('drops events still waiting when the world resets', () => {
     const Active = trait();
     const Value = trait({ n: 0 });
-    const changed = createQuery(createChanged()(Value));
+    const changed = query(createChanged()(Value));
     const stale = vi.fn();
     world.spawn(Active);
     const other = world.spawn(Value);
@@ -330,7 +330,7 @@ describe('query settlement', () => {
   it('delivers a nested write after both listeners finish the earlier event', () => {
     const Value = trait({ n: 0 });
     const entity = world.spawn(Value);
-    const changed = createQuery(createChanged()(Value));
+    const changed = query(createChanged()(Value));
     const events: string[] = [];
     world.onEnter(changed, () => {
       events.push('first');
@@ -345,7 +345,7 @@ describe('query settlement', () => {
   it('still reports a nested write after the listener that made it throws', () => {
     const Value = trait({ n: 0 });
     const entity = world.spawn(Value);
-    const changed = createQuery(createChanged()(Value));
+    const changed = query(createChanged()(Value));
     const received = vi.fn();
     const stop = world.onEnter(changed, () => {
       stop();
@@ -364,7 +364,7 @@ describe('query settlement', () => {
   it('only delivers pending events to listeners still subscribed to that event', () => {
     const Value = trait({ n: 0 });
     const entity = world.spawn(Value);
-    const changed = createQuery(createChanged()(Value));
+    const changed = query(createChanged()(Value));
     const late = vi.fn();
     const replace = world.onEnter(changed, () => {
       replace();
@@ -383,10 +383,10 @@ describe('query settlement', () => {
     const target = world.spawn();
     const entity = world.spawn(Link(target));
     const changed = createChanged();
-    const query = createQuery(changed(Link('*')), changed(Link(target)));
-    world.query(query);
+    const definition = query(changed(Link('*')), changed(Link(target)));
+    world.query(definition);
     const entered = vi.fn();
-    world.onEnter(query, entered);
+    world.onEnter(definition, entered);
 
     entity.set(Link(target), { weight: 1 });
     entity.set(Link(target), { weight: 2 });
@@ -395,7 +395,7 @@ describe('query settlement', () => {
 
   it('makes all rows written by each visible to the first change listener', () => {
     const Value = trait({ n: 0 });
-    const changed = createQuery(createChanged()(Value));
+    const changed = query(createChanged()(Value));
     const rows = [world.spawn(Value), world.spawn(Value)];
     world.query(changed);
     const seen: Entity[][] = [];

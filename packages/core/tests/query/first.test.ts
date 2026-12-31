@@ -1,13 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import {
-  createAdded,
-  createChanged,
-  createQuery,
-  createWorld,
-  Not,
-  relation,
-  trait,
-} from '../../src';
+import { createAdded, createChanged, createWorld, Not, query, relation, trait } from '../../src';
 
 describe('queryFirst', () => {
   const world = createWorld();
@@ -18,9 +10,9 @@ describe('queryFirst', () => {
   it.each(['inline', 'cached'] as const)('finds the first current match (%s)', (mode) => {
     const Position = trait({ x: 0 });
     const Hidden = trait();
-    const query = createQuery(Position, Not(Hidden));
+    const definition = query(Position, Not(Hidden));
     const first = () =>
-      mode === 'cached' ? world.queryFirst(query) : world.queryFirst(Position, Not(Hidden));
+      mode === 'cached' ? world.queryFirst(definition) : world.queryFirst(Position, Not(Hidden));
 
     expect(first()).toBeUndefined();
     const a = world.spawn(Position);
@@ -45,9 +37,9 @@ describe('queryFirst', () => {
   it.each(['inline', 'cached'] as const)('finds sources of a specific relation (%s)', (mode) => {
     const ChildOf = relation();
     const parent = world.spawn();
-    const query = createQuery(ChildOf(parent));
+    const definition = query(ChildOf(parent));
     const first = () =>
-      mode === 'cached' ? world.queryFirst(query) : world.queryFirst(ChildOf(parent));
+      mode === 'cached' ? world.queryFirst(definition) : world.queryFirst(ChildOf(parent));
 
     expect(first()).toBeUndefined();
     const a = world.spawn(ChildOf(parent));
@@ -99,7 +91,7 @@ describe('queryFirst', () => {
   ] as const)('keeps %s events pending for independent readers across idle polls', (_, create) => {
     const Item = trait();
     const Hidden = trait();
-    const visible = createQuery(create()(Item), Not(Hidden));
+    const visible = query(create()(Item), Not(Hidden));
     const all = create()(Item);
     const entity = world.spawn(Hidden);
     expect(world.queryFirst(visible)).toBeUndefined();
@@ -127,14 +119,14 @@ describe('queryFirst', () => {
     const Foo = trait();
     const Bar = trait();
     const Tracked = createTracker();
-    const query = createQuery(Tracked(Foo, Bar));
+    const definition = query(Tracked(Foo, Bar));
     const a = world.spawn();
     const b = world.spawn();
     if (type === 'changed') {
       a.add(Foo, Bar);
       b.add(Foo, Bar);
     }
-    expect(world.queryFirst(query)).toBe(type === 'changed' ? a : undefined);
+    expect(world.queryFirst(definition)).toBe(type === 'changed' ? a : undefined);
 
     for (const entity of [a, b]) {
       if (type === 'added') entity.add(Foo, Bar);
@@ -143,9 +135,9 @@ describe('queryFirst', () => {
         entity.changed(Bar);
       }
     }
-    expect(world.queryFirst(query)).toBe(a);
-    expect(world.queryFirst(query)).toBeUndefined();
-    expect(world.query(query)).toHaveLength(0);
+    expect(world.queryFirst(definition)).toBe(a);
+    expect(world.queryFirst(definition)).toBeUndefined();
+    expect(world.query(definition)).toHaveLength(0);
 
     if (type === 'added') {
       b.remove(Foo, Bar);
@@ -155,7 +147,7 @@ describe('queryFirst', () => {
 
     if (type === 'added') b.add(Bar);
     else b.changed(Bar);
-    expect(world.queryFirst(query)).toBe(b);
-    expect(world.queryFirst(query)).toBeUndefined();
+    expect(world.queryFirst(definition)).toBe(b);
+    expect(world.queryFirst(definition)).toBeUndefined();
   });
 });

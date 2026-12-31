@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createAdded,
   createChanged,
-  createQuery,
   createWorld,
   Not,
   Or,
+  query,
   record,
   relation,
   required,
@@ -362,8 +362,8 @@ describe('Relation', () => {
     const dropped = world.spawn();
     const keptChild = world.spawn(Mesh, ChildOf(kept));
     const droppedChild = world.spawn(Mesh, ChildOf(dropped));
-    const keptQuery = createQuery(Mesh, ChildOf(kept));
-    const droppedQuery = createQuery(Mesh, ChildOf(dropped));
+    const keptQuery = query(Mesh, ChildOf(kept));
+    const droppedQuery = query(Mesh, ChildOf(dropped));
     const meshesOrChildren = world.query(Or(Mesh, ChildOf(dropped)));
     const onRemove = vi.fn();
     world.onExit(droppedQuery, onRemove);
@@ -398,10 +398,10 @@ describe('Relation', () => {
     const target = world.spawn();
     const otherTarget = world.spawn();
     const subject = world.spawn(Mesh, Likes(target), Follows(target), Likes(otherTarget));
-    const combined = createQuery(Mesh, Likes(target), Follows(target));
-    const shared = createQuery(Mesh, Likes(target), Likes(otherTarget));
-    const kept = createQuery(Mesh, Likes(otherTarget));
-    const wildcard = createQuery(Mesh, Likes('*'));
+    const combined = query(Mesh, Likes(target), Follows(target));
+    const shared = query(Mesh, Likes(target), Likes(otherTarget));
+    const kept = query(Mesh, Likes(otherTarget));
+    const wildcard = query(Mesh, Likes('*'));
     const onRemove = vi.fn();
     world.onExit(combined, onRemove);
 

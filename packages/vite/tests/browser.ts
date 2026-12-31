@@ -60,12 +60,12 @@ try {
       })
       return total
     })
-    export const bodies = ecs.createQuery(Position${activeOnly ? ', Active' : ''})
+    export const bodies = ecs.query(Position${activeOnly ? ', Active' : ''})
     export const Follows = ecs.relation()
-    export const followers = ecs.createQuery(Follows(bodies))
+    export const followers = ecs.query(Follows(bodies))
     const terms = bodies.parameters
-    export const selected = ecs.createQuery(...terms)
-    const asyncQuery = ecs.createQuery(await Promise.resolve(Position))
+    export const selected = ecs.query(...terms)
+    const asyncQuery = ecs.query(await Promise.resolve(Position))
     export const advance = ecs.system((world, time) => time + ${speed})
     export const commands = ecs.createActions(world => {
       const view = world.query(bodies)

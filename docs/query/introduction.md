@@ -14,10 +14,10 @@ Pass traits directly to `world.query`. This query matches entities with both `Po
 world.query(Position, Velocity)
 ```
 
-Use [query modifiers](../advanced/query-modifiers.md) such as `Not` and `Or` to refine the match. To reuse a definition across worlds, create it once with `createQuery`.
+Use [query modifiers](../advanced/query-modifiers.md) such as `Not` and `Or` to refine the match. To reuse a query across worlds, define it once with `query`.
 
 ```js
-const movementQuery = createQuery(Position, Velocity)
+const movementQuery = query(Position, Velocity)
 ```
 
 ## Query views
@@ -359,8 +359,8 @@ const entity = world.spawn(Position)
 // This entity can no longer be queried
 entity.add(IsExcluded)
 
-const query = world.query(Position)
-query.toArray().includes(entity) // This will always be false
+const view = world.query(Position)
+view.toArray().includes(entity) // This will always be false
 ```
 
 ## Query lifecycle
@@ -370,7 +370,7 @@ Entities enter a query when they start matching and exit when they stop matching
 Each `onEnter` listener runs at most once per entity for a single mutation. For example, spawning with both `Position` and `Active` triggers one entry for `[Changed(Position), Active]` in either order. While the entity stays active, each separate write to `Position` triggers another entry.
 
 ```js
-const moving = createQuery(Position, Velocity)
+const moving = query(Position, Velocity)
 const stopEnter = world.onEnter(moving, (entity) => startMoving(entity))
 const stopExit = world.onExit(moving, (entity) => stopMoving(entity))
 
@@ -407,8 +407,8 @@ Keys sort ascending, so return a negative key for descending order. The order re
 Use `sort` for a custom entity comparator. Pass the traits read by the comparator in the dependency array so the order refreshes when they are written.
 
 ```ts
-const query = world.query(Position)
-const sorted = query.sort(
+const view = world.query(Position)
+const sorted = view.sort(
   (a: Entity, b: Entity) => a.get(Position)!.x - b.get(Position)!.x,
   [Position]
 )

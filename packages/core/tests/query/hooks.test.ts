@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createAdded,
-  createQuery,
   createWorld,
   identifier,
   machine,
   Not,
   Or,
+  query,
   relation,
   Self,
   trait,
@@ -79,7 +79,7 @@ describe('query hooks', () => {
       const entity = world.spawn();
 
       // With a cache key.
-      const queryKey = createQuery(Position, Foo);
+      const queryKey = query(Position, Foo);
       world.onEnter(queryKey, staticCb);
       world.onExit(queryKey, staticCb);
 

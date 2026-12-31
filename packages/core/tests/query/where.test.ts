@@ -2,11 +2,11 @@ import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
   createAdded,
   createChanged,
-  createQuery,
   createWorld,
   machine,
   Not,
   Or,
+  query,
   relation,
   Self,
   trait,
@@ -56,17 +56,17 @@ describe('Where', () => {
   });
 
   it('reports entry and exit only when membership changes', () => {
-    const query = createQuery(LowHealth);
+    const definition = query(LowHealth);
     const enter = vi.fn();
     const exit = vi.fn();
-    world.onEnter(query, enter);
-    world.onExit(query, exit);
+    world.onEnter(definition, enter);
+    world.onExit(definition, exit);
     const unit = world.spawn(Health);
     unit.set(Health, { current: 10 });
     unit.set(Health, { current: 5 });
-    expect(world.query(query).first).toBe(unit);
+    expect(world.query(definition).first).toBe(unit);
     unit.set(Health, { current: 25 });
-    expect(world.query(query)).toHaveLength(0);
+    expect(world.query(definition)).toHaveLength(0);
     expect(enter).toHaveBeenCalledExactlyOnceWith(unit);
     expect(exit).toHaveBeenCalledExactlyOnceWith(unit);
   });
@@ -166,14 +166,14 @@ describe('Where', () => {
 
   it('keeps value matches across tracking reads in Or', () => {
     const unit = world.spawn(Health, Position);
-    const query = createQuery(Or(createChanged()(Position), LowHealth));
-    expect(world.query(query).first).toBe(unit);
-    expect(world.query(query)).toHaveLength(0);
+    const definition = query(Or(createChanged()(Position), LowHealth));
+    expect(world.query(definition).first).toBe(unit);
+    expect(world.query(definition)).toHaveLength(0);
     unit.set(Health, { current: 10 });
-    expect(world.query(query).first).toBe(unit);
-    expect(world.query(query).first).toBe(unit);
+    expect(world.query(definition).first).toBe(unit);
+    expect(world.query(definition).first).toBe(unit);
     unit.set(Health, { current: 100 });
-    expect(world.query(query)).toHaveLength(0);
+    expect(world.query(definition)).toHaveLength(0);
   });
 
   it.each(['healthy first', 'low first'] as const)(
@@ -212,8 +212,8 @@ describe('Where', () => {
     const middle = world.spawn(Parent(parent));
     const child = world.spawn(Parent(parent), Parent(middle));
     const grandchild = world.spawn(Parent(child));
-    const reachable = createQuery(Or(Parent(Healthy), Parent(Parent(LowHealth))));
-    const added = createQuery(createAdded()(Parent(reachable)));
+    const reachable = query(Or(Parent(Healthy), Parent(Parent(LowHealth))));
+    const added = query(createAdded()(Parent(reachable)));
     const enter = vi.fn();
     world.query(added);
     world.onEnter(added, enter);
@@ -236,9 +236,9 @@ describe('Where', () => {
       const parent = world.spawn();
       const child = world.spawn(Parent(parent));
       const belowMax = Where(Health, (h) => h.current < h.max);
-      const low = createQuery(Tag, LowHealth);
-      const injured = createQuery(Tag, belowMax);
-      const filter = createQuery(Or(Parent(low), Not(Parent(injured))));
+      const low = query(Tag, LowHealth);
+      const injured = query(Tag, belowMax);
+      const filter = query(Or(Parent(low), Not(Parent(injured))));
       const enter = vi.fn();
       const exit = vi.fn();
       world.onEnter(filter, enter);
@@ -264,8 +264,8 @@ describe('Where', () => {
     const Healthy = Where(Health, (h) => !isLow(h));
     const unit = world.spawn(Health);
     unit.add(Parent(unit));
-    const either = createQuery(Or(Healthy, Parent(LowHealth)));
-    const changed = createQuery(createChanged()(Health), Parent(Healthy));
+    const either = query(Or(Healthy, Parent(LowHealth)));
+    const changed = query(createChanged()(Health), Parent(Healthy));
     const exit = vi.fn();
     const enter = vi.fn();
     world.onExit(either, exit);
@@ -336,7 +336,7 @@ describe('Where', () => {
     const Parent = relation();
     const parent = world.spawn(Health);
     const children = [world.spawn(Parent(parent)), world.spawn(Parent(parent))];
-    const changed = createQuery(createChanged()(Health), LowHealth);
+    const changed = query(createChanged()(Health), LowHealth);
     const matching = Parent(changed);
     const seen: Entity[][] = [];
     world.onEnter(changed, () => seen.push(world.query(matching).toArray()));
@@ -356,19 +356,19 @@ describe('Where', () => {
       const low = Parent(LowHealth);
       const high = Parent(Healthy);
       const added = createAdded();
-      const query = createQuery(lowFirst ? added(low, high) : added(high, low));
+      const definition = query(lowFirst ? added(low, high) : added(high, low));
       const event = vi.fn();
-      world.query(query);
-      world.onEnter(query, event);
-      world.onExit(query, event);
+      world.query(definition);
+      world.onEnter(definition, event);
+      world.onExit(definition, event);
 
       parent.set(Health, { current: 5 });
       parent.set(Health, { current: 100 });
-      expect(world.query(query)).toHaveLength(0);
+      expect(world.query(definition)).toHaveLength(0);
       expect(event).not.toHaveBeenCalled();
 
       child.add(Parent(world.spawn(Health({ current: 5 }))));
-      expect(world.query(query).first).toBe(child);
+      expect(world.query(definition).first).toBe(child);
     }
   );
 
@@ -424,7 +424,7 @@ describe('Where', () => {
     const parent = world.spawn(Health({ current: 5 }));
     const first = world.spawn(Parent(parent), Position);
     const second = world.spawn(Parent(parent), Position);
-    const changed = createQuery(createChanged()(Position), Parent(LowHealth));
+    const changed = query(createChanged()(Position), Parent(LowHealth));
     world.query(changed);
     const entered = vi.fn();
     world.onEnter(changed, entered);
@@ -456,7 +456,7 @@ describe('Where', () => {
 
   it('filters changed entities by value', () => {
     const unit = world.spawn(Health, Position);
-    const changed = createQuery(createChanged()(Health), LowHealth);
+    const changed = query(createChanged()(Health), LowHealth);
     expect(world.query(changed)).toHaveLength(0);
     unit.set(Health, { current: 10 });
     expect(world.query(changed).first).toBe(unit);

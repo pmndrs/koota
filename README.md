@@ -945,7 +945,7 @@ Entities enter a query when they start matching and exit when they stop matching
 Each `onEnter` listener runs at most once per entity for a single mutation. For example, spawning with both `Position` and `Active` triggers one entry for `[Changed(Position), Active]` in either order. While the entity stays active, each separate write to `Position` triggers another entry.
 
 ```js
-const moving = createQuery(Position, Velocity)
+const moving = query(Position, Velocity)
 const stopEnter = world.onEnter(moving, (entity) => startMoving(entity))
 const stopExit = world.onExit(moving, (entity) => stopMoving(entity))
 
@@ -1280,8 +1280,8 @@ const sorted = world.query(Position).sortBy(Position, byX)
 Use `sort` for a custom entity comparator.
 
 ```ts
-const query = world.query(Position)
-const sorted = query.sort(
+const view = world.query(Position)
+const sorted = view.sort(
   (a: Entity, b: Entity) => a.get(Position)!.x - b.get(Position)!.x,
   [Position]
 )
@@ -2090,7 +2090,7 @@ world.query(Position, Velocity)
 world.query(Position, Velocity, Not(IsFrozen))
 
 // Reuse a definition across worlds. Each world has its own view
-const movementQuery = createQuery(Position, Velocity)
+const movementQuery = query(Position, Velocity)
 const moving = world.query(movementQuery)
 ```
 

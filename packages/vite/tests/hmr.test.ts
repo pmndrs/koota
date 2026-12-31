@@ -3,12 +3,12 @@ import {
   createActions,
   createAdded,
   createChanged,
-  createQuery,
   createWorld,
   f32,
   identifier,
   machine,
   ordered,
+  query,
   R,
   record,
   relation,
@@ -61,12 +61,12 @@ describe('declaration metadata', () => {
   it('keeps names local even when two declarations share a query', () => {
     const update = moduleScope().load();
     const Active = trait();
-    const first = update.wrap('first', 'createQuery', createQuery, {
+    const first = update.wrap('first', 'query', query, {
       file: '/game.ts',
       line: 1,
       column: 14,
     })(Active);
-    const second = update.wrap('second', 'createQuery', createQuery, {
+    const second = update.wrap('second', 'query', query, {
       file: '/game.ts',
       line: 2,
       column: 15,
@@ -75,8 +75,8 @@ describe('declaration metadata', () => {
     expect(first.meta.name).toBe('first');
     expect(second.meta.name).toBe('second');
     expect(Object.isFrozen(first)).toBe(true);
-    expect({ ...first }).toEqual(createQuery(Active));
-    expect(createQuery(Active).meta).toBeUndefined();
+    expect({ ...first }).toEqual(query(Active));
+    expect(query(Active).meta).toBeUndefined();
     expect(Active.meta).toBeUndefined();
   });
 });
@@ -104,7 +104,7 @@ describe('module updates', () => {
       const update = loadTraits();
       const Position = update.wrap('Position', 'trait', trait)({ x });
       const Velocity = update.wrap('Velocity', 'trait', trait)({ x: 1 });
-      const moving = update.wrap('moving', 'createQuery', createQuery)(Position, ...terms);
+      const moving = update.wrap('moving', 'query', query)(Position, ...terms);
       update.commit();
       return { Position, Velocity, moving };
     }
@@ -344,7 +344,7 @@ describe('module updates', () => {
       const update = module.load();
       const Added = update.wrap('Added', 'createAdded', createAdded)();
       const Changed = update.wrap('Changed', 'createChanged', createChanged)();
-      const list = update.wrap('list', 'createQuery', createQuery)(input);
+      const list = update.wrap('list', 'query', query)(input);
       update.listen(world, 'onEnter')(list, (entity: number) => entered.push(entity));
       update.commit();
       return { Added, Changed, list };
@@ -355,8 +355,8 @@ describe('module updates', () => {
     expect(world.query(first.Added(A)).length).toBe(1);
     const next = load(B);
     expect(first.list).toBe(next.list);
-    expect({ ...first.list }).toEqual(createQuery(B));
-    expect(original).toEqual(createQuery(A));
+    expect({ ...first.list }).toEqual(query(B));
+    expect(original).toEqual(query(A));
     expect(world.query(first.list).length).toBe(0);
     expect(world.query(next.Added(A)).length).toBe(0);
     expect(next.Changed).toBe(first.Changed);
@@ -373,12 +373,12 @@ describe('module updates', () => {
     const Parent = relation();
     function load(term: typeof A) {
       const edit = module.load();
-      const targets = edit.wrap('targets', 'createQuery', createQuery)(term);
+      const targets = edit.wrap('targets', 'query', query)(term);
       edit.commit();
       return targets;
     }
     const targets = load(A);
-    const original = createQuery(Parent(targets));
+    const original = query(Parent(targets));
     const world = createWorld();
     const a = world.spawn(Parent(world.spawn(A)));
     const b = world.spawn(Parent(world.spawn(B)));
@@ -404,7 +404,7 @@ describe('module updates', () => {
     const entered: number[] = [];
     function load(term: typeof A, x: number | string) {
       const update = module.load();
-      const key = update.wrap('key', 'createQuery', createQuery)(term);
+      const key = update.wrap('key', 'query', query)(term);
       update.wrap('Point', 'trait', trait)({ x });
       update.commit();
       return key;
@@ -572,7 +572,7 @@ describe('module updates', () => {
     b.spawn(B);
     function load(term: typeof A, fail?: World) {
       const edit = module.load();
-      const key = edit.wrap('key', 'createQuery', createQuery)(term);
+      const key = edit.wrap('key', 'query', query)(term);
       const actions = edit.wrap(
         'actions',
         'createActions',

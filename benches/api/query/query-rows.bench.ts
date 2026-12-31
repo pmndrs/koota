@@ -1,5 +1,5 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createQuery, createWorld, trait, type Entity, type Query, type World } from 'koota';
+import { createWorld, query, trait, type Entity, type Query, type World } from 'koota';
 import { mulberry32 } from 'math/random';
 import { warmWalks } from '../../warm-walks';
 
@@ -38,10 +38,10 @@ group('rows: table 10k @query @rows', () => {
     warmWalks();
     const world = createWorld();
     const entities = Array.from({ length: COUNT }, () => world.spawn(Position, Velocity({ x: 1 })));
-    const query = createQuery(Position, Velocity);
+    const moving = query(Position, Velocity);
     let passes = 0;
     yield () => {
-      world.query(query).each(integrate);
+      world.query(moving).each(integrate);
       passes++;
     };
     const sum = sumX(entities, Position);
@@ -68,10 +68,10 @@ for (const pattern in patterns) {
         }
         return entity;
       });
-      const query = createQuery(Position, Velocity, Active) as unknown as Moving;
+      const moving = query(Position, Velocity, Active) as unknown as Moving;
       let passes = 0;
       yield () => {
-        world.query(query).each(integrate);
+        world.query(moving).each(integrate);
         passes++;
       };
       const sum = sumX(entities, Position);
@@ -97,7 +97,7 @@ group('rows: table 10k, 100 tags toggled before each walk @query @rows @rows-tog
       return entity;
     });
     const order = Array.from({ length: 4096 }, () => Math.floor(mulberry32.sample(state) * COUNT));
-    const query = createQuery(Position, Velocity, Active) as unknown as Moving;
+    const moving = query(Position, Velocity, Active) as unknown as Moving;
     let at = 0;
     yield () => {
       for (let i = 0; i < 100; i++) {
@@ -105,7 +105,7 @@ group('rows: table 10k, 100 tags toggled before each walk @query @rows @rows-tog
         if (entity.has(Active)) entity.remove(Active);
         else entity.add(Active);
       }
-      world.query(query).each(integrate);
+      world.query(moving).each(integrate);
     };
     world.destroy();
     return { snapshot: entities.length };
@@ -163,10 +163,10 @@ for (const churned of [false, true]) {
         warmWalks();
         const world = createWorld();
         const entities = spawnSparse(world, churned);
-        const query = createQuery(SparsePosition, SparseVelocity) as unknown as Moving;
+        const moving = query(SparsePosition, SparseVelocity) as unknown as Moving;
         let passes = 0;
         yield () => {
-          world.query(query).each(integrate);
+          world.query(moving).each(integrate);
           passes++;
         };
         const sum = sumX(entities, SparsePosition);
@@ -195,8 +195,8 @@ for (const churned of [false, true]) {
           const order = Array.from({ length: 4096 }, () =>
             Math.floor(mulberry32.sample(state) * COUNT)
           );
-          const query = createQuery(SparsePosition, SparseVelocity) as unknown as Moving;
-          world.query(query);
+          const moving = query(SparsePosition, SparseVelocity) as unknown as Moving;
+          world.query(moving);
           let at = 0;
           yield () => {
             for (let i = 0; i < 100; i++) {
@@ -204,7 +204,7 @@ for (const churned of [false, true]) {
               if (entity.has(SparseVelocity)) entity.remove(SparseVelocity);
               else entity.add(SparseVelocity);
             }
-            if (walks) world.query(query).each(integrate);
+            if (walks) world.query(moving).each(integrate);
           };
           world.destroy();
           return { snapshot: entities.length };

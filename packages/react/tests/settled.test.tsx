@@ -1,4 +1,4 @@
-import { createQuery, createWorld, relation, trait } from '@koota/core';
+import { createWorld, query, relation, trait } from '@koota/core';
 import { act, renderHook } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import {
@@ -114,7 +114,7 @@ it('updates filtered relation presence when an existing target enters or leaves 
     Link = relation();
   const target = world.spawn(),
     source = world.spawn(Link(target));
-  const filter = createQuery(Enabled);
+  const filter = query(Enabled);
   world.add(Link(target));
   const { result, unmount } = renderHook(
     () => [useHas(source, Link(Enabled)), useHas(source, Link(filter)), useHas(world, Link(Enabled))],

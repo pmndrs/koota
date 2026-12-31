@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'v
 import {
   createAdded,
   createChanged,
-  createQuery,
   createWorld,
   identifier,
   Not,
+  query,
   relation,
   Self,
   trait,
@@ -181,21 +181,21 @@ describe('Scoped identifiers', () => {
   it('queries local names across scopes and combines them with parent filters', () => {
     const a = world.spawn();
     const b = world.spawn();
-    const query = createQuery(Name('motor'));
-    const aQuery = createQuery(Name('motor'), ChildOf(a));
+    const definition = query(Name('motor'));
+    const aQuery = query(Name('motor'), ChildOf(a));
     const entered = vi.fn();
     const left = vi.fn();
-    world.onEnter(query, entered);
-    world.onExit(query, left);
+    world.onEnter(definition, entered);
+    world.onExit(definition, left);
     const motor = world.spawn(Name('motor'), ChildOf(a));
     const other = world.spawn(Name('motor'), ChildOf(b));
-    expect(members(world.query(query).toArray())).toEqual(members([motor, other]));
+    expect(members(world.query(definition).toArray())).toEqual(members([motor, other]));
     expect(members(world.query(Name('motor')).toArray())).toEqual(members([motor, other]));
     expect(world.query(aQuery).toArray()).toEqual([motor]);
     other.add(Name('other'));
     motor.add(ChildOf(b));
     expect(world.query(aQuery).toArray()).toEqual([]);
-    expect(world.query(query).toArray()).toEqual([motor]);
+    expect(world.query(definition).toArray()).toEqual([motor]);
     expect(entered).toHaveBeenCalledTimes(2);
     expect(left).toHaveBeenCalledTimes(1);
   });
@@ -209,7 +209,7 @@ describe('Scoped identifiers', () => {
     const otherArm = world.spawn(ChildOf(other), Name('arm'));
     const motor = world.spawn(ChildOf(arm), Name('motor'), Position);
     const otherMotor = world.spawn(ChildOf(otherArm), Name('motor'), Position);
-    const query = createQuery(
+    const definition = query(
       Name('motor'),
       ChildOf(Name('arm'), ChildOf(RobotId(101))),
       Position,
@@ -220,10 +220,10 @@ describe('Scoped identifiers', () => {
     expect(
       world.query(Name('motor'), ChildOf(Name('arm'), ChildOf(robot)), Position).toArray()
     ).toEqual([motor]);
-    expect(world.query(query).toArray()).toEqual([motor]);
-    expect(world.queryFirst(query)).toBe(motor);
+    expect(world.query(definition).toArray()).toEqual([motor]);
+    expect(world.queryFirst(definition)).toBe(motor);
     // Required relation filters pass their target before the trait records.
-    world.query(query).each((parent, position, entity) => {
+    world.query(definition).each((parent, position, entity) => {
       expectTypeOf(parent).toEqualTypeOf<Entity>();
       expectTypeOf(position).toEqualTypeOf<{ x: number }>();
       expectTypeOf(entity).toEqualTypeOf<Entity>();
@@ -234,11 +234,11 @@ describe('Scoped identifiers', () => {
     expect(otherMotor.get(Position)?.x).toBe(0);
 
     robot.add(RobotId(103));
-    expect(world.query(query)).toHaveLength(0);
+    expect(world.query(definition)).toHaveLength(0);
     other.add(RobotId(101));
-    expect(world.query(query).toArray()).toEqual([otherMotor]);
+    expect(world.query(definition).toArray()).toEqual([otherMotor]);
     otherMotor.remove(Position);
-    expect(world.query(query)).toHaveLength(0);
+    expect(world.query(definition)).toHaveLength(0);
   });
 
   it('keeps root-anchored path queries live through ancestor renames and moves', () => {
@@ -249,15 +249,15 @@ describe('Scoped identifiers', () => {
     const nestedRobot = world.spawn(ChildOf(container), Name('robot'));
     const nestedArm = world.spawn(ChildOf(nestedRobot), Name('arm'));
     const nestedMotor = world.spawn(ChildOf(nestedArm), Name('motor'));
-    const query = createQuery(
+    const definition = query(
       Name('motor'),
       ChildOf(Name('arm'), ChildOf(Name('robot'), Not(ChildOf('*'))))
     );
     const entered = vi.fn();
     const left = vi.fn();
-    world.onEnter(query, entered);
-    world.onExit(query, left);
-    const view = world.query(query);
+    world.onEnter(definition, entered);
+    world.onExit(definition, left);
+    const view = world.query(definition);
 
     expect(view.toArray()).toEqual([motor]);
     expect(new Set(world.query(Name('motor'), ChildOf(Name('arm'), ChildOf(Name('robot')))))).toEqual(
@@ -383,7 +383,7 @@ describe('Scoped identifiers', () => {
     const second = world.spawn();
     const third = world.spawn();
     const motor = world.spawn(ChildOf(first), Name('motor'));
-    const secondView = world.query(createQuery(Name('motor'), ChildOf(second)));
+    const secondView = world.query(query(Name('motor'), ChildOf(second)));
     world.query(Changed(ChildOf('*')));
     const stop = motor.onRemove(ChildOf(first), () => motor.add(ChildOf(third)));
     motor.add(ChildOf(second));

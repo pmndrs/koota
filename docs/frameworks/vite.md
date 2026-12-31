@@ -77,12 +77,12 @@ Use direct imports from `koota` or `koota/isolated`. Named imports, aliases and 
 | `createWorld`                                   | A function that creates a world is replaced like any other. A module that calls `createWorld()` at module scope requests a restart.        |
 | `trait`                                         | The trait keeps its identity and compatible fields retain their data.                                                                      |
 | `relation`, `ordered`, `identifier`, `machine`  | Unchanged definitions keep their identities, links, indexes and state.                                                                     |
-| `createQuery`                                   | The next `world.query(key)` and managed `onEnter` and `onExit` listeners use the new terms. Request a fresh view after changing terms.     |
+| `query`                                         | The next `world.query(key)` and managed `onEnter` and `onExit` listeners use the new terms. Request a fresh view after changing terms.     |
 | `createAdded`, `createChanged`, `createRemoved` | Each reader keeps its history.                                                                                                             |
 
 Keep modules that you edit often focused on Koota declarations. Private helpers are fine. A module that also exports a plain function, a component, a constant or a re-export leaves update propagation to Vite and your framework. The first time an edit passes through such a module, the console names its other exports. Plain functions that call Koota APIs are ordinary JavaScript functions. Wrap scheduled functions in `system()` to update references held outside the module.
 
-Each call to `Parent(targets)` captures the current terms of `targets`. Declare `createQuery(Parent(targets))` alongside `targets` to update both in one edit. If you import `targets` from another module, call `world.query(Parent(targets))` inside the system to pick up changes on the next tick.
+Each call to `Parent(targets)` captures the current terms of `targets`. Declare `query(Parent(targets))` alongside `targets` to update both in one edit. If you import `targets` from another module, call `world.query(Parent(targets))` inside the system to pick up changes on the next tick.
 
 Koota prepares replacements for one module together. If an action initializer throws, its previous commands stay active. Replacement functions are private to the plugin's development client. There are no replacement methods to call from application code.
 
@@ -92,10 +92,10 @@ Keep traits in `traits.ts`. In `actions.ts`, an initializer can bind a live quer
 
 ```ts
 // bodies/actions.ts
-import { createActions, createQuery } from 'koota'
+import { createActions, query } from 'koota'
 import { Position, Velocity } from './traits'
 
-export const bodies = createQuery(Position, Velocity)
+export const bodies = query(Position, Velocity)
 
 export const bodyActions = createActions((world) => {
   const view = world.query(bodies)
@@ -231,7 +231,7 @@ That system becomes the equivalent of this.
 
 ```js
 // Made once. Velocity is only read, so it is marked with R
-const moving = createQuery(Position, R(Velocity))
+const moving = query(Position, R(Velocity))
 // Made once, since it uses nothing from the system call
 const advance = (position, velocity) => {
   position.x += velocity.x

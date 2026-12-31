@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'v
 import {
   createAdded,
   createChanged,
-  createQuery,
   createWorld,
   Global,
   Not,
   Or,
+  query,
   R,
   relation,
   Self,
@@ -254,7 +254,7 @@ describe('Global', () => {
       };
 
       expect(count(world.query(Global(Time)))).toBe(1);
-      expect(count(world.query(createQuery(Global(Time))))).toBe(1);
+      expect(count(world.query(query(Global(Time))))).toBe(1);
       expect(count(world.query())).toBe(2);
       expect(count(world.query(Global(Time), Self))).toBe(2);
       expect(count(world.query(Global(Time), Not(IsRunning)))).toBe(1);
@@ -342,7 +342,7 @@ describe('Global', () => {
       world.onChange(Position, () => {});
       const walks = () => [
         count(world.query(Position, whileRunning)),
-        count(world.query(createQuery(Position, whileRunning))),
+        count(world.query(query(Position, whileRunning))),
         count(world.query(Sparse, whileRunning)),
         count(world.query(Position, whileRunning).sortBy(Position, (position) => position.x)),
         count(world.query(R(Position, Global(Time)), whileRunning)),

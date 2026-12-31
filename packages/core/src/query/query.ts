@@ -11,7 +11,7 @@ let queryId = 0;
 const queries = new Map<string, Query<any>>();
 const queryIds = new Map<string, number>();
 
-export function createQuery<T extends QueryParameter[]>(...parameters: T): Query<T> {
+export function query<T extends QueryParameter[]>(...parameters: T): Query<T> {
   const key = createQueryHash(parameters, 0, true);
   const existing = queries.get(key);
   if (existing) return existing as Query<T>;
@@ -22,7 +22,7 @@ export function createQuery<T extends QueryParameter[]>(...parameters: T): Query
 
   // A plain key comes first. A literal that starts with a computed key keeps only four
   // properties in the object.
-  const query = Object.freeze({
+  const definition = Object.freeze({
     id,
     [$query]: true,
     [$stable]: true,
@@ -30,9 +30,9 @@ export function createQuery<T extends QueryParameter[]>(...parameters: T): Query
     parameters,
   }) as Query<T>;
 
-  queries.set(key, query);
+  queries.set(key, definition);
 
-  return query;
+  return definition;
 }
 
 /**
@@ -52,11 +52,11 @@ export function createOwnParameters<T extends QueryParameter[]>(...parameters: T
 }
 
 /**
- * A query of the terms createQuery takes, with a parameter list of its own. The Vite plugin makes
+ * The query of the terms given, with a parameter list of its own. The Vite plugin makes
  * one for each walk it finds written out with its query.
  */
 export function createOwnQuery<T extends QueryParameter[]>(...parameters: T): Query<T> {
-  const { id, hash } = createQuery(...parameters);
+  const { id, hash } = query(...parameters);
   ownParameters.add(parameters);
   return Object.freeze({ id, [$query]: true, [$stable]: true, hash, parameters }) as Query<T>;
 }
@@ -308,7 +308,7 @@ export function resolveTargetQuery(terms: readonly unknown[]): Query<QueryParame
     if (terms.length > 1) throw Error('Query relations do not accept additional parameters.');
     return terms[0];
   }
-  return createQuery(...(terms as QueryParameter[]));
+  return query(...(terms as QueryParameter[]));
 }
 
 /** The hash of a pair's target terms, without making the query they stand for. */

@@ -126,7 +126,7 @@ export type Emitter = {
   /** A name no other value has. */
   name: () => string;
   /** The name an export of Koota goes by in the module, which then imports it. */
-  helper: (name: 'createQuery' | 'Read' | 'Self' | 'Index' | '$compiler') => string;
+  helper: (name: 'query' | 'Read' | 'Self' | 'Index' | '$compiler') => string;
   /**
    * Makes a value once, ahead of the statement at start, and returns its name. A value made for
    * one place in the code is given that place and shared with no other. A lazy value is made by
