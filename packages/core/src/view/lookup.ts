@@ -1,7 +1,7 @@
-import { compileRowLookup } from '../archetype/entity-rows';
+import { compileRowLookup, readArchetypeId, readRow } from '../archetype/entity-rows';
 import { assertsEnabled } from '../build-flags';
 import { compileFunction } from '../compile-function';
-import { ENTITY_ID_MASK } from '../entity/handle';
+import { ENTITY_ID_MASK, getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { requiresTrait } from '../query/sources';
 import { readArchetype } from '../query/tables';
@@ -10,7 +10,7 @@ import { notifyTraitChanged } from '../trait/hooks';
 import { isMovable, storageEpoch } from '../trait/trait';
 import type { TraitInstance } from '../trait/types';
 import { refreshViewBinding } from './binding';
-import type { Lookup, LookupView } from './types';
+import type { FollowedTable, Lookup, LookupView } from './types';
 
 /**
  * A view's get finds one entity by its handle and hands over what each hands its callback for
@@ -120,7 +120,20 @@ function unreadable(): never {
   );
 }
 
-function memberError(entity: Entity): Error {
+/**
+ * The row of an entity in the one table a kernel follows, or -1 for an entity that is not in the
+ * view. The kernel leaves its loop before it throws, since a throw inside costs every row. Both
+ * are whole numbers of 32 bits, so V8 keeps the row in a register.
+ */
+export /* @inline @pure */ function readFollowedRow(
+  { rows, archetype }: FollowedTable,
+  entity: Entity
+): number {
+  const id = getEntityId(entity);
+  return readArchetypeId(rows, id) === archetype ? readRow(rows, id) | 0 : -1;
+}
+
+export function memberError(entity: Entity): Error {
   return new Error(
     `Koota: [VIEW_MEMBER] get finds only entities in its view. Check with has first. Entity ${entity}.`
   );

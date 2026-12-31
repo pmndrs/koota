@@ -274,6 +274,22 @@ A walk whose callback only uses the fields of its records runs as a loop over th
 > [!NOTE]
 > The loop runs when every selected trait is in its tables and nobody observes the ones it writes. Any other walk runs the callback, so writes are still reported.
 
+#### Reads of another entity
+
+A walk can also read one other entity at each row through a view.
+
+```ts
+export const place = system((world, places) => {
+  world.query(R(Local), World, PartOf('*')).each((local, part, actor) => {
+    const base = places.get(actor)
+    part.x = base.x + local.x
+  })
+})
+```
+
+> [!NOTE]
+> The view has to be made outside the callback and select one trait with `R`, and its entities have to share a table. The callback can use only the fields of its records, the record it gets and `Math`. An entity that is not in the view throws, as it does in development.
+
 #### Nested walks
 
 A walk written inside another becomes a loop inside its loop.

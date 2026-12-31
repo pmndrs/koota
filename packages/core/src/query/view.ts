@@ -1,3 +1,5 @@
+import { readArchetypeId } from '../archetype/entity-rows';
+import { assertsEnabled } from '../build-flags';
 import { isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import { createSlotPage, setPage } from '../entity/page-table';
@@ -10,6 +12,7 @@ import { isRelationPair } from '../relation/relation';
 import { hasTargetInPages } from '../relation/target-pages';
 import { getRelationSources } from '../relation/targets';
 import type { Relation, RelationPair } from '../relation/types';
+import { columnLength } from '../storage/schema';
 import type { Table } from '../storage/types';
 import { hasTraitMembership } from '../trait/membership';
 import type { ConfigurableTrait, Trait } from '../trait/types';
@@ -31,6 +34,7 @@ import type {
   Callback,
   EntityComparator,
   EntitySource,
+  FollowedTable,
   IterationBuffers,
   Lookup,
   LookupState,
@@ -265,7 +269,45 @@ export function eachNested(
     if (tables === undefined) return view.each(callback);
     inner.push(tables);
   }
-  return walkKernel(view, callback, kernel, 'columns', tests, inner);
+  // V8 then enters the kernel often enough to compile it from its start, where one long call is
+  // compiled from inside its loops.
+  return walkKernel(view, callback, kernel, 'columns', tests, inner, 4);
+}
+
+/**
+ * The same for a kernel that reads another entity at each row, as get does on the view given. It
+ * gets the table of that view last and holds its columns outside the loop. The callback walks
+ * where there is no such table, and in development, where get checks more.
+ */
+export function eachFollowed(
+  view: View,
+  callback: Callback,
+  kernel: Callback | undefined,
+  rows: 'columns' | 'marked',
+  followed: unknown,
+  fields: string[],
+  tests?: Trait[]
+) {
+  const table = followed instanceof RowView ? readFollowedTable(followed, fields) : undefined;
+  return walkKernel(view, callback, table && kernel, rows, tests, table);
+}
+
+/**
+ * The one table a view reads by entity, when the fields of its one trait hold plain values and all
+ * its entities fill that table. A choice of table at each row costs more than it saves, since V8
+ * repeats every check of a column it has to choose.
+ */
+function readFollowedTable(view: RowView, fields: string[]): FollowedTable | undefined {
+  const { ctx, query, binding } = view;
+  const { projection, traits } = binding;
+  if (assertsEnabled || traits.length !== 1 || projection.length !== 1) return;
+  if (typeof projection[0] === 'function' || projection[0].type !== 'read') return;
+  if (!fields.every((field) => columnLength(traits[0], field) === 0)) return;
+  const tables = readWholeTables(query, binding);
+  if (tables?.length !== 1) return;
+  const { rows } = ctx.archetypes;
+  const columns = tables[0].columns as Record<string, unknown[]>;
+  return { rows, columns, archetype: readArchetypeId(rows, getEntityId(view.first!)) };
 }
 
 function walkKernel(
@@ -274,7 +316,8 @@ function walkKernel(
   kernel: Callback | undefined,
   rows: 'columns' | 'marked',
   tests: Trait[] | undefined,
-  inner?: Table[][]
+  beside?: Table[][] | FollowedTable,
+  step = 0
 ) {
   if (kernel !== undefined && view instanceof RowView) {
     const { ctx, binding, query } = view;
@@ -289,7 +332,8 @@ function walkKernel(
       const runs = layout.runs;
       if (runs !== null) {
         buffers.tests = tests;
-        buffers.inner = inner;
+        buffers.beside = beside;
+        buffers.step = step;
         guardWalk(walk, ctx, kernel, runs, buffers);
       }
       endRowWalk(ctx, buffers);

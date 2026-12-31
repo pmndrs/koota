@@ -18,6 +18,7 @@ import {
   compileTableRunLoop,
 } from '../storage/table-iteration';
 import type { CursorKind, TableCursor } from '../storage/types';
+import { $internal } from '../internal';
 import { notifyTraitChanged, notifyWalkChanges } from '../trait/hooks';
 import { compileHoldsTrait } from '../trait/membership';
 import type { TraitInstance } from '../trait/types';
@@ -427,23 +428,26 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
         part.type === 'self' ||
         part.type === 'global' ||
         part.type === 'globalRead' ||
-        part.type === 'globalAbsent'
+        part.type === 'globalAbsent' ||
+        (part.type === 'slot' && part.instance.context.relation![$internal].exclusive)
     );
   // The kernel takes what the callback takes, with a table's columns where a record would be
-  // and the entities of the table where the entity would be.
+  // and the entities of the table where the entity would be. A target is read from the relation's
+  // pages by the entity, so both take its place.
   let column = 0;
   const kernelArgs = projection.map((part, j) => {
     if (typeof part !== 'function' && part.type === 'self') return 'ctx.archetypes.byId[pg].entities';
+    if (typeof part !== 'function' && part.type === 'slot')
+      return `instances[${j}].relationTargets, ctx.archetypes.byId[pg].entities`;
     if (typeof part !== 'function' && part.type !== 'read') return projectedArgs[j];
     const k = column++;
     return `kp${k}[pg]`;
   });
   const enter = (range: string) => `kernel(${kernelArgs.filter(Boolean).join(', ')}, ${range});`;
-  // A kernel that walks other tables at each row takes a few rows at a time. V8 then enters it often
-  // enough to compile it from its start, where one long call is compiled from inside its loops.
-  const span = `var inner = buffers.inner, step = inner === undefined ? limit : 4;
+  // A kernel can ask for a few rows at a time.
+  const span = `var beside = buffers.beside, step = buffers.step || limit;
         for (var at = start; at < limit; at += step)
-          ${enter('at, at + step < limit ? at + step : limit, tested, inner')}`;
+          ${enter('at, at + step < limit ? at + step : limit, tested, beside')}`;
   const columns = (
     name: string,
     find: string,
@@ -552,7 +556,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   ${rowed && swaps ? densePooled() : ''}
   ${byPage ? pages : ''}
   ${columnar && marks === null ? columns('columns', '', span) : ''}
-  ${columnar ? columns('marked', passing, enter('words, n, tested')) : ''}
+  ${columnar ? columns('marked', passing, enter('words, n, tested, buffers.beside')) : ''}
   return {
     each: function each(ctx, entities, length, callback, buffers, stores) {${each}},
     track: function track(ctx, entities, length, callback, buffers, stores) {${track}},
@@ -896,7 +900,8 @@ function addIterationBuffers(binding: ViewBinding): IterationBuffers {
     marked: undefined,
     words: new Int32Array(0),
     tests: undefined,
-    inner: undefined,
+    beside: undefined,
+    step: 0,
     cursors: [],
     targetSnapshots: [],
     globals: [],

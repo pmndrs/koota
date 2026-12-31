@@ -6,12 +6,14 @@ import {
   createSiteQuery,
   createTargetList,
   eachColumns,
+  eachFollowed,
   eachMarked,
   eachNested,
   selectOwn,
 } from './query/view';
 import { createPairAdder, createPairRemover } from './relation/pair-ops';
 import { createPairCheck, createPairReader, createTargetReader } from './relation/pair-reader';
+import { readHeldTarget } from './relation/target-pages';
 import { createTargetQuery } from './relation/target-query';
 import { createTupleCopy } from './storage/cursors';
 import { createEntityReader } from './storage/entity-reader';
@@ -19,6 +21,7 @@ import { columnLength, readsCopies } from './storage/schema';
 import { createTraitAdder } from './trait/adder';
 import { createTraitCheck } from './trait/has';
 import { createSpawner } from './trait/spawner';
+import { memberError, readFollowedRow } from './view/lookup';
 import { createWorldReader, hasEntity } from './world/world';
 
 /**
@@ -46,9 +49,13 @@ export const $compiler = {
   createTupleCopy,
   createWorldReader,
   eachColumns,
+  eachFollowed,
   eachMarked,
   eachNested,
   hasEntity,
+  memberError,
+  readFollowedRow,
+  readHeldTarget,
   readsCopies,
   selectOwn,
   spawnRows,

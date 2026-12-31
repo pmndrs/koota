@@ -1,3 +1,4 @@
+import type { EntityRows } from '../archetype/entity-rows';
 import type { EntitySet } from '../query/entity-set';
 import type { MarkTest } from '../archetype/types';
 import type { Entity } from '../entity/types';
@@ -310,6 +311,13 @@ export type ViewScope = {
 /** A view of a target shape, which is kept for the target it reads. */
 export type TargetedView = LookupView & { readonly target: Entity };
 
+/** The one table of a view whose entities a kernel reads at its rows, with where each has its row. */
+export type FollowedTable = {
+  rows: EntityRows;
+  archetype: number;
+  columns: Record<string, unknown[]>;
+};
+
 /** The live prefix of an entity sequence. Storage stays indexed by entity id. */
 export type EntitySource = {
   readonly dense: readonly Entity[];
@@ -415,8 +423,10 @@ export type IterationBuffers = {
   words: Int32Array;
   /** The traits a kernel asks the entity of each row for. It gets their marks in the same order. */
   tests: Trait[] | undefined;
-  /** The tables of each query a kernel walks at every row. */
-  inner: Table[][] | undefined;
+  /** What a kernel reads beside its rows: the tables of each query it walks or the one it follows. */
+  beside: Table[][] | FollowedTable | undefined;
+  /** How many rows a kernel is given at a time, or 0 for all of a run. */
+  step: number;
   /** The binding the buffers belong to. */
   binding: ViewBinding;
   /** Whose round the walk steps. The views of many lists or targets share a binding. */
