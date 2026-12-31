@@ -1,5 +1,6 @@
 import { $internal } from '../internal';
 import type { Relation } from '../relation/types';
+import { endResolutions } from '../resolution';
 import { createSchemaAccessors, storesDirectly } from '../storage/accessors';
 import {
   fromStandardSchema,
@@ -264,6 +265,7 @@ export function applyStorage(trait: Trait, context: WritableContext, storage: Tr
 export function signalStorage(context: WritableContext) {
   context.storageKey = {};
   storageEpoch++;
+  endResolutions();
 }
 
 /**

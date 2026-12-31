@@ -1,6 +1,7 @@
 import { isTraitQuiet } from '../archetype/graph';
 import { markRow, unmarkRow } from '../archetype/marks';
 import { readArchetypeId } from '../archetype/entity-rows';
+import { endResolutions } from '../resolution';
 import { getEntityId } from '../entity/handle';
 import { setPage } from '../entity/page-table';
 import type { Entity } from '../entity/types';
@@ -400,4 +401,5 @@ export function watchWrites(ctx: WorldContext, instance: TraitInstance) {
   if (instance.watched) return;
   instance.watched = true;
   ctx.trackingRevision++;
+  endResolutions();
 }
