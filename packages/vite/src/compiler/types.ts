@@ -222,10 +222,10 @@ export type Kernel = {
   /** The views walked in the body, which the kernel goes through as loops of its own. */
   nested: (() => string)[];
   /**
-   * The view the body reads another entity from, with the fields it reads. The kernel takes the
-   * view's one table last, which the engine finds by what it is given after the kernel.
+   * The fields the body reads of another entity through a view. The kernel takes the view's one
+   * table last, which the engine finds by what it is given after the kernel.
    */
-  follows?: { view: ESTree.Node; fields: Set<string>; given?: string };
+  follows?: { fields: string[]; given: string };
   /** The traits the callback asks its own entity for, each by the name its marks go by. */
   tests: Map<Definition, { trait: ESTree.Node; name: string }>;
   /**

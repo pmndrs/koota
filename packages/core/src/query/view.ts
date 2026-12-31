@@ -285,11 +285,10 @@ export function eachFollowed(
   kernel: Callback | undefined,
   rows: 'columns' | 'marked',
   followed: unknown,
-  fields: string[],
-  tests?: Trait[]
+  fields: string[]
 ) {
   const table = followed instanceof RowView ? readFollowedTable(followed, fields) : undefined;
-  return walkKernel(view, callback, table && kernel, rows, tests, table);
+  return walkKernel(view, callback, table && kernel, rows, undefined, table);
 }
 
 /**
