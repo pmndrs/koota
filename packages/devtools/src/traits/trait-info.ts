@@ -60,9 +60,8 @@ export function getStateName(trait: Trait): string {
 export function getTraitName(trait: Trait): string {
   if (trait.meta) return trait.meta.name;
   if (trait === IsExcluded) return 'IsExcluded';
-  // Koota made this one for a Removed query, so it goes by the trait that was removed.
-  const removed = trait[$internal].lossOf;
-  if (removed !== undefined) return `Removed${getTraitName(removed)}Tag`;
+  // Koota made this one for a Removed query.
+  if (trait[$internal].lossOf !== undefined) return `RemovedTag#${trait.id}`;
   if (isMachineState(trait)) {
     const machine = trait[$internal].machine!.trait;
     return `${getTraitName(machine)}.${getStateName(trait)}`;

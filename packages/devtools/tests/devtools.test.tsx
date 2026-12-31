@@ -977,8 +977,7 @@ describe('Devtools', () => {
     world.query(Removed(Health));
     world.remove(entity, Health);
     render(world);
-    const health = getTraitName(Health);
-    const tag = `Removed${health}Tag`;
+    const [health, tag] = [getTraitName(Health), /^RemovedTag#/];
     openTab('Traits');
     expect(screen.getByText(health)).toBeTruthy();
     expect(screen.queryByText(tag)).toBeNull();
