@@ -142,6 +142,8 @@ describe('Vite transforms', () => {
           write: false,
           rolldownOptions: {
             input: join(root, entry),
+            // The bundler warns of a slow build too, which says nothing about the code.
+            checks: { bundlerTimings: false },
             onwarn: ({ message }) => messages.push(message),
           },
         },
