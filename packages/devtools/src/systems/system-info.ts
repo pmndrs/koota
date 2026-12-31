@@ -9,8 +9,7 @@ import {
   readSelections,
   type Selection,
 } from '../queries/queries';
-import { devtoolsTraits } from '../tags/traits';
-import { compareTraitNames } from '../traits/trait-info';
+import { compareTraitNames, isAppTrait } from '../traits/trait-info';
 import type { Source } from '../source/source';
 import { readEffects } from './effects';
 import type { Recording, Step, System, SystemRecord } from './recording';
@@ -171,7 +170,7 @@ export function countQueryEntities(world: World, queries: Query[]): number {
 /* Traits -------------------------------------------------------------------------------------- */
 
 const sortTraits = (traits: Iterable<Trait>) =>
-  [...new Set(traits)].filter((trait) => !devtoolsTraits.has(trait)).sort(compareTraitNames);
+  [...new Set(traits)].filter(isAppTrait).sort(compareTraitNames);
 
 /** Traits that the system gives to entities, new ones as well. */
 export function readAdds({ system }: SystemRecord): Trait[] {

@@ -1,6 +1,7 @@
 import {
   $internal,
   createChanged,
+  createRemoved,
   createWorld,
   type Entity,
   f32,
@@ -967,6 +968,29 @@ describe('Devtools', () => {
     expect(within(getRow('IsExcluded')).queryByLabelText('Remove trait')).toBeNull();
     fireEvent.click(within(getRow(getTraitName(IsPlayer))).getByLabelText('Remove trait'));
     expect(world.has(IsPlayer)).toBe(false);
+  });
+
+  it('shows what a Removed query finds and not the tag that koota finds it by', () => {
+    const world = createWorld();
+    const Removed = createRemoved();
+    const entity = world.spawn(Health, IsPlayer);
+    world.query(Removed(Health));
+    world.remove(entity, Health);
+    world.query(Removed(Health));
+    const tag = getTraitName(Health[$internal].loss!);
+    render(world);
+    openTab('Traits');
+    expect(screen.getByText(getTraitName(Health))).toBeTruthy();
+    expect(screen.queryByText(tag)).toBeNull();
+
+    openTab('Queries');
+    expect(getCount('Queries')).toBe(1);
+    fireEvent.click(screen.getByText(`Removed(${getTraitName(Health)})`));
+    fireEvent.click(screen.getByText(`Entity ${getEntityId(entity)}`));
+    expect(screen.getAllByLabelText('Remove trait')).toHaveLength(1);
+    fireEvent.click(screen.getByLabelText('Add trait'));
+    expect(screen.getByText(getTraitName(Health))).toBeTruthy();
+    expect(screen.queryByText(tag)).toBeNull();
   });
 
   it('lists what each sparse trait and relation keeps', () => {

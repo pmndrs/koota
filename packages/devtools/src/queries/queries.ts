@@ -11,7 +11,7 @@ import { countArchetypes } from '@koota/core/src/query/archetypes';
 import { countMarkedRows, gatherQuery } from '@koota/core/src/query/sources';
 import { type Archetype, countByArchetype } from '../archetypes/archetypes';
 import { getEntityInfo } from '../entities/entity-info';
-import { getTraitName } from '../traits/trait-info';
+import { getTraitName, isLossTag } from '../traits/trait-info';
 
 /**
  * A query the world has run. Queries are read from where koota keeps them and never run here,
@@ -31,9 +31,16 @@ export function readAllQueries(world: World): Query[] {
   return destroyed ? [] : [...queriesHashMap.values()];
 }
 
-/** The queries that look for entities, in the order the app first ran them. */
+/**
+ * The queries that look for entities, in the order the app first ran them. Koota finds what a
+ * Removed query could report with a query of its own, which asks for the loss tag as a plain trait.
+ */
 export function readQueries(world: World): Query[] {
-  return readAllQueries(world).filter((query) => !query.ofWorld);
+  const asksForLoss = (parameter: Parameter) =>
+    typeof parameter === 'function' && isLossTag(parameter as Trait);
+  return readAllQueries(world).filter(
+    ({ ofWorld, parameters }) => !ofWorld && !parameters.some(asksForLoss)
+  );
 }
 
 /** False once a target the query names was destroyed, or the world was reset. */
