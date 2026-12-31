@@ -66,20 +66,17 @@ export function walkTarget(
   c.loops.push((copy) => {
     for (const { node, text } of kernel.edits) copy.overwrite(node.start, node.end, text);
     const names = [...kernel.columns.keys()];
-    const taken = kernel.taken.map((take) =>
-      typeof take === 'string'
-        ? take
-        : `${copy.slice(take.pattern.start, take.pattern.end)} = ${take.from}`
-    );
     const step = copy.slice(callback.body!.start, callback.body!.end);
+    // Every term here is Self or a trait, so none is taken by a pattern.
+    const taken = kernel.taken as string[];
     // V8 runs a loop inside a finally slower than one inside a catch.
     const ends = `${end}(${p}walk, ${p}list);`;
-    emit.output.appendLeft(
+    emit.output.prependRight(
       statement.start,
       `{ const ${p}walk = ${start}(${host.world.name}, ${emit.text(pair.arguments[0])});
 if (${p}walk === undefined) { `
     );
-    emit.output.prependRight(
+    emit.output.prependLeft(
       statement.end,
       ` } else {
   const { sources: ${p}list, rows: ${p}at, passes: ${p}passes, columns: [${names.map((name) => `${name}s`).join(', ')}] } = ${p}walk;

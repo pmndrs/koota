@@ -12,7 +12,7 @@ import { bumpVersions, stepRound } from '../view/iteration';
 import type { ViewBinding } from '../view/types';
 import type { World, WorldContext } from '../world/types';
 import { rememberTargetQuery } from './registry';
-import { ensureMembers, readTargetSources } from './target-sources';
+import { ensureMembers, NO_SOURCES, readTargetSources } from './target-sources';
 import type { TargetShape, TargetTerms } from './types';
 import { ensureTargetView, findTargetQuery } from './view';
 
@@ -85,7 +85,7 @@ function resolveTargetWalk(
       const { store } = getTraitInstance(ctx.traitInstances, trait)!;
       return (store as Record<string, unknown[]>)[field];
     }),
-    sources: readTargetSources(ctx, shape, target),
+    sources: NO_SOURCES,
   };
 }
 

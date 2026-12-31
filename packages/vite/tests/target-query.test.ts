@@ -195,3 +195,39 @@ it('walks the entities of a target while its body changes the world', async () =
   };
   expect(await play(true)).toEqual(await play(false));
 });
+
+it('walks the entities of a target beside other compiled code', async () => {
+  const core = await import('@koota/core');
+  // The second module is left on one line, as a package would ship it.
+  const source = `
+    import {system} from 'koota'
+    import {ChildOf, Health} from './traits'
+    export {both} from './packed.js'
+    export {ChildOf, Health}
+    export const heal=system((world, root)=>{
+      for (const squad of world.query(ChildOf(root))) world.query(ChildOf(squad), Health).each((health)=>{ health.value+=1 })
+    })
+  `;
+  const packed = `import {system} from 'koota';import {ChildOf,Health} from './traits.ts';export const both=system((world,a,b)=>{world.query(ChildOf(a),Health).each((h)=>{h.value+=1});world.query(ChildOf(b),Health).each((h)=>{h.value*=3});});`;
+  const play = async (optimize: boolean) => {
+    const app = await compileWith(core)(
+      source,
+      {
+        'traits.ts': `import {relation, trait} from 'koota'\nexport const ChildOf=relation({exclusive:true}), Health=trait({value:1})`,
+        'packed.js': packed,
+      },
+      optimize
+    );
+    const world = core.createWorld();
+    const root = world.spawn();
+    const squads = [world.spawn(app.ChildOf(root)), world.spawn(app.ChildOf(root))];
+    const members = [0, 1, 2, 3].map((i) => world.spawn(app.Health, app.ChildOf(squads[i % 2])));
+    app.heal(world, root);
+    app.both(world, squads[0], squads[1]);
+    const values = members.map((member) => member.get(app.Health)!.value);
+    world.destroy();
+    return values;
+  };
+  expect(await play(true)).toEqual([3, 6, 3, 6]);
+  expect(await play(false)).toEqual([3, 6, 3, 6]);
+});
