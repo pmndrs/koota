@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createChanged,
-  createQuery,
   createWorld,
   Index,
   IsExcluded,
   Not,
   Or,
+  query,
   relation,
   Self,
   trait,
@@ -83,7 +83,7 @@ describe('Query', () => {
   });
 
   it('can cache and use the query key', () => {
-    const key = createQuery(Position, Name, IsActive);
+    const key = query(Position, Name, IsActive);
 
     const entityA = world.spawn();
     const entityB = world.spawn();
@@ -226,7 +226,7 @@ describe('Query', () => {
     expect(world.query(ChildOf(IsActive, IsPlayer))).toContain(childA);
 
     // Works with a cached query
-    const playerAndActive = createQuery(IsPlayer, IsActive);
+    const playerAndActive = query(IsPlayer, IsActive);
     expect(world.query(ChildOf(playerAndActive))).toContain(childA);
     expect(world.query(ChildOf(IsPlayer))).not.toContain(childC);
   });
@@ -237,9 +237,9 @@ describe('Query', () => {
     const positioned = world.spawn(Position, ChildOf(parent));
     const stray = world.spawn(Position, ChildOf(other));
     const named = world.spawn(Name, ChildOf(parent));
-    const concrete = createQuery(Position, ChildOf(parent));
-    const wildcard = createQuery(Position, ChildOf('*'));
-    const filtered = createQuery(Position, ChildOf(createQuery(IsPlayer)));
+    const concrete = query(Position, ChildOf(parent));
+    const wildcard = query(Position, ChildOf('*'));
+    const filtered = query(Position, ChildOf(query(IsPlayer)));
 
     expect([...world.query(concrete)]).toEqual([positioned]);
     expect(members(world.query(wildcard))).toEqual(members([positioned, stray]));
@@ -408,8 +408,8 @@ describe('Query', () => {
     const Point = trait({ x: 1 }).setStorage('table');
     const entity = world.spawn(Point);
     const points = world.query(Point);
-    const first = world.query(createQuery(Self, Point));
-    const last = world.query(createQuery(Point, Self, Index));
+    const first = world.query(query(Self, Point));
+    const last = world.query(query(Point, Self, Index));
 
     points.each((...args) => expect(args).toHaveLength(1));
     first.each((self, point) => {
@@ -477,7 +477,7 @@ describe('Query', () => {
   });
 
   it('cached query should return values after reset', () => {
-    const movementQuery = createQuery(Foo);
+    const movementQuery = query(Foo);
 
     const spawnEntities = () => {
       for (let i = 0; i < 100; i++) {

@@ -18,6 +18,8 @@ export function queryByTarget({ module, emit }: Compilation, call: ESTree.CallEx
     return;
   const name = method(callee);
   if (name !== 'query' && name !== 'queryFirst') return;
+  // A namespace import of Koota has a query too, which defines one and asks no world.
+  if (module.imports.name(callee)) return;
   const pair = dynamicPair(module, args);
   if (!pair) return;
   const [target] = pair.arguments;

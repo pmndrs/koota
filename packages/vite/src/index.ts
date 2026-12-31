@@ -350,7 +350,7 @@ function transformHmr(
         'ordered',
         'machine',
         'identifier',
-        'createQuery',
+        'query',
         'createAdded',
         'createChanged',
         'createRemoved',
@@ -361,7 +361,7 @@ function transformHmr(
       if (kind !== 'trait') return;
       output.remove(call.end, expression.end);
     }
-    if (kind === 'createQuery') queries.add(name);
+    if (kind === 'query') queries.add(name);
     managed.add(name);
     const original = code.slice(callee.start, callee.end);
     const source = JSON.stringify(sourceAt(callee.start));

@@ -117,7 +117,7 @@ export function begin(hot: HotContext, url: string) {
         return replaceableTrait(args[0], storage);
       case 'relation':
         return replaceableRelation(args[0]);
-      case 'createQuery': {
+      case 'query': {
         const query = replaceableQuery(factory(...args));
         return { value: query.value, query };
       }

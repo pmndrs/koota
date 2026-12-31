@@ -1,4 +1,4 @@
-import { $internal as internal, createQuery, type Entity, type QueryParameter } from '@koota/core';
+import { $internal as internal, query, type Entity, type QueryParameter } from '@koota/core';
 import { untrack } from 'svelte';
 import { useWorld } from '../world/world-context.js';
 
@@ -11,7 +11,7 @@ export function useQuery<T extends readonly QueryParameter[]>(
       : () => args as T;
 
   const world = useWorld();
-  const store = $derived(world[internal].createQueryStore(createQuery(...getParams())));
+  const store = $derived(world[internal].createQueryStore(query(...getParams())));
   let revision = $state(0);
 
   $effect(() => {

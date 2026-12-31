@@ -81,6 +81,17 @@ describe('Vite transforms', () => {
     expect((await serve('/mixed.ts')).accepts).toBe(false);
   });
 
+  it('serves a query of one target defined through a namespace import', async () => {
+    writeFileSync(
+      join(root, 'children.ts'),
+      `import * as ecs from 'koota'
+       const ChildOf = ecs.relation()
+       const scene = { root: 1 as ecs.Entity }
+       export const children = ecs.query(ChildOf(scene.root))`
+    );
+    expect((await serve('/children.ts')).accepts).toBe(true);
+  });
+
   it('leaves code without declarations, and code for the server, as it is', async () => {
     expect((await serve('/plain.ts')).changed).toBe(false);
     expect((await serve('/events.ts')).changed).toBe(false);

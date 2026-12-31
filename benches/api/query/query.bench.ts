@@ -1,5 +1,5 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createQuery, createWorld, Not, relation, trait, type Entity } from 'koota';
+import { createWorld, Not, query, relation, trait, type Entity } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 
@@ -57,9 +57,9 @@ group('query call @query @query-api', () => {
 
   bench('created query, 2 traits', function* () {
     const { world, entity } = setup();
-    const query = createQuery(Position, Velocity);
-    assert.equal(world.query(query).toArray(), [entity]);
-    yield () => world.query(query);
+    const moving = query(Position, Velocity);
+    assert.equal(world.query(moving).toArray(), [entity]);
+    yield () => world.query(moving);
     world.destroy();
   });
 

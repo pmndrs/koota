@@ -1,15 +1,5 @@
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
-import {
-  createQuery,
-  createWorld,
-  Not,
-  Or,
-  ordered,
-  relation,
-  Self,
-  trait,
-  type Entity,
-} from '../../src';
+import { createWorld, Not, Or, ordered, query, relation, Self, trait, type Entity } from '../../src';
 import { members } from '../utils/members';
 
 describe('relation targets in each', () => {
@@ -26,8 +16,8 @@ describe('relation targets in each', () => {
     const changed = vi.fn();
     world.onChange(Position, changed);
 
-    const query = world.query(LayerOf('*'), Position, Draws(createQuery(IsSource)), Self);
-    query.each((parent, position, target, entity) => {
+    const view = world.query(LayerOf('*'), Position, Draws(query(IsSource)), Self);
+    view.each((parent, position, target, entity) => {
       expectTypeOf(parent).toEqualTypeOf<Entity>();
       expectTypeOf(target).toEqualTypeOf<Entity>();
       expectTypeOf(entity).toEqualTypeOf<Entity>();
@@ -133,9 +123,9 @@ describe('relation targets in each', () => {
     const Contains = relation();
     const target = world.spawn();
     const entity = world.spawn(Position, Name, Parent(target), Contains(target));
-    const query = world.query(Position, Parent('*'), Name, Contains('*'), Self);
+    const view = world.query(Position, Parent('*'), Name, Contains('*'), Self);
 
-    query.each((position, parent, name, contents, current) => {
+    view.each((position, parent, name, contents, current) => {
       expect([position.x, parent, name.value, contents, current]).toEqual([
         1,
         target,
@@ -143,15 +133,15 @@ describe('relation targets in each', () => {
         [target],
         entity,
       ]);
-      query.select(Name, Contains('*'), Parent('*'), Self).each((name, contents, parent, current) => {
+      view.select(Name, Contains('*'), Parent('*'), Self).each((name, contents, parent, current) => {
         expect([name.value, contents, parent, current]).toEqual(['layer', [target], target, entity]);
       });
-      query.select(Position, Self).each((position, current) => {
+      view.select(Position, Self).each((position, current) => {
         expect([position.x, current]).toEqual([1, entity]);
       });
     });
     // A cached query with the same terms in another order projects in its own order.
-    const reverse = createQuery(Contains('*'), Name, Parent('*'), Position, Self);
+    const reverse = query(Contains('*'), Name, Parent('*'), Position, Self);
     world.query(reverse).each((contents, name, parent, position, current) => {
       expect([contents, name.value, parent, position.x, current]).toEqual([
         [target],
@@ -162,10 +152,10 @@ describe('relation targets in each', () => {
       ]);
     });
     // Or branches project in the order they are written.
-    world.query(createQuery(Or(Position, Name), Parent('*'))).each((position, name, parent) => {
+    world.query(query(Or(Position, Name), Parent('*'))).each((position, name, parent) => {
       expect([position.x, name.value, parent]).toEqual([1, 'layer', target]);
     });
-    world.query(createQuery(Or(Name, Position), Parent('*'))).each((name, position, parent) => {
+    world.query(query(Or(Name, Position), Parent('*'))).each((name, position, parent) => {
       expect([name.value, position.x, parent]).toEqual(['layer', 1, target]);
     });
     world.destroy();
@@ -180,7 +170,7 @@ describe('relation targets in each', () => {
     const target = world.spawn(Active);
     const idle = world.spawn();
     const entity = world.spawn(Parent(target), Contains(target), Contains(idle));
-    const query = createQuery(
+    const definition = query(
       Parent(target),
       Contains(Active),
       Contains(idle),
@@ -189,7 +179,7 @@ describe('relation targets in each', () => {
       Self
     );
     const seen: unknown[][] = [];
-    world.query(query).each((active, current) => {
+    world.query(definition).each((active, current) => {
       expectTypeOf(active).toEqualTypeOf<readonly Entity[]>();
       expectTypeOf(current).toEqualTypeOf<Entity>();
       seen.push([active.slice(), current]);
@@ -201,7 +191,7 @@ describe('relation targets in each', () => {
     entity.add(Contains(other));
     target.remove(Active);
     seen.length = 0;
-    world.query(query).each((active) => seen.push(active.slice()));
+    world.query(definition).each((active) => seen.push(active.slice()));
     expect(seen).toEqual([[other]]);
     expect(entity.targetsFor(Contains)).toEqual([target, idle, other]);
     world.destroy();
@@ -230,10 +220,10 @@ describe('relation targets in each', () => {
   it('isolates cached and concrete lookup projections across worlds and later additions', () => {
     const Parent = relation({ exclusive: true });
     const Contains = relation();
-    const query = createQuery(Parent('*'), Self);
+    const definition = query(Parent('*'), Self);
     const worlds = [createWorld(), createWorld()];
     const entries = worlds.map((world) => {
-      const view = world.query(query);
+      const view = world.query(definition);
       const parent = world.spawn();
       const item = world.spawn();
       const child = world.spawn(Parent(parent), Contains(item));

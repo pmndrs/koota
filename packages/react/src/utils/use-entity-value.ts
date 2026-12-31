@@ -3,8 +3,8 @@ import {
   $identifierPair,
   $query,
   $relationPair,
-  createQuery,
   IsExcluded,
+  query,
   type Entity,
   type IdentifierPair,
   type QueryParameter,
@@ -56,7 +56,7 @@ type Binding<T, I> = {
 function resolveTargetQuery(terms: RelationPair['targetQuery']) {
   if (terms === undefined) return undefined;
   const first = terms[0] as { [$query]?: true } | undefined;
-  return first?.[$query] ? first : createQuery(...(terms as QueryParameter[]));
+  return first?.[$query] ? first : query(...(terms as QueryParameter[]));
 }
 
 function sameInput(a: unknown, b: unknown) {

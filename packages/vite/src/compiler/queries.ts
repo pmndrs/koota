@@ -42,12 +42,7 @@ export function compileQuery(
     emit.output.overwrite(call.start, call.end, `${site}(${emit.text(object)})`);
     return;
   }
-  const key = emit.lift(
-    host.start,
-    `${emit.helper('createQuery')}(${parameters})`,
-    undefined,
-    host.lazy
-  );
+  const key = emit.lift(host.start, `${emit.helper('query')}(${parameters})`, undefined, host.lazy);
   emit.output.overwrite(call.start, call.end, `${emit.text(callee)}(${key})`);
 }
 

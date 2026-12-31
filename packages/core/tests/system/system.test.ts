@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
 import {
   createAdded,
-  createQuery,
   createWorld,
   Global,
   Index,
+  query,
   Read,
   Self,
   system,
@@ -153,7 +153,7 @@ describe('System', () => {
   });
 
   it('keeps selections with the system that made the view', () => {
-    const moving = createQuery(Position, Velocity);
+    const moving = query(Position, Velocity);
     const read = system((world) => world.query(moving));
     const view = read(world);
     const shared = world.query(moving);

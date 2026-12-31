@@ -1,5 +1,5 @@
 import { assert, bench, group } from '@pmndrs/labs';
-import { createQuery, createWorld, f32, Global, Index, Read, Self, trait, type Entity } from 'koota';
+import { createWorld, f32, Global, Index, query, Read, Self, trait, type Entity } from 'koota';
 import { COUNT } from '../../size';
 import { warmTraits } from '../../warm-traits';
 import { warmWalks } from '../../warm-walks';
@@ -14,16 +14,16 @@ group(`entity walk ${COUNT} @query @query-walk`, () => {
   const setup = () => {
     const world = createWorld();
     for (let i = 0; i < COUNT; i++) world.spawn(Position({ x: i }), Velocity);
-    const query = createQuery(Position, Velocity, Self, Index);
-    return { world, query };
+    const moving = query(Position, Velocity, Self, Index);
+    return { world, moving };
   };
 
   bench('view for of', function* () {
-    const { world, query } = setup();
+    const { world, moving } = setup();
     let sum = 0;
     yield () => {
       sum = 0;
-      for (const entity of world.query(query)) sum = (sum + entity) | 0;
+      for (const entity of world.query(moving)) sum = (sum + entity) | 0;
     };
     world.destroy();
     return { snapshot: sum };
@@ -31,11 +31,11 @@ group(`entity walk ${COUNT} @query @query-walk`, () => {
 
   bench('view each', function* () {
     warmWalks();
-    const { world, query } = setup();
+    const { world, moving } = setup();
     // Record the handles in walk order and check their sum outside the timed loop.
     const seen: number[] = Array.from({ length: COUNT }, () => 0);
     yield () => {
-      world.query(query).each((_position, _velocity, entity, i) => {
+      world.query(moving).each((_position, _velocity, entity, i) => {
         seen[i] = entity;
       });
     };
@@ -53,24 +53,24 @@ group(`movement ${COUNT} @query @query-walk @movement`, () => {
     for (let i = 0; i < COUNT; i++) {
       world.spawn(Position({ x: i }), Velocity({ x: 0.5, y: 0.25 }));
     }
-    const query = createQuery(Position, Velocity);
+    const moving = query(Position, Velocity);
     // x advances by a half and y by a quarter per step, so x - 2y is the spawn index whatever
     // the number of steps.
     const checksum = () => {
       let sum = 0;
-      world.query(query).each((position) => {
+      world.query(moving).each((position) => {
         sum = (sum + position.x - 2 * position.y) | 0;
       });
       world.destroy();
       return sum;
     };
-    return { world, query, checksum };
+    return { world, moving, checksum };
   };
 
   bench('for of + get + set', function* () {
-    const { world, query, checksum } = setup();
+    const { world, moving, checksum } = setup();
     yield () => {
-      for (const entity of world.query(query)) {
+      for (const entity of world.query(moving)) {
         const position = entity.get(Position)!;
         const velocity = entity.get(Velocity)!;
         entity.set(Position, { x: position.x + velocity.x, y: position.y + velocity.y });
@@ -81,9 +81,9 @@ group(`movement ${COUNT} @query @query-walk @movement`, () => {
 
   bench('each', { batch: true }, function* () {
     warmWalks();
-    const { world, query, checksum } = setup();
+    const { world, moving, checksum } = setup();
     yield () => {
-      world.query(query).each((position, velocity) => {
+      world.query(moving).each((position, velocity) => {
         position.x += velocity.x;
         position.y += velocity.y;
       });
@@ -95,9 +95,9 @@ group(`movement ${COUNT} @query @query-walk @movement`, () => {
     warmWalks();
     const { world, checksum } = setup();
     world.add(Time);
-    const query = createQuery(Position, Velocity, Global(Time));
+    const moving = query(Position, Velocity, Global(Time));
     yield () => {
-      world.query(query).each((position, velocity, time) => {
+      world.query(moving).each((position, velocity, time) => {
         position.x += velocity.x * time.delta;
         position.y += velocity.y * time.delta;
       });
@@ -109,9 +109,9 @@ group(`movement ${COUNT} @query @query-walk @movement`, () => {
     warmWalks();
     const { world, checksum } = setup();
     world.add(Time);
-    const query = createQuery(Position, Read(Velocity, Global(Time)));
+    const moving = query(Position, Read(Velocity, Global(Time)));
     yield () => {
-      world.query(query).each((position, velocity, time) => {
+      world.query(moving).each((position, velocity, time) => {
         position.x += velocity.x * time.delta;
         position.y += velocity.y * time.delta;
       });
@@ -122,12 +122,12 @@ group(`movement ${COUNT} @query @query-walk @movement`, () => {
   bench('tables with read terms', function* () {
     const { world, checksum } = setup();
     world.add(Time);
-    const query = createQuery(Position, Read(Velocity, Global(Time)));
+    const moving = query(Position, Read(Velocity, Global(Time)));
     yield () => {
       for (const {
         table,
         globals: [time],
-      } of world.query(query).tables()) {
+      } of world.query(moving).tables()) {
         const [position, velocity] = table.columns;
         const count = table.count;
         for (let row = 0; row < count; row++) {
@@ -248,21 +248,21 @@ group(`structural change in each ${COUNT} @query @query-walk @removal`, () => {
     warmTraits();
     const world = createWorld();
     const entities = Array.from({ length: COUNT }, () => world.spawn(Position, Dirty));
-    const query = createQuery(Position, Dirty, Self);
+    const moving = query(Position, Dirty, Self);
     const shed = (_position: unknown, entity: Entity) => {
       entity.remove(Dirty);
     };
     yield {
       // Reading the query commits the removals.
       step: () => {
-        world.query(query).each(shed);
-        return world.query(query).length;
+        world.query(moving).each(shed);
+        return world.query(moving).length;
       },
       after: () => {
         for (let i = 0; i < COUNT; i++) entities[i].add(Dirty);
       },
       snapshot: () => {
-        const left = world.query(query).length;
+        const left = world.query(moving).length;
         assert.equal(left, 0);
         return left;
       },
