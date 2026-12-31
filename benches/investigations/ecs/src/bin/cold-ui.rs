@@ -46,6 +46,7 @@ impl Plan {
 mod bevy {
     use crate::Plan;
     use bevy_ecs::prelude::*;
+    use bevy_ecs::world::DeferredWorld;
 
     #[derive(Component)]
     struct File {
@@ -94,40 +95,59 @@ mod bevy {
         written: Vec<Entity>,
     }
 
-    /// Each change of a file reaches its row through an observer, and the footer through another.
-    fn follow(world: &mut World) {
-        world.add_observer(|on: On<Edited>, mut views: Query<(&File, &mut View)>| {
-            if let Ok((file, mut view)) = views.get_mut(on.entity) {
-                view.size = file.size;
-            }
-        });
-        world.add_observer(
-            |on: On<Advanced>, mut views: Query<(&Progress, &mut View)>| {
-                if let Ok((progress, mut view)) = views.get_mut(on.entity) {
-                    view.progress = progress.0;
-                }
-            },
-        );
-        world.add_observer(|on: On<Add<IsSelected>>, mut views: Query<&mut View>| {
-            if let Ok(mut view) = views.get_mut(on.entity) {
-                view.is_selected = true;
-            }
-        });
-        world.add_observer(|on: On<Remove<IsSelected>>, mut views: Query<&mut View>| {
-            if let Ok(mut view) = views.get_mut(on.entity) {
-                view.is_selected = false;
-            }
-        });
-        world.add_observer(|on: On<Add<IsSyncing>>, mut views: Query<&mut View>| {
-            if let Ok(mut view) = views.get_mut(on.entity) {
-                view.is_syncing = true;
-            }
-        });
-        world.add_observer(|on: On<Remove<IsSyncing>>, mut views: Query<&mut View>| {
-            if let Ok(mut view) = views.get_mut(on.entity) {
-                view.is_syncing = false;
-            }
-        });
+    fn show_size(entity: Entity, mut world: DeferredWorld) {
+        let size = world.get::<File>(entity).unwrap().size;
+        if let Some(mut view) = world.get_mut::<View>(entity) {
+            view.size = size;
+        }
+    }
+
+    fn show_progress(entity: Entity, mut world: DeferredWorld) {
+        let progress = world.get::<Progress>(entity).unwrap().0;
+        if let Some(mut view) = world.get_mut::<View>(entity) {
+            view.progress = progress;
+        }
+    }
+
+    /// Follows every file with eight observers of its own, as the scenario subscribes to it, and the
+    /// selection with two for the footer.
+    fn follow(world: &mut World, files: &[Entity]) {
+        for &file in files {
+            world
+                .entity_mut(file)
+                .observe(|on: On<Edited>, world: DeferredWorld| {
+                    show_size(on.entity, world);
+                })
+                .observe(|on: On<Remove<File>>, world: DeferredWorld| {
+                    show_size(on.entity, world);
+                })
+                .observe(|on: On<Advanced>, world: DeferredWorld| {
+                    show_progress(on.entity, world);
+                })
+                .observe(|on: On<Remove<Progress>>, world: DeferredWorld| {
+                    show_progress(on.entity, world);
+                })
+                .observe(|on: On<Add<IsSelected>>, mut world: DeferredWorld| {
+                    if let Some(mut view) = world.get_mut::<View>(on.entity) {
+                        view.is_selected = true;
+                    }
+                })
+                .observe(|on: On<Remove<IsSelected>>, mut world: DeferredWorld| {
+                    if let Some(mut view) = world.get_mut::<View>(on.entity) {
+                        view.is_selected = false;
+                    }
+                })
+                .observe(|on: On<Add<IsSyncing>>, mut world: DeferredWorld| {
+                    if let Some(mut view) = world.get_mut::<View>(on.entity) {
+                        view.is_syncing = true;
+                    }
+                })
+                .observe(|on: On<Remove<IsSyncing>>, mut world: DeferredWorld| {
+                    if let Some(mut view) = world.get_mut::<View>(on.entity) {
+                        view.is_syncing = false;
+                    }
+                });
+        }
         world.add_observer(|_: On<Add<IsSelected>>, mut selected: ResMut<Selected>| {
             selected.0 += 1.;
         });
@@ -161,7 +181,7 @@ mod bevy {
                 .collect();
             if reactive {
                 world.insert_resource(Selected(0.));
-                follow(&mut world);
+                follow(&mut world, &files);
             }
             for &file in &files[..count / 32] {
                 world.entity_mut(file).insert(IsSyncing);
@@ -290,6 +310,30 @@ mod flecs {
         is_syncing: bool,
     }
 
+    type Listener = Box<dyn Fn(EntityView) + Send + Sync>;
+
+    /// The listeners a file holds, by the change they wait for. Flecs tries every observer of a
+    /// component on each of its events, also one that watches a single entity. So one observer for
+    /// each kind of change calls the listeners of the file it happened to.
+    #[derive(Component)]
+    struct Listeners(Box<[Vec<Listener>; 8]>);
+    const EDITED: usize = 0;
+    const FILE_GONE: usize = 1;
+    const ADVANCED: usize = 2;
+    const PROGRESS_GONE: usize = 3;
+    const SELECTED: usize = 4;
+    const DESELECTED: usize = 5;
+    const STARTED: usize = 6;
+    const FINISHED: usize = 7;
+
+    fn call(file: EntityView, change: usize) {
+        file.try_get::<&Listeners>(|listeners| {
+            for listener in &listeners.0[change] {
+                listener(file);
+            }
+        });
+    }
+
     pub struct Sim {
         plan: Plan,
         reactive: bool,
@@ -300,31 +344,64 @@ mod flecs {
         world: World,
     }
 
-    /// Every change reaches its row through an observer, and the selection reaches the footer
-    /// through another.
-    fn follow(world: &World, selected: &Rc<Cell<f64>>) {
+    /// Follows every file with eight listeners of its own, as the scenario subscribes to it, and the
+    /// selection with two observers for the footer.
+    fn follow(world: &World, files: &[Entity], selected: &Rc<Cell<f64>>) {
+        let show_size = |file: EntityView| {
+            file.get::<(&File, &mut View)>(|(file, view)| view.size = file.size);
+        };
+        let show_progress = |file: EntityView| {
+            file.get::<(&Progress, &mut View)>(|(progress, view)| view.progress = progress.0);
+        };
+        for &file in files {
+            let mut listeners = Listeners(Default::default());
+            let mut listen = |change: usize, listener: Listener| listeners.0[change].push(listener);
+            listen(EDITED, Box::new(show_size));
+            listen(FILE_GONE, Box::new(show_size));
+            listen(ADVANCED, Box::new(show_progress));
+            listen(PROGRESS_GONE, Box::new(show_progress));
+            for (change, shown) in [(SELECTED, true), (DESELECTED, false)] {
+                let show = move |file: EntityView| {
+                    file.get::<&mut View>(|view| view.is_selected = shown);
+                };
+                listen(change, Box::new(show));
+            }
+            for (change, shown) in [(STARTED, true), (FINISHED, false)] {
+                let show = move |file: EntityView| {
+                    file.get::<&mut View>(|view| view.is_syncing = shown);
+                };
+                listen(change, Box::new(show));
+            }
+            world.entity_from_id(file).set(listeners);
+        }
         world
             .observer::<flecs::OnSet, &File>()
-            .each_entity(|file, data| file.get::<&mut View>(|view| view.size = data.size));
+            .each_entity(|file, _| call(file, EDITED));
+        world
+            .observer::<flecs::OnRemove, &File>()
+            .each_entity(|file, _| call(file, FILE_GONE));
         world
             .observer::<flecs::OnSet, &Progress>()
-            .each_entity(|file, data| file.get::<&mut View>(|view| view.progress = data.0));
+            .each_entity(|file, _| call(file, ADVANCED));
+        world
+            .observer::<flecs::OnRemove, &Progress>()
+            .each_entity(|file, _| call(file, PROGRESS_GONE));
         world
             .observer::<flecs::OnAdd, ()>()
             .with(IsSelected::id())
-            .each_entity(|file, _| file.get::<&mut View>(|view| view.is_selected = true));
+            .each_entity(|file, _| call(file, SELECTED));
         world
             .observer::<flecs::OnRemove, ()>()
             .with(IsSelected::id())
-            .each_entity(|file, _| file.get::<&mut View>(|view| view.is_selected = false));
+            .each_entity(|file, _| call(file, DESELECTED));
         world
             .observer::<flecs::OnAdd, ()>()
             .with(IsSyncing::id())
-            .each_entity(|file, _| file.get::<&mut View>(|view| view.is_syncing = true));
+            .each_entity(|file, _| call(file, STARTED));
         world
             .observer::<flecs::OnRemove, ()>()
             .with(IsSyncing::id())
-            .each_entity(|file, _| file.get::<&mut View>(|view| view.is_syncing = false));
+            .each_entity(|file, _| call(file, FINISHED));
         let count = selected.clone();
         world
             .observer::<flecs::OnAdd, ()>()
@@ -364,7 +441,7 @@ mod flecs {
             world.entity().add(IsSelected::id()).destruct();
             let selected = Rc::new(Cell::new(0.));
             if reactive {
-                follow(&world, &selected);
+                follow(&world, &files, &selected);
             }
             for &file in &files[..count / 32] {
                 world.entity_from_id(file).add(IsSyncing::id());

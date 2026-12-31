@@ -128,10 +128,14 @@ mod bevy {
     #[derive(Component)]
     #[component(storage = "SparseSet")]
     struct IsSelected;
-    /// The target is only followed from its holder, so it is a field.
     #[derive(Component)]
     #[component(storage = "SparseSet")]
+    #[relationship(relationship_target = TargetedBy)]
     struct Targeting(Entity);
+    #[derive(Component)]
+    #[component(storage = "SparseSet")]
+    #[relationship_target(relationship = Targeting)]
+    struct TargetedBy(Vec<Entity>);
 
     pub struct Sim {
         world: World,
@@ -301,10 +305,11 @@ mod flecs {
     struct IsFleeing;
     #[derive(Component)]
     struct IsSelected;
-    /// The target is only followed from its holder, so it is a field. A pair would make a table
-    /// for every target, which the walks then step over long after the target has moved on.
+    /// Stays out of the tables, where a pair would make one for every target. A query that starts from
+    /// such a pair can miss some, so each one here starts from the state an agent holds.
     #[derive(Component)]
-    struct Targeting(Entity);
+    #[flecs(traits(Exclusive, DontFragment))]
+    struct Targeting;
 
     pub struct Sim {
         plan: Plan,
@@ -322,6 +327,19 @@ mod flecs {
         let held = states.map(|state| world.entity_from_id(agent).has(state));
         assert_eq!(held.iter().filter(|held| **held).count(), 1);
         held.iter().position(|held| *held).unwrap()
+    }
+
+    fn targeting_count(world: &World) -> i32 {
+        world
+            .query::<()>()
+            .with(IsIdle::id())
+            .or()
+            .with(IsAlert::id())
+            .or()
+            .with(IsFleeing::id())
+            .with((Targeting::id(), flecs::Wildcard::id()))
+            .build()
+            .count()
     }
 
     impl crate::harness::Sim for Sim {
@@ -346,7 +364,9 @@ mod flecs {
             }
             for index in plan.targeting() {
                 let target = agents[plan.target_of(index)];
-                world.entity_from_id(agents[index]).set(Targeting(target));
+                world
+                    .entity_from_id(agents[index])
+                    .add((Targeting::id(), target));
             }
             let unselected = |state: Entity| {
                 world
@@ -361,8 +381,10 @@ mod flecs {
                 fleeing: unselected(states[2]),
                 targeting: world
                     .query()
-                    .with(Targeting::id())
-                    .without(IsIdle::id())
+                    .with(IsAlert::id())
+                    .or()
+                    .with(IsFleeing::id())
+                    .with((Targeting::id(), flecs::Wildcard::id()))
                     .set_cached()
                     .build(),
                 plan,
@@ -399,13 +421,14 @@ mod flecs {
                 world.entity_from_id(agents[entering]).add(IsSelected::id());
             });
             plan.retarget(f, |leaving, entering| {
+                let target = agents[plan.target_of(leaving)];
                 world
                     .entity_from_id(agents[leaving])
-                    .remove(Targeting::id());
+                    .remove((Targeting::id(), target));
                 let target = agents[plan.target_of(entering)];
                 world
                     .entity_from_id(agents[entering])
-                    .set(Targeting(target));
+                    .add((Targeting::id(), target));
             });
 
             *counted = 0.;
@@ -423,7 +446,7 @@ mod flecs {
                 ..
             } = self;
             let selected = world.count(IsSelected::id());
-            let targeting = world.count(Targeting::id());
+            let targeting = targeting_count(world);
             let mut sum = 0.;
             for (i, &agent) in agents.iter().enumerate() {
                 sum += ((i + 1) * (state_of(world, states, agent) + 1)) as f64;
@@ -441,7 +464,7 @@ mod flecs {
                 ..
             } = self;
             assert_eq!(world.count(IsSelected::id()) as usize, plan.count / 64);
-            assert_eq!(world.count(Targeting::id()) as usize, plan.count / 32);
+            assert_eq!(targeting_count(world) as usize, plan.count / 32);
             for (i, &agent) in agents.iter().enumerate() {
                 assert_eq!(state_of(world, states, agent), plan.state_of[i]);
                 assert_eq!(
@@ -451,7 +474,7 @@ mod flecs {
             }
             for index in plan.targeting() {
                 let holder = world.entity_from_id(agents[index]);
-                let target = holder.get::<&Targeting>(|targeting| targeting.0);
+                let target = holder.target(Targeting::id(), 0).unwrap().id();
                 assert_eq!(target, agents[plan.target_of(index)]);
             }
             assert_eq!(*counted, plan.expected());

@@ -175,9 +175,12 @@ mod bevy {
     struct Avoidance {
         range: f64,
     }
-    /// Only followed from the enemy, so it is a plain link.
     #[derive(Component)]
+    #[relationship(relationship_target = TargetedBy)]
     struct Targeting(Entity);
+    #[derive(Component)]
+    #[relationship_target(relationship = Targeting)]
+    struct TargetedBy(Vec<Entity>);
 
     #[derive(Component)]
     struct Bullet {

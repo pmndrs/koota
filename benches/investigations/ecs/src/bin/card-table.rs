@@ -82,6 +82,7 @@ mod bevy {
     use crate::{FrontEnd, Plan};
     use bevy_ecs::prelude::*;
     use bevy_ecs::system::SystemState;
+    use bevy_ecs::world::DeferredWorld;
     use std::f64::consts::PI;
 
     #[derive(Component)]
@@ -221,8 +222,21 @@ mod bevy {
         world.entity_mut(card).insert(HeldBy(hand));
     }
 
-    /// A card is mounted when it appears and unmounted when it goes. Every other change of a card
-    /// or of the order of a hand reaches its view at once.
+    fn show_cost(entity: Entity, mut world: DeferredWorld) {
+        let cost = world.get::<Card>(entity).unwrap().cost;
+        if let Some(mut view) = world.get_mut::<CardView>(entity) {
+            view.cost = cost;
+        }
+    }
+
+    fn show_order(on: On<Reordered>, mut views: Query<(&mut HandView, &Cards)>) {
+        if let Ok((mut view, cards)) = views.get_mut(on.entity) {
+            view.cards.clone_from(&cards.0);
+        }
+    }
+
+    /// A card is mounted when it appears and followed with four observers of its own, as the
+    /// scenario subscribes to it. Bevy despawns them with the card.
     fn follow_cards(world: &mut World) {
         world.insert_resource(Mounted(0));
         world.add_observer(
@@ -231,44 +245,36 @@ mod bevy {
              mut mounted: ResMut<Mounted>,
              mut commands: Commands| {
                 let (card, is_dragging) = cards.get(on.entity).unwrap();
-                commands.entity(on.entity).insert(CardView {
-                    cost: card.cost,
-                    is_dragging,
-                    x: 0.,
-                    y: 0.,
-                });
+                commands
+                    .entity(on.entity)
+                    .insert(CardView {
+                        cost: card.cost,
+                        is_dragging,
+                        x: 0.,
+                        y: 0.,
+                    })
+                    .observe(|on: On<Recosted>, world: DeferredWorld| {
+                        show_cost(on.entity, world);
+                    })
+                    .observe(|on: On<Remove<Card>>, world: DeferredWorld| {
+                        show_cost(on.entity, world);
+                    })
+                    .observe(|on: On<Add<Dragging>>, mut world: DeferredWorld| {
+                        if let Some(mut view) = world.get_mut::<CardView>(on.entity) {
+                            view.is_dragging = true;
+                        }
+                    })
+                    .observe(|on: On<Remove<Dragging>>, mut world: DeferredWorld| {
+                        if let Some(mut view) = world.get_mut::<CardView>(on.entity) {
+                            view.is_dragging = false;
+                        }
+                    });
                 mounted.0 += 1;
             },
         );
         world.add_observer(|_: On<Remove<Card>>, mut mounted: ResMut<Mounted>| {
             mounted.0 -= 1;
         });
-        world.add_observer(|on: On<Add<Dragging>>, mut views: Query<&mut CardView>| {
-            if let Ok(mut view) = views.get_mut(on.entity) {
-                view.is_dragging = true;
-            }
-        });
-        world.add_observer(
-            |on: On<Remove<Dragging>>, mut views: Query<&mut CardView>| {
-                if let Ok(mut view) = views.get_mut(on.entity) {
-                    view.is_dragging = false;
-                }
-            },
-        );
-        world.add_observer(
-            |on: On<Recosted>, mut views: Query<(&mut CardView, &Card)>| {
-                if let Ok((mut view, card)) = views.get_mut(on.entity) {
-                    view.cost = card.cost;
-                }
-            },
-        );
-        world.add_observer(
-            |on: On<Reordered>, mut views: Query<(&mut HandView, &Cards)>| {
-                if let Ok((mut view, cards)) = views.get_mut(on.entity) {
-                    view.cards.clone_from(&cards.0);
-                }
-            },
-        );
     }
 
     impl crate::harness::Sim for Sim {
@@ -293,6 +299,9 @@ mod bevy {
                     if front_end != FrontEnd::Headless {
                         let cards = world.get::<Cards>(hand).unwrap().0.clone();
                         world.entity_mut(hand).insert(HandView { cards });
+                    }
+                    if front_end == FrontEnd::Reactive {
+                        world.entity_mut(hand).observe(show_order);
                     }
                     hand
                 })
@@ -560,6 +569,29 @@ mod flecs {
         cards: Vec<Entity>,
     }
 
+    type Listener = Box<dyn Fn(EntityView) + Send + Sync>;
+
+    /// The listeners a card or a hand holds, by the change they wait for. Flecs tries every observer
+    /// of a component on each of its events, also one that watches a single entity. So one observer
+    /// for each kind of change calls the listeners of the entity it happened to.
+    #[derive(Component)]
+    struct Listeners(Box<[Vec<Listener>; 5]>);
+    const RECOSTED: usize = 0;
+    const CARD_GONE: usize = 1;
+    const PICKED_UP: usize = 2;
+    const PUT_DOWN: usize = 3;
+    const REORDERED: usize = 4;
+
+    fn call(entity: EntityView, change: usize) {
+        if entity.is_alive() {
+            entity.try_get::<&Listeners>(|listeners| {
+                for listener in &listeners.0[change] {
+                    listener(entity);
+                }
+            });
+        }
+    }
+
     pub struct Sim {
         plan: Plan,
         front_end: FrontEnd,
@@ -627,59 +659,66 @@ mod flecs {
         view.cards.extend_from_slice(cards_of(hand));
     }
 
-    fn show_order(hand: EntityView) {
-        if hand.is_alive() {
-            hand.try_get::<&mut HandView>(|view| show_cards(hand, view));
+    /// The four listeners of a card, as the scenario subscribes to it.
+    fn card_listeners() -> Listeners {
+        let show_cost = |card: EntityView| {
+            card.get::<(&Card, &mut CardView)>(|(card, view)| view.cost = card.cost);
+        };
+        let mut listeners = Listeners(Default::default());
+        listeners.0[RECOSTED].push(Box::new(show_cost));
+        listeners.0[CARD_GONE].push(Box::new(show_cost));
+        for (change, shown) in [(PICKED_UP, true), (PUT_DOWN, false)] {
+            listeners.0[change].push(Box::new(move |card| {
+                card.get::<&mut CardView>(|view| view.is_dragging = shown);
+            }));
         }
+        listeners
     }
 
-    /// A card is mounted when its value arrives and unmounted when it goes, and every later
-    /// change reaches its view through an observer.
+    /// A card is mounted when its value arrives. Its listeners go with it.
     fn follow(world: &World, mounted: &Rc<Cell<usize>>) {
         let count = mounted.clone();
         world
             .observer::<flecs::OnSet, &Card>()
             .each_entity(move |card, data| {
-                if card
-                    .try_get::<&mut CardView>(|view| view.cost = data.cost)
-                    .is_none()
-                {
-                    card.set(CardView {
-                        cost: data.cost,
-                        is_dragging: card.has(Dragging::id()),
-                        x: 0.,
-                        y: 0.,
-                    });
-                    count.set(count.get() + 1);
+                if card.has(CardView::id()) {
+                    call(card, RECOSTED);
+                    return;
                 }
+                card.set(CardView {
+                    cost: data.cost,
+                    is_dragging: card.has(Dragging::id()),
+                    x: 0.,
+                    y: 0.,
+                })
+                .set(card_listeners());
+                count.set(count.get() + 1);
             });
         let count = mounted.clone();
         world
-            .observer::<flecs::OnRemove, ()>()
-            .with(Card::id())
-            .each_entity(move |_, _| count.set(count.get() - 1));
+            .observer::<flecs::OnRemove, &Card>()
+            .each_entity(move |card, _| {
+                call(card, CARD_GONE);
+                count.set(count.get() - 1);
+            });
         world
             .observer::<flecs::OnAdd, ()>()
             .with(Dragging::id())
-            .each_entity(|card, _| {
-                card.try_get::<&mut CardView>(|view| view.is_dragging = true);
-            });
+            .each_entity(|card, _| call(card, PICKED_UP));
         world
             .observer::<flecs::OnRemove, ()>()
             .with(Dragging::id())
-            .each_entity(|card, _| {
-                card.try_get::<&mut CardView>(|view| view.is_dragging = false);
-            });
+            .each_entity(|card, _| call(card, PUT_DOWN));
         // The list of a hand is in step by the time a card that joins or leaves is announced.
         world
             .observer::<flecs::OnAdd, ()>()
             .add_event(flecs::OnRemove)
             .with((flecs::ChildOf, flecs::Wildcard))
-            .each_iter(|it, _, _| show_order(it.pair(0).second_id()));
+            .each_iter(|it, _, _| call(it.pair(0).second_id(), REORDERED));
         world
             .observer::<Reordered, ()>()
             .with(Hand::id())
-            .each_entity(|hand, _| show_order(hand));
+            .each_entity(|hand, _| call(hand, REORDERED));
     }
 
     impl crate::harness::Sim for Sim {
@@ -705,6 +744,13 @@ mod flecs {
                         hand.set(HandView {
                             cards: cards_of(hand).to_vec(),
                         });
+                    }
+                    if front_end == FrontEnd::Reactive {
+                        let mut listeners = Listeners(Default::default());
+                        listeners.0[REORDERED].push(Box::new(|hand| {
+                            hand.get::<&mut HandView>(|view| show_cards(hand, view));
+                        }));
+                        hand.set(listeners);
                     }
                     hand.id()
                 })

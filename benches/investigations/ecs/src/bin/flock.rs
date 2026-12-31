@@ -1,8 +1,6 @@
 #![allow(dead_code)]
 //! scenarios/flock. Variants: `fixed`, `settled`, `scattered`, the groups that hold the neighbors
-//! by relation. Koota keeps the targets of a relation as one list per boid, and the frame never
-//! lists the boids that point at a target. Both ports hold the same list in a component, in the
-//! order Koota keeps it.
+//! by relation. Both ports hold them by relation too.
 #[path = "../harness.rs"]
 mod harness;
 
@@ -91,13 +89,64 @@ mod bevy {
         x: f64,
         y: f64,
     }
-    /// Bevy has no relation with several targets, so a boid holds its neighbors as a list.
+    /// A relationship of Bevy has one target, so each of the six links of a boid is one of its own.
     #[derive(Component)]
-    struct Neighbors(Vec<Entity>);
+    #[relationship(relationship_target = NeighborTo<N>)]
+    struct NeighborOf<const N: usize>(Entity);
+    /// The boids that hold a boid as this link. It is gone while no boid does, so it is kept in a
+    /// sparse set.
+    #[derive(Component)]
+    #[component(storage = "SparseSet")]
+    #[relationship_target(relationship = NeighborOf<N>)]
+    struct NeighborTo<const N: usize>(Vec<Entity>);
+
+    /// The links of a boid that has at least one.
+    type Links = AnyOf<(
+        &'static NeighborOf<0>,
+        &'static NeighborOf<1>,
+        &'static NeighborOf<2>,
+        &'static NeighborOf<3>,
+        &'static NeighborOf<4>,
+        &'static NeighborOf<5>,
+    )>;
+
+    /// Lists the targets of a boid by link.
+    macro_rules! targets {
+        ($links:expr) => {{
+            let (a, b, c, d, e, f) = $links;
+            [
+                a.map(|link| link.0),
+                b.map(|link| link.0),
+                c.map(|link| link.0),
+                d.map(|link| link.0),
+                e.map(|link| link.0),
+                f.map(|link| link.0),
+            ]
+        }};
+    }
+
+    /// Points a link of a boid at a target or takes it away.
+    fn relink(world: &mut World, boid: Entity, link: usize, target: Option<Entity>) {
+        fn set<const N: usize>(mut boid: EntityWorldMut, target: Option<Entity>) {
+            match target {
+                Some(target) => boid.insert(NeighborOf::<N>(target)),
+                None => boid.remove::<NeighborOf<N>>(),
+            };
+        }
+        let boid = world.entity_mut(boid);
+        match link {
+            0 => set::<0>(boid, target),
+            1 => set::<1>(boid, target),
+            2 => set::<2>(boid, target),
+            3 => set::<3>(boid, target),
+            4 => set::<4>(boid, target),
+            _ => set::<5>(boid, target),
+        }
+    }
 
     /// The queries a steering system takes: the boids to steer and the trait read from neighbors.
     type Steer<T> = SystemState<(
-        Query<'static, 'static, (&'static mut Acceleration, &'static T, &'static Neighbors)>,
+        Query<'static, 'static, (&'static mut Acceleration, &'static T, Links)>,
         Query<'static, 'static, &'static T>,
     )>;
 
@@ -105,7 +154,9 @@ mod bevy {
         world: World,
         boids: Vec<Entity>,
         search: Search<Entity>,
-        links: QueryState<&'static mut Neighbors>,
+        links: QueryState<Links>,
+        /// The links that change this frame.
+        changes: Vec<(Entity, usize, Option<Entity>)>,
         by_position: Steer<Position>,
         by_velocity: Steer<Velocity>,
         moving: QueryState<(
@@ -137,12 +188,13 @@ mod bevy {
                 .collect();
             let search = Search::new(&boids, variant);
             for (i, &boid) in boids.iter().enumerate() {
-                world
-                    .entity_mut(boid)
-                    .insert(Neighbors(search.found[i].to_vec()));
+                for (link, &target) in search.found[i].iter().enumerate() {
+                    relink(&mut world, boid, link, Some(target));
+                }
             }
             Self {
                 links: world.query(),
+                changes: Vec::new(),
                 by_position: SystemState::new(&mut world),
                 by_velocity: SystemState::new(&mut world),
                 moving: world.query(),
@@ -158,32 +210,33 @@ mod bevy {
                 boids,
                 search,
                 links,
+                changes,
                 by_position,
                 by_velocity,
                 moving,
             } = self;
 
-            // Relink. A neighbor that left gives its place to the last one and a new one goes to
-            // the end, the order Koota keeps the targets of a relation in. A boid that keeps its
-            // neighbors is only read.
+            // Relink. The link of a neighbor that left takes a new one.
             search.step(boids);
-            let mut links = links.query_mut(&mut *world);
+            let links = links.query(world);
             for (i, &boid) in boids.iter().enumerate() {
                 let next = &search.found[i];
-                let mut neighbors = links.get_mut(boid).unwrap();
-                let mut n = 0;
-                while n < neighbors.0.len() {
-                    if next.contains(&neighbors.0[n]) {
-                        n += 1;
-                    } else {
-                        neighbors.0.swap_remove(n);
+                let previous = targets!(links.get(boid).unwrap());
+                let mut added = next
+                    .iter()
+                    .filter(|&&target| !previous.contains(&Some(target)));
+                for (link, target) in previous.iter().enumerate() {
+                    if target.is_some_and(|target| next.contains(&target)) {
+                        continue;
+                    }
+                    let target = added.next().copied();
+                    if target.is_some() || previous[link].is_some() {
+                        changes.push((boid, link, target));
                     }
                 }
-                for target in next {
-                    if !neighbors.0.contains(target) {
-                        neighbors.0.push(*target);
-                    }
-                }
+            }
+            for (boid, link, target) in changes.drain(..) {
+                relink(world, boid, link, target);
             }
 
             // Steer. One borrow covers both fields of a write, so it is recorded once and not
@@ -191,23 +244,27 @@ mod bevy {
             let (mut steered, positions) = by_position.get_mut(world).unwrap();
             steered
                 .iter_mut()
-                .for_each(|(mut acceleration, position, neighbors)| {
+                .for_each(|(mut acceleration, position, links)| {
                     let acceleration = &mut *acceleration;
+                    let neighbors = targets!(links);
                     let mut x = 0.;
                     let mut y = 0.;
-                    for other in positions.iter_many(&neighbors.0) {
+                    let mut count = 0.;
+                    for other in positions.iter_many(neighbors.iter().flatten()) {
                         let other = other.unwrap();
                         x += other.x;
                         y += other.y;
+                        count += 1.;
                     }
-                    acceleration.x = (x / neighbors.0.len() as f64 - position.x) * 0.01;
-                    acceleration.y = (y / neighbors.0.len() as f64 - position.y) * 0.01;
+                    acceleration.x = (x / count - position.x) * 0.01;
+                    acceleration.y = (y / count - position.y) * 0.01;
                 });
             steered
                 .iter_mut()
-                .for_each(|(mut acceleration, position, neighbors)| {
+                .for_each(|(mut acceleration, position, links)| {
                     let acceleration = &mut *acceleration;
-                    for other in positions.iter_many(&neighbors.0) {
+                    let neighbors = targets!(links);
+                    for other in positions.iter_many(neighbors.iter().flatten()) {
                         let other = other.unwrap();
                         let x = position.x - other.x;
                         let y = position.y - other.y;
@@ -219,17 +276,20 @@ mod bevy {
             let (mut steered, velocities) = by_velocity.get_mut(world).unwrap();
             steered
                 .iter_mut()
-                .for_each(|(mut acceleration, velocity, neighbors)| {
+                .for_each(|(mut acceleration, velocity, links)| {
                     let acceleration = &mut *acceleration;
+                    let neighbors = targets!(links);
                     let mut x = 0.;
                     let mut y = 0.;
-                    for other in velocities.iter_many(&neighbors.0) {
+                    let mut count = 0.;
+                    for other in velocities.iter_many(neighbors.iter().flatten()) {
                         let other = other.unwrap();
                         x += other.x;
                         y += other.y;
+                        count += 1.;
                     }
-                    acceleration.x += (x / neighbors.0.len() as f64 - velocity.x) * 0.05;
-                    acceleration.y += (y / neighbors.0.len() as f64 - velocity.y) * 0.05;
+                    acceleration.x += (x / count - velocity.x) * 0.05;
+                    acceleration.y += (y / count - velocity.y) * 0.05;
                 });
 
             // Move.
@@ -257,7 +317,10 @@ mod bevy {
 
         fn check(&mut self) {
             for (i, &boid) in self.boids.iter().enumerate() {
-                let mut linked = self.world.get::<Neighbors>(boid).unwrap().0.clone();
+                let mut linked: Vec<Entity> = targets!(self.links.get(&self.world, boid).unwrap())
+                    .into_iter()
+                    .flatten()
+                    .collect();
                 let mut found = self.search.found[i];
                 assert_eq!(linked.len(), found.len());
                 linked.sort();
@@ -289,25 +352,21 @@ mod flecs {
         x: f64,
         y: f64,
     }
-    /// A list, so all boids share one table. Pairs would put every boid in a table of its own, since
-    /// no two have the same six targets. Marked `DontFragment` they would stay out of the tables,
-    /// and every read of a neighbor would first look up its pair.
+    /// No two boids have the same six targets, so in the tables every boid would have one of its own.
     #[derive(Component)]
-    struct Neighbors(Vec<Entity>);
+    #[flecs(traits(DontFragment))]
+    struct NeighborOf;
+
+    /// The targets of a boid in the order Flecs keeps them.
+    fn neighbors_of(boid: EntityView<'_>) -> impl Iterator<Item = EntityView<'_>> {
+        (0..).map_while(move |n| boid.target(NeighborOf::id(), n))
+    }
 
     pub struct Sim {
         boids: Vec<Entity>,
         search: Search<Entity>,
-        by_position: Query<(
-            &'static mut Acceleration,
-            &'static Position,
-            &'static Neighbors,
-        )>,
-        by_velocity: Query<(
-            &'static mut Acceleration,
-            &'static Velocity,
-            &'static Neighbors,
-        )>,
+        by_position: Query<(&'static mut Acceleration, &'static Position)>,
+        by_velocity: Query<(&'static mut Acceleration, &'static Velocity)>,
         moving: Query<(
             &'static mut Position,
             &'static mut Velocity,
@@ -337,11 +396,13 @@ mod flecs {
                 .collect();
             let search = Search::new(&boids, variant);
             for (i, &boid) in boids.iter().enumerate() {
-                world
-                    .entity_from_id(boid)
-                    .set(Neighbors(search.found[i].to_vec()));
+                let boid = world.entity_from_id(boid);
+                for target in search.found[i] {
+                    boid.add((NeighborOf::id(), target));
+                }
             }
             Self {
+                // Every boid has links. A term for them would match a boid once for each.
                 by_position: world.query().set_cached().build(),
                 by_velocity: world.query().set_cached().build(),
                 moving: world.query().set_cached().build(),
@@ -361,46 +422,44 @@ mod flecs {
                 moving,
             } = self;
 
-            // Relink. A neighbor that left gives its place to the last one and a new one goes to
-            // the end, the order Koota keeps the targets of a relation in.
+            // Relink. The changes of a boid wait until its targets are read.
             search.step(boids);
+            let mut previous = Vec::with_capacity(6);
             for (i, &boid) in boids.iter().enumerate() {
+                let boid = world.entity_from_id(boid);
                 let next = &search.found[i];
-                world
-                    .entity_from_id(boid)
-                    .get::<&mut Neighbors>(|neighbors| {
-                        let mut n = 0;
-                        while n < neighbors.0.len() {
-                            if next.contains(&neighbors.0[n]) {
-                                n += 1;
-                            } else {
-                                neighbors.0.swap_remove(n);
-                            }
-                        }
-                        for target in next {
-                            if !neighbors.0.contains(target) {
-                                neighbors.0.push(*target);
-                            }
-                        }
-                    });
+                previous.clear();
+                previous.extend(neighbors_of(boid).map(|target| target.id()));
+                for &target in &previous {
+                    if !next.contains(&target) {
+                        boid.remove((NeighborOf::id(), target));
+                    }
+                }
+                for &target in next {
+                    if !previous.contains(&target) {
+                        boid.add((NeighborOf::id(), target));
+                    }
+                }
             }
 
             // Steer. A neighbor's component is copied out, which costs less than borrowing it
             // in a closure.
-            by_position.each(|(acceleration, position, neighbors)| {
+            by_position.each_entity(|boid, (acceleration, position)| {
                 let mut x = 0.;
                 let mut y = 0.;
-                for &neighbor in &neighbors.0 {
-                    let other = world.entity_from_id(neighbor).cloned::<&Position>();
+                let mut count = 0.;
+                for neighbor in neighbors_of(boid) {
+                    let other = neighbor.cloned::<&Position>();
                     x += other.x;
                     y += other.y;
+                    count += 1.;
                 }
-                acceleration.x = (x / neighbors.0.len() as f64 - position.x) * 0.01;
-                acceleration.y = (y / neighbors.0.len() as f64 - position.y) * 0.01;
+                acceleration.x = (x / count - position.x) * 0.01;
+                acceleration.y = (y / count - position.y) * 0.01;
             });
-            by_position.each(|(acceleration, position, neighbors)| {
-                for &neighbor in &neighbors.0 {
-                    let other = world.entity_from_id(neighbor).cloned::<&Position>();
+            by_position.each_entity(|boid, (acceleration, position)| {
+                for neighbor in neighbors_of(boid) {
+                    let other = neighbor.cloned::<&Position>();
                     let x = position.x - other.x;
                     let y = position.y - other.y;
                     let push = 0.01 / (1. + x * x + y * y);
@@ -408,16 +467,18 @@ mod flecs {
                     acceleration.y += y * push;
                 }
             });
-            by_velocity.each(|(acceleration, velocity, neighbors)| {
+            by_velocity.each_entity(|boid, (acceleration, velocity)| {
                 let mut x = 0.;
                 let mut y = 0.;
-                for &neighbor in &neighbors.0 {
-                    let other = world.entity_from_id(neighbor).cloned::<&Velocity>();
+                let mut count = 0.;
+                for neighbor in neighbors_of(boid) {
+                    let other = neighbor.cloned::<&Velocity>();
                     x += other.x;
                     y += other.y;
+                    count += 1.;
                 }
-                acceleration.x += (x / neighbors.0.len() as f64 - velocity.x) * 0.05;
-                acceleration.y += (y / neighbors.0.len() as f64 - velocity.y) * 0.05;
+                acceleration.x += (x / count - velocity.x) * 0.05;
+                acceleration.y += (y / count - velocity.y) * 0.05;
             });
 
             // Move.
@@ -443,10 +504,9 @@ mod flecs {
 
         fn check(&mut self) {
             for (i, &boid) in self.boids.iter().enumerate() {
-                let mut linked = self
-                    .world
-                    .entity_from_id(boid)
-                    .get::<&Neighbors>(|neighbors| neighbors.0.clone());
+                let mut linked: Vec<Entity> = neighbors_of(self.world.entity_from_id(boid))
+                    .map(|target| target.id())
+                    .collect();
                 let mut found = self.search.found[i];
                 assert_eq!(linked.len(), found.len());
                 linked.sort();

@@ -76,7 +76,22 @@ fn measure<S: Sim>(
         times.push(start.elapsed().as_secs_f64() * 1e6 / batch as f64);
     }
     sim.check();
-    println!("[{:?},{:?},{:?}]", pinned, sim.checksum(), times);
+    let state = |sums: Vec<f64>| match spec.decimals {
+        Some(_) => sums.into_iter().map(eight_digits).collect(),
+        None => sums,
+    };
+    println!(
+        "[{:?},{:?},{:?}]",
+        state(pinned),
+        state(sim.checksum()),
+        times
+    );
+}
+
+/// Where the order of a sum is left to the engine its last digits differ, so the engines are
+/// compared by the first eight.
+fn eight_digits(sum: f64) -> f64 {
+    format!("{sum:.7e}").parse().unwrap()
 }
 
 /// A frame stays a call of its own. V8 replaces its first Wasm code from one call to the next, so
