@@ -32,7 +32,7 @@ export function readTargetSources(
  * Brings a shape's flags of archetypes up to date when the query or the world has archetypes it
  * has not looked at. Every read asks, so the test is all there is here.
  */
-function ensureMembers(ctx: WorldContext, shape: TargetShape) {
+export function ensureMembers(ctx: WorldContext, shape: TargetShape) {
   const nodes = shape.query.nodes!;
   if (
     shape.flaggedFrom !== nodes ||

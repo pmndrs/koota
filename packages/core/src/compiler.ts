@@ -1,5 +1,7 @@
+import { readArchetypeId, readRow } from './archetype/entity-rows';
 import { createOwnParameters } from './query/query';
 import { spawnRows } from './entity/spawn-rows';
+import { getEntityId } from './entity/handle';
 import { createOwnersReader } from './identifier/owners-reader';
 import { $entity, $instances } from './internal';
 import {
@@ -10,6 +12,7 @@ import {
   eachNested,
   selectOwn,
 } from './query/view';
+import { createTargetWalk, endTargetWalk } from './query/target-walk';
 import { createPairAdder, createPairRemover } from './relation/pair-ops';
 import { createPairCheck, createPairReader, createTargetReader } from './relation/pair-reader';
 import { createTargetQuery } from './relation/target-query';
@@ -41,6 +44,7 @@ export const $compiler = {
   createTargetList,
   createTargetQuery,
   createTargetReader,
+  createTargetWalk,
   createTraitAdder,
   createTraitCheck,
   createTupleCopy,
@@ -48,7 +52,11 @@ export const $compiler = {
   eachColumns,
   eachMarked,
   eachNested,
+  endTargetWalk,
+  getEntityId,
   hasEntity,
+  readArchetypeId,
+  readRow,
   readsCopies,
   selectOwn,
   spawnRows,

@@ -18,20 +18,10 @@ export function queryByTarget({ module, emit }: Compilation, call: ESTree.CallEx
     return;
   const name = method(callee);
   if (name !== 'query' && name !== 'queryFirst') return;
-  const dynamic = args.filter((term) => !module.constant(term));
-  const [pair] = dynamic;
-  if (
-    dynamic.length !== 1 ||
-    pair.type !== 'CallExpression' ||
-    pair.optional ||
-    pair.callee.type !== 'Identifier' ||
-    module.known(pair.callee)?.kind !== 'relation' ||
-    pair.arguments.length !== 1
-  )
-    return;
+  const pair = dynamicPair(module, args);
+  if (!pair) return;
   const [target] = pair.arguments;
-  if (/^(SpreadElement|SequenceExpression|Literal)$/.test(target.type)) return;
-  const relation = pair.callee.name;
+  const relation = (pair.callee as ESTree.IdentifierReference).name;
   // The parameter carries the prefix, so it hides no trait or relation of the module.
   const held = `${emit.prefix}Target`;
   const loop =
@@ -72,6 +62,23 @@ export function queryByTarget({ module, emit }: Compilation, call: ESTree.CallEx
   }
 }
 
+/** The one term that is not the same on every call, when it is a pair with a target. */
+export function dynamicPair(module: Module, terms: ESTree.Argument[]) {
+  const dynamic = terms.filter((term) => !module.constant(term));
+  const [pair] = dynamic;
+  if (
+    dynamic.length !== 1 ||
+    pair.type !== 'CallExpression' ||
+    pair.optional ||
+    pair.callee.type !== 'Identifier' ||
+    module.known(pair.callee)?.kind !== 'relation' ||
+    pair.arguments.length !== 1 ||
+    /^(SpreadElement|SequenceExpression|Literal)$/.test(pair.arguments[0].type)
+  )
+    return;
+  return pair;
+}
+
 /** The loop over a query, when it names each entity anew. */
 function loopOf({ parents }: Module, call: ESTree.CallExpression) {
   const loop = parents.get(call as unknown as Node) as ESTree.Node | undefined;
@@ -82,7 +89,7 @@ function loopOf({ parents }: Module, call: ESTree.CallExpression) {
 }
 
 /** Whether a term asks for traits alone, which leaves the entities of a target in one list. */
-function testsTraits({ known, imports }: Module, term: ESTree.Argument): boolean {
+export function testsTraits({ known, imports }: Module, term: ESTree.Argument): boolean {
   if (term.type !== 'CallExpression') return known(term)?.kind === 'trait';
   const factory = imports.name(term.callee);
   return (

@@ -43,7 +43,7 @@ import { filters, recordTerms, viewOf } from './views.ts';
  * an if and one of its branches holds a command, the kernel leaves its loop over rows for that
  * branch and takes the loop up again at the next row. Every step keeps its order.
  */
-function readKernel(
+export function readKernel(
   c: Compilation,
   host: Host,
   callback: ESTree.Node,
@@ -51,7 +51,9 @@ function readKernel(
   /** Whether a term of the query filters its rows. */
   marked: boolean,
   /** What the names of the kernel start with. A walk inside another has names of its own. */
-  prefix = c.emit.prefix
+  prefix = c.emit.prefix,
+  /** The entity of a row, for a loop that is given no list of the table's. */
+  entity?: string
 ): Kernel | undefined {
   const { module, emit, projected } = c;
   // A body that is one expression ends where other rewrites write, so it has no text of its own
@@ -303,7 +305,8 @@ function readKernel(
         if (!record(index, source).got(call as unknown as Node)) return;
         read++;
       }
-      if (read < uses.length) kernel.taken.push(`${param.name} = ${prefix}p${place}[${row}]`);
+      if (read < uses.length)
+        kernel.taken.push(`${param.name} = ${entity ?? `${prefix}p${place}[${row}]`}`);
       continue;
     }
     const { info } = at;

@@ -561,12 +561,12 @@ class TargetView extends View {
   }
 }
 
-function ensureTargetView(
+export function ensureTargetView(
   ctx: WorldContext,
   shape: TargetShape,
   binding: ViewBinding,
   target: Entity
-): QueryView<any> {
+): QueryView<any> & { round: number } {
   const id = getEntityId(target);
   const pages = (binding.targetViews ??= []);
   const page = pages[id >>> 10] ?? setPage(pages, id >>> 10, createSlotPage<TargetedView>());
@@ -574,7 +574,7 @@ function ensureTargetView(
   if (view === undefined || view.target !== target) {
     view = page[id & 1023] = new TargetView(ctx, shape, binding, target);
   }
-  return view as unknown as QueryView<any>;
+  return view as unknown as QueryView<any> & { round: number };
 }
 
 /** A target shape is one query for every target. The target is read from the terms given. */
@@ -731,7 +731,7 @@ export function queryFirst(this: World, ...args: [Query<QueryParameter[]>] | Que
 }
 
 /** Finds the query of terms the Vite plugin compiled by the relation target they are given. */
-function findTargetQuery(ctx: WorldContext, terms: TargetTerms, target: Entity) {
+export function findTargetQuery(ctx: WorldContext, terms: TargetTerms, target: Entity) {
   const site = ctx.inlineQueries.next?.get(terms);
   return site === undefined || site.shape !== null ? site : site.next?.get(target);
 }
