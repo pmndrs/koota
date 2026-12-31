@@ -557,7 +557,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   ${rowed && swaps ? densePooled() : ''}
   ${byPage ? pages : ''}
   ${columnar && marks === null ? columns('columns', '', span) : ''}
-  ${columnar ? columns('marked', passing, enter('words, n, tested, buffers.followed')) : ''}
+  ${columnar ? columns('marked', passing, enter('words, n, tested, buffers.followed, ctx.archetypes.rows')) : ''}
   return {
     each: function each(ctx, entities, length, callback, buffers, stores) {${each}},
     track: function track(ctx, entities, length, callback, buffers, stores) {${track}},

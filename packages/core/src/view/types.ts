@@ -1,4 +1,3 @@
-import type { EntityRows } from '../archetype/entity-rows';
 import type { EntitySet } from '../query/entity-set';
 import type { MarkTest } from '../archetype/types';
 import type { Entity } from '../entity/types';
@@ -311,12 +310,6 @@ export type ViewScope = {
 /** A view of a target shape, which is kept for the target it reads. */
 export type TargetedView = LookupView & { readonly target: Entity };
 
-/** The one table of a view a kernel reads by entity, with where each entity has its row. */
-export type FollowedTable = {
-  rows: EntityRows;
-  columns: Record<string, unknown[]>;
-};
-
 /** The live prefix of an entity sequence. Storage stays indexed by entity id. */
 export type EntitySource = {
   readonly dense: readonly Entity[];
@@ -425,7 +418,7 @@ export type IterationBuffers = {
   /** The tables of each query a kernel walks at every row. */
   inner: Table[][] | undefined;
   /** The table a kernel reads another entity from at every row. */
-  followed: FollowedTable | undefined;
+  followed: Table | undefined;
   /** The binding the buffers belong to. */
   binding: ViewBinding;
   /** Whose round the walk steps. The views of many lists or targets share a binding. */

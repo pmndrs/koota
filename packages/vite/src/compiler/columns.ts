@@ -906,9 +906,8 @@ export function writeKernels({ module, emit, kernels, totals }: Compilation) {
     const rows = kernel.marked ? ['words', 'n'] : ['from', 'to'];
     if (kernel.tests.size || kernel.nested.length || kernel.follows) rows.push('marks');
     if (kernel.nested.length) rows.push('inner');
-    if (kernel.follows) rows.push('followed');
+    if (kernel.follows) rows.push('followed', 'places');
     kernel.nested.forEach((_, i) => hoists.push(`${p}i${i}tables = ${p}inner[${i}]`));
-    if (kernel.follows) hoists.push(`${p}places = ${p}followed.rows`);
     for (const field of kernel.follows?.fields ?? [])
       hoists.push(`${p}f_${field} = ${p}followed.columns.${field}`);
     const last = kernel.marked

@@ -33,7 +33,6 @@ import type {
   Callback,
   EntityComparator,
   EntitySource,
-  FollowedTable,
   IterationBuffers,
   Lookup,
   LookupState,
@@ -294,15 +293,14 @@ export function eachFollowed(
  * its entities fill that table. A choice of table at each row costs more than it saves, since V8
  * repeats every check of a column it has to choose.
  */
-function readFollowedTable(view: RowView, fields: string[]): FollowedTable | undefined {
-  const { ctx, query, binding } = view;
+function readFollowedTable(view: RowView, fields: string[]): Table | undefined {
+  const { query, binding } = view;
   const { projection, traits } = binding;
   if (assertsEnabled || traits.length !== 1 || projection.length !== 1) return;
   if (typeof projection[0] === 'function' || projection[0].type !== 'read') return;
   if (!fields.every((field) => columnLength(traits[0], field) === 0)) return;
   const tables = readWholeTables(query, binding);
-  if (tables?.length !== 1) return;
-  return { rows: ctx.archetypes.rows, columns: tables[0].columns as Record<string, unknown[]> };
+  return tables?.length === 1 ? tables[0] : undefined;
 }
 
 function walkKernel(
@@ -312,7 +310,7 @@ function walkKernel(
   rows: 'columns' | 'marked',
   tests: Trait[] | undefined,
   inner?: Table[][],
-  followed?: FollowedTable
+  followed?: Table
 ) {
   if (kernel !== undefined && view instanceof RowView) {
     const { ctx, binding, query } = view;
