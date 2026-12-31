@@ -25,15 +25,26 @@ import type {
  *
  * A selection is checked the first time. Its layout is made again when a trait it reads or
  * tests changes storage, so a layout that keeps tables still has whole ones.
+ *
+ * The view keeps what it is handed where a call has nothing to do for as long as that stands.
+ * Tables handed out to write count as written with every call, and the values of the world are
+ * read with every call, so neither is kept.
  */
-export function getQueryTables(query: QueryInstance, binding: ViewBinding): CachedTableEntry[] {
+export function getQueryTables(
+  query: QueryInstance,
+  binding: ViewBinding,
+  view: { kept: TableCache | null }
+): CachedTableEntry[] {
   const { ctx } = query;
   const cache = ensureSelectionLayout(query, binding).tables ?? createTableCache(query, binding);
   const graph = ctx.archetypes;
   if (graph.leaving !== undefined) guardDyingRow(query, graph);
   const globals = cache.globals;
   if (globals !== null && !readGlobals(ctx, globals, cache.values)) return [];
-  if (cache.revision !== graph.revision) refreshTables(query, binding, cache);
+  if (cache.revision !== graph.revision) {
+    refreshTables(query, binding, cache);
+    if (globals === null && binding.written.length === 0) view.kept = cache;
+  }
   const entries = cache.entries;
   if (entries.length === 0) return entries;
   // A column write tells no one, so the traits handed out to write count as written from here,
