@@ -236,6 +236,8 @@ function prepareTraitReplacement(
         node.writer = undefined;
       }
       ctx.archetypes.onLayoutChange?.();
+      // Every table of the trait has new columns, so what was read of them no longer stands.
+      ctx.archetypes.revision++;
       retireQueryLookups(ctx);
     }
   };

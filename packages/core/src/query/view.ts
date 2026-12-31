@@ -90,6 +90,7 @@ import type {
   TargetShape,
   TargetSite,
   TargetTerms,
+  TableCache,
 } from './types';
 
 // oxlint-disable-next-line typescript/no-unsafe-declaration-merging -- Fields initialize below and traversal methods come from EntityView.prototype.
@@ -109,6 +110,8 @@ class View implements QueryView<any> {
    */
   get: Lookup;
   lookupState: LookupState | undefined;
+  /** The tables last handed out, where a call has nothing to do while they stand. */
+  kept: TableCache | null;
 
   /** The query supplies the sequence, guards walks of it and scopes every selection. */
   constructor(ctx: WorldContext, query: QueryInstance, binding: ViewBinding) {
@@ -118,6 +121,7 @@ class View implements QueryView<any> {
     this.guard = query;
     this.query = query;
     this.lookupState = undefined;
+    this.kept = null;
     this.get = createLookup(this);
   }
 
@@ -142,7 +146,11 @@ class View implements QueryView<any> {
   }
 
   tables() {
-    return getQueryTables(this.query, this.binding);
+    // Tables stand until a row is added, moved or removed, or a trait changes its storage or its
+    // schema. The revision advances with each of them.
+    const kept = this.kept;
+    if (kept !== null && kept.revision === this.ctx.archetypes.revision) return kept.entries;
+    return getQueryTables(this.query, this.binding, this);
   }
 
   destroy(count: number) {

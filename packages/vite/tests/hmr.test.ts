@@ -9,6 +9,7 @@ import {
   identifier,
   machine,
   ordered,
+  R,
   record,
   relation,
   required,
@@ -775,15 +776,19 @@ describe('field migration', () => {
         const view = world.query(Position);
         view.each(() => {});
         view.get(entity);
-        if (storage === 'table') view.tables();
+        const read = world.query(R(Position));
+        if (storage === 'table') {
+          view.tables();
+          read.tables();
+        }
         const stop = world.onRemove(Position, () => {
           throw new Error('unexpected removal');
         });
-        return { world, view, entity, stop };
+        return { world, view, read, entity, stop };
       });
       expect(load({ x: 7, xy: f32([1, 1]), y: 42 })).toBe(Position);
       expect(record(Position)).toEqual({ x: 7, xy: [1, 1], y: 42 });
-      for (const [i, { world, view, entity, stop }] of states.entries()) {
+      for (const [i, { world, view, read, entity, stop }] of states.entries()) {
         expect(world.get(Position)).toEqual({ x: 50 + i, xy: [0, 0], y: 42 });
         expect(world.get(entity, Position)).toEqual({ x: i, xy: [i, 2], y: 42 });
         if (i < 2) expect(entity.get(Position)).toEqual(world.get(entity, Position));
@@ -792,7 +797,10 @@ describe('field migration', () => {
           args[0].y += 1;
         });
         expect(world.get(entity, Position)).toHaveProperty('y', 43);
-        if (storage === 'table') expect((view.tables()[0].table.columns as any).y[0]).toBe(43);
+        if (storage === 'table') {
+          expect((view.tables()[0].table.columns as any).y[0]).toBe(43);
+          expect((read.tables()[0].table.columns as any).y[0]).toBe(43);
+        }
         const next = world.spawn(Position);
         expect(world.get(next, Position)).toEqual({ x: 7, xy: [1, 1], y: 42 });
         const Extra = trait();
