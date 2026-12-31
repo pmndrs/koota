@@ -41,10 +41,10 @@ const tupleNames = new Map<unknown, string>();
  * loop, where whatever the bind bound never changes, so V8 reads it once per stretch instead of
  * once per entity. The entity that ends a stretch is carried into the next one, which keeps
  * scattered lists cheap. The index is kept an integer so stepping it needs no overflow check.
- * The source walks `entities` up to `length`, which must be at least one.
+ * The source walks `entities` up to `length`.
  */
 export function compileSparseLoop(bind: string, step: string): string {
-  return `
+  return `if (length !== 0) {
     var i = 0, entity = entities[0], eid = entity & ${ENTITY_ID_MASK};
     walk: for (;;) {
       var pg = eid >>> 10;
@@ -55,7 +55,8 @@ export function compileSparseLoop(bind: string, step: string): string {
         if ((i = (i + 1) | 0) === length) break walk;
         entity = entities[i]; eid = entity & ${ENTITY_ID_MASK};
       } while (eid >>> 10 === pg);
-    }`;
+    }
+  }`;
 }
 
 /** Source that reads a stored record from its page inside the sparse loop. */
@@ -181,7 +182,6 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
             var record = new Read();
             return function read(entities) {
               var length = entities.length;
-              if (length === 0) return;
               ${source.init}
               ${compileSparseLoop(source.bind, `${source.seek} visit(record, i);`)}
             };
