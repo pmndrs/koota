@@ -57,6 +57,40 @@ describe('System', () => {
     expect(members(world.query(Position, Velocity))).toEqual([moving]);
   });
 
+  it('decorates a method, which runs with its instance and the views of a system', () => {
+    class Movement {
+      speed: number;
+
+      constructor(speed: number) {
+        this.speed = speed;
+      }
+
+      update(delta: number) {
+        return this.move(world, delta);
+      }
+
+      @system
+      private move(world: World, delta: number) {
+        const moving = world.query(Position, Read(Velocity));
+        moving.each((position, velocity) => {
+          position.x += velocity.x * this.speed * delta;
+        });
+        return moving;
+      }
+    }
+
+    const entity = world.spawn(Position, Velocity);
+    const walk = new Movement(1);
+    const run = new Movement(3);
+
+    const view = walk.update(2);
+    expect(entity.get(Position)).toEqual({ x: 2, y: 0 });
+    // Every instance runs the one system of the class.
+    expect(run.update(2)).toBe(view);
+    expect(entity.get(Position)).toEqual({ x: 8, y: 0 });
+    expect(world.query(Position, Read(Velocity))).not.toBe(view);
+  });
+
   it('keeps the walks of systems and plain code on one query apart', () => {
     const entities = [world.spawn(Position, Velocity), world.spawn(Position, Velocity)];
     const right = system((world: World) => {

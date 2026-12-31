@@ -9,6 +9,8 @@ import type { System, SystemScope } from './types';
  * when it first changes rows there. From then on each of its calls is a step of the schedule,
  * whether it changes rows or not, and so is each walk that may write. A round ends when a step
  * comes round again. A system or a walk that only reads is no step, so it never ends one.
+ *
+ * The function runs with the receiver of the call, so system also decorates a method.
  */
 export function system<A extends unknown[], R>(run: System<A, R>): System<A, R> {
   return bindSystem({ run });
@@ -21,7 +23,7 @@ export function bindSystem<A extends unknown[], R>(work: {
 }): System<A, R> {
   const id = systemCount++;
   const scope = { id, walks: work.walks } as SystemScope;
-  const system: System<A, R> = (world, ...args) => {
+  const system: System<A, R> = function (this: unknown, world, ...args) {
     const ctx = world[$internal];
     const outer = ctx.system;
     const revision = ctx.archetypes.revision;
@@ -31,7 +33,7 @@ export function bindSystem<A extends unknown[], R>(work: {
     try {
       if (watcher !== null) watcher.start(system);
       const run = work.run;
-      return run(world, ...args);
+      return run.call(this, world, ...args);
     } finally {
       ctx.system = outer;
       if (outer === null) {
