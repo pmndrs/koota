@@ -38,9 +38,6 @@ import type {
 import type { WorldContext } from '../world/types';
 import type { SharedMaskSlot } from './mask-table';
 
-// Backwards-compatible alias (the trait "type" is the storage layout).
-export type TraitType = StoreType;
-
 export type TraitValue<TSchema extends Schema> = TSchema extends AoSFactory
   ? ReturnType<TSchema>
   : Partial<TraitRecord<TSchema>>;

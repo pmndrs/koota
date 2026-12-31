@@ -43,9 +43,7 @@ export type RemovedModifierFactory = {
   (...traits: Trait[]): Modifier<[], `removed-${number}`>;
 };
 
-export type QueryModifier = (...components: Trait[]) => Modifier;
-export type QueryParameter =
-  Trait | RelationPair | Identifier | IdentifierPair | ReturnType<QueryModifier>;
+export type QueryParameter = Trait | RelationPair | Identifier | IdentifierPair | Modifier;
 export type QuerySubscriber = (entity: Entity) => void;
 /** Collect each subject once per mutation. Relation filters wait for their target queries. */
 export type QueryInputs = {
@@ -535,39 +533,29 @@ export type QueryLayout = {
 
 export type QueryLayoutCache = { version: number; pages: QueryLayout | null };
 
-export type StoresFromParameters<T extends QueryParameter[]> = StoreArguments<T, false>;
-
-type StoreArgument<S, Pages extends boolean> = Pages extends true ? StorePage<S> : S;
-
 /** Only row traits have backing stores. */
-type StoreArguments<
-  T extends QueryParameter[],
-  Pages extends boolean,
-  Read extends boolean = false,
-> = T extends [infer First, ...infer Rest]
+type StoreArguments<T extends QueryParameter[], Read extends boolean = false> = T extends [
+  infer First,
+  ...infer Rest,
+]
   ? [
       ...(First extends Trait
         ? IsTag<First> extends true
           ? []
-          : [
-              StoreArgument<
-                Read extends true ? ReadonlyStore<ExtractStore<First>> : ExtractStore<First>,
-                Pages
-              >,
-            ]
+          : [StorePage<Read extends true ? ReadonlyStore<ExtractStore<First>> : ExtractStore<First>>]
         : First extends ReadModifier<infer R extends ReadTerm[]>
-          ? StoreArguments<R, Pages, true>
+          ? StoreArguments<R, true>
           : First extends GlobalModifier
             ? []
             : First extends Modifier
               ? IsNotModifier<First> extends true
                 ? []
-                : StoreArguments<UnwrapModifierData<First>, Pages, Read>
+                : StoreArguments<UnwrapModifierData<First>, Read>
               : []),
-      ...(Rest extends QueryParameter[] ? StoreArguments<Rest, Pages, Read> : []),
+      ...(Rest extends QueryParameter[] ? StoreArguments<Rest, Read> : []),
     ]
   : number extends T['length']
-    ? StoreArgument<unknown[][] | Record<string, unknown[][]>, Pages>[]
+    ? StorePage<unknown[][] | Record<string, unknown[][]>>[]
     : [];
 
 /** A term that can be a tag can contribute either zero or one value. */
@@ -596,7 +584,7 @@ export type Columns<T extends Trait> = StorePage<ExtractStore<T>>;
  */
 export type ReadonlyColumns<T extends Trait> = StorePage<ReadonlyStore<ExtractStore<T>>>;
 
-export type PageStoresFromParameters<T extends QueryParameter[]> = StoreArguments<T, true>;
+export type PageStoresFromParameters<T extends QueryParameter[]> = StoreArguments<T>;
 
 /** Unwrap each possible projection separately. A tag can leave just one column group. */
 type SelectedColumns<

@@ -31,19 +31,12 @@ export {
 } from './query/modifiers';
 export { $modifier, $query, createQuery } from './query/query';
 export { IsExcluded } from './query/terms';
-export type {
-  Columns,
-  QueryLayout,
-  ReadonlyColumns,
-  StoresFromParameters,
-  PageStoresFromParameters,
-} from './query/types';
+export type { Columns, QueryLayout, ReadonlyColumns, PageStoresFromParameters } from './query/types';
 export type {
   EventType,
   IsNotModifier,
   Modifier,
   Query,
-  QueryModifier,
   RemovedModifierFactory,
   TrackingModifierFactory,
   QueryParameter,
@@ -79,12 +72,10 @@ export type {
 } from './view/types';
 export type {
   OrderedRelation as OrderedTrait,
-  RelationInputTarget,
   Relation,
   RelationPair,
   RelationTarget,
 } from './relation/types';
-export { getStore } from './trait/registry';
 export { record } from './trait/record';
 export { trait } from './trait/trait';
 export { fromStandardSchema } from './storage/from-standard-schema';
@@ -106,7 +97,6 @@ export type {
   ConfigurableTrait,
   ExtractIsTag,
   ExtractSchema,
-  ExtractStore,
   Cursor,
   IsTag,
   ReadonlyCursor,
@@ -133,11 +123,7 @@ export type {
   TraitStorage,
   TupleCursor,
 } from './storage/types';
-export type { TraitType } from './trait/types';
 export type { World } from './world/types';
 export { createWorld } from './world/world';
 // Last, so the modules it draws on load in the order the rest of this file sets.
 export { $compiler } from './compiler';
-
-/** @deprecated Use $query instead. */
-export { $query as $queryRef } from './query/query';

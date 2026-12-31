@@ -22,8 +22,6 @@ export type RelationTarget = Entity | '*';
 /** Handles of an exclusive relation or target lists of any other. */
 export type RelationTargetPage = Int32Array | (Entity[] | undefined)[];
 export type RelationTargetPages = (RelationTargetPage | undefined)[];
-export type RelationInputTarget =
-  RelationTarget | Query<QueryParameter[]> | readonly QueryParameter[];
 
 /**
  * The store values a pair takes on add. Required fields must be present and the rest fall back to
@@ -151,8 +149,6 @@ export type RelationRecord<S extends RelationStore> = S extends readonly [infer 
 export type RelationDefinition<S extends RelationStore> = {
   exclusive?: boolean;
   autoDestroy?: 'orphan' | 'source' | 'target';
-  /** @deprecated Use `autoDestroy: 'orphan'` instead */
-  autoRemoveTarget?: boolean;
   store?: S & (S extends readonly [infer R] ? readonly [CheckTuples<R>] : CheckTuples<S>);
 };
 

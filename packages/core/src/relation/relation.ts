@@ -66,11 +66,6 @@ function createRelation<S extends RelationStore = Record<string, never>>(
     autoDestroy = 'target';
   }
 
-  if (definition?.autoRemoveTarget) {
-    console.warn("Koota: 'autoRemoveTarget' is deprecated. Use 'autoDestroy: \"orphan\"' instead.");
-    autoDestroy = 'source';
-  }
-
   const relationCtx = {
     trait: relationTrait,
     exclusive: definition?.exclusive ?? false,
