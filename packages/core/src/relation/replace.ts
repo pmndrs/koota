@@ -23,11 +23,7 @@ export function replaceableRelation(options: Options = {}) {
     : relation({ ...settings, store: () => initialize() });
   function prepare(next: Options, label: string) {
     const { store, ...other } = next ?? {};
-    if (
-      other.exclusive !== settings.exclusive ||
-      other.autoDestroy !== settings.autoDestroy ||
-      other.autoRemoveTarget !== settings.autoRemoveTarget
-    )
+    if (other.exclusive !== settings.exclusive || other.autoDestroy !== settings.autoDestroy)
       throw new IncompatibleEdit(`${label} changed configuration.`);
     if (isTable) return prepareRowEdit(value[$internal].trait, store, label);
     if (typeof store !== 'function' || isRequired(store))

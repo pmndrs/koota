@@ -3,11 +3,11 @@ import { beginDefer, endDefer } from '../command/buffer';
 import { createPageTable } from '../entity/page-table';
 import { createHook } from '../hook/hook';
 import { $internal } from '../internal';
-import type { World, WorldContext } from '../world/types';
+import type { WorldContext } from '../world/types';
 import { claimMaskSlot, EMPTY_MASK_PAGE } from './mask-table';
 import { ensureSharedStore } from './shared-records';
 import { isMovable, type WritableContext } from './trait';
-import type { ExtractStore, Trait, TraitInstance, TraitInstanceArray } from './types';
+import type { Trait, TraitInstance, TraitInstanceArray } from './types';
 
 /** Insert into the ordered prefix of a table or a world's reusable trait list. */
 export function insertTrait(
@@ -138,24 +138,6 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
   }
 
   return data;
-}
-
-/**
- * The store of a trait whose rows are entity ids. Raw writes bypass accessors.
- * @deprecated Walk a query with each, or read whole columns through its tables.
- */
-export /* @pure */ function getStore<C extends Trait = Trait>(
-  ctxOrWorld: WorldContext | World,
-  trait: C
-): ExtractStore<C> {
-  const ctx =
-    'traitInstances' in ctxOrWorld ? (ctxOrWorld as WorldContext) : (ctxOrWorld as World)[$internal];
-  const instance = getTraitInstance(ctx.traitInstances, trait);
-  // A trait the world has not used yet is where its definition says.
-  if ((instance?.context ?? trait[$internal]).storage === 'table') {
-    throw new Error('Koota: getStore cannot index a table trait by entity. Use each or tables.');
-  }
-  return instance!.store as ExtractStore<C>;
 }
 
 export function ensureTraitInstance(ctx: WorldContext, trait: Trait): TraitInstance {

@@ -220,7 +220,6 @@ A page is valid until the next structural change. Inside a deferred scope adds, 
 - `entity.add(A, B)` and `entity.remove(A, B)` still move the row once per table trait. Only spawn and destroy move it once.
 - A walk hands an entity that lacks an optional table trait a spare row in chunk 0, at the offset of its own row. Entities at the same offset in different chunks share it, so a write to it can be seen by another entity.
 - A new chunk allocates full columns of 1024 rows for every trait of its table, and empty tables keep their chunks until the world resets.
-- `getStore()` throws for a table trait and is deprecated.
 - A query narrowed by a sparse term, such as a tag most entities lack, never gets runs. Only a table trait splits tables.
 
 ## Run the current benchmarks
