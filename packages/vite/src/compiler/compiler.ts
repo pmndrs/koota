@@ -11,6 +11,7 @@ import { declared, learnDefinitions, readModule } from './module.ts';
 import { compileQuery, compileSelection } from './queries.ts';
 import { noteCallbackReads, noteReads } from './reads.ts';
 import { compileSpawn, compileSpawnLoop } from './spawns.ts';
+import { walkTarget } from './target-walks.ts';
 import { queryByTarget } from './targets.ts';
 import { leanElements } from './tuples.ts';
 import type { Compilation, Host, Module, Optimizations, ReadSource, Run } from './types.ts';
@@ -52,6 +53,7 @@ export async function compileModule(
     projected: new WeakSet(),
     spawns: new WeakSet(),
     totals: new Map(),
+    loops: [],
     kernels: [],
   };
 
@@ -96,6 +98,9 @@ export async function compileModule(
       },
     });
   }
+  // Each is written from the code as every other rewrite left it, so none shows in another.
+  const loops = c.loops.map((write) => [write, output.clone()] as const);
+  for (const [write, copy] of loops) emit.last(() => write(copy));
   writeKernels(c);
   emit.finish();
 }
@@ -201,6 +206,8 @@ function compileWalk(
   const { arguments: args } = call;
   const callee = call.callee as ESTree.MemberExpression;
   const callback = args[0];
+  if (on.targets && on.columns && operation === 'each' && parent?.type === 'ExpressionStatement')
+    walkTarget(c, host, call, source, parent as unknown as ESTree.Node);
   const direct = method(source.callee) === 'query';
   // The terms of a walk written out with its query or its selection are its own to mark.
   const owned = parent?.type === 'ExpressionStatement' && source === callee.object;

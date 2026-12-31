@@ -340,8 +340,18 @@ world.queryFirst(Holds(item), Not(Broken)) // the other terms have to be fixed
 world.lookupAll(Team(key)) // returns the shared array
 ```
 
+A walk over the entities of one target runs as a loop where it is written, since most targets have only a few.
+
+```ts
+for (const squad of squads) {
+  world.query(MemberOf(squad), Health).each((health) => {
+    health.value += 1
+  })
+}
+```
+
 > [!NOTE]
-> The target has to be a variable or a field. An array that is returned, passed on, sorted or written to is your own.
+> The target has to be a variable or a field. An array that is returned, passed on, sorted or written to is your own. The loop follows the rules of [loops over columns](#loops-over-columns). Its target has to be a variable, the relation can hold no data and the other terms are traits, `R`, `Not` or `Self`.
 
 ### Spawns
 
@@ -404,7 +414,7 @@ koota({ optimize: { queries: { reads: false } } })
 | `callbacks`     | Makes a walk's callback once and keeps a running total in a field                  |
 | `entities`      | Calls a function made for what an entity or a world is asked for or given          |
 | `spawns`        | Spawns a fixed list of traits without creating configs, and a loop of them at once |
-| `targets`       | Looks up a relation query by its target                                            |
+| `targets`       | Looks up a relation query by its target, and with `columns` walks it as a loop     |
 | `lookups`       | Looks up the owners of a key without a new array each time                         |
 | `tuples`        | Compiles `at` and `set` with an index inside the tuple to the element itself       |
 | `columns`       | Runs a walk of whole columns as a loop over them                                   |
