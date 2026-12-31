@@ -127,3 +127,127 @@ it.each(['production', 'development'])('reads what a world holds as written in %
     expect(await run(true, createWorld)).toEqual(written);
   }
 });
+
+it.each(['production', 'development'])('hands out tables as written in %s', async (mode) => {
+  vi.stubEnv('NODE_ENV', mode);
+  vi.resetModules();
+  const core = await import('@koota/core');
+  const isolated = await import('@koota/core/src/isolated');
+  const compile = compileWith(core);
+  const source = `
+    import {trait, Global, R, type World} from 'koota'
+    export const Position=trait({x:0}), Velocity=trait({x:1}), Frozen=trait(), Time=trait({delta:2})
+    // Only read, so the tables stand until a row is added, moved or removed.
+    export function total(world: World) {
+      let sum = 0
+      for (const { table } of world.query(R(Position)).tables()) {
+        for (let row = 0; row < table.count; row++) sum += table.columns.x[row]
+      }
+      return sum
+    }
+    export const counts=(world: World) => world.query(R(Position), R(Velocity)).tables().map(({ table }) => table.count)
+    // Written, with a value of the world.
+    export function move(world: World) {
+      for (const { table, globals } of world.query(Position, R(Velocity, Global(Time))).tables()) {
+        const [position, velocity] = table.columns
+        for (let row = 0; row < table.count; row++) position.x[row] += velocity.x[row] * globals[0].delta
+      }
+    }
+  `;
+  const run = async (optimize: boolean, createWorld: () => ReturnType<typeof core.createWorld>) => {
+    const app = await compile(source, undefined, optimize);
+    const worlds = [createWorld(), createWorld()];
+    const [world, other] = worlds;
+    const answers: unknown[] = [];
+    const ask = () => {
+      for (const each of worlds) {
+        try {
+          const before = app.total(each);
+          app.move(each);
+          answers.push([before, app.counts(each), app.total(each)]);
+        } catch {
+          answers.push('nothing');
+        }
+      }
+    };
+    ask();
+    for (const each of worlds) each.add(app.Time);
+    const moving = [1, 2, 3].map((x) => world.spawn(app.Position({ x }), app.Velocity));
+    other.spawn(app.Position({ x: 10 }));
+    ask();
+    ask();
+    // A row that is added, one that moves to another table and one that is removed.
+    world.spawn(app.Position({ x: 100 }));
+    ask();
+    world.add(moving[0], app.Frozen);
+    ask();
+    world.destroy(moving[1]);
+    ask();
+    world.set(app.Time, { delta: 5 });
+    ask();
+    // A hook that runs while an entity is destroyed.
+    const off = world.onRemove(app.Position, () => answers.push(app.total(world)));
+    world.destroy(moving[2]);
+    off();
+    ask();
+    world.reset();
+    ask();
+    world.add(app.Time);
+    world.spawn(app.Position({ x: 7 }), app.Velocity);
+    ask();
+    for (const each of worlds) each.destroy();
+    ask();
+    return answers;
+  };
+  for (const createWorld of [core.createWorld, isolated.createWorld]) {
+    const written = await run(false, createWorld);
+    expect(written).toEqual(
+      expect.arrayContaining([
+        [6, [3], 12],
+        [124, [2, 1], 130],
+        [7, [1], 9],
+      ])
+    );
+    expect(await run(true, createWorld)).toEqual(written);
+  }
+});
+
+it('hands out tables in an import cycle, before its module has run', async () => {
+  const core = await import('@koota/core');
+  const files = {
+    'traits.ts': `
+      import {trait} from 'koota'
+      export const Position=trait({x:3})
+    `,
+    // The cycle calls the function before systems.ts has run.
+    'early.ts': `
+      import {createWorld} from 'koota'
+      import {Position} from './traits'
+      import {total} from './systems'
+      const world=createWorld()
+      world.spawn(Position)
+      export const early=[total(world), total(world)]
+      world.destroy()
+    `,
+  };
+  const source = `
+    import {createWorld, R, type World} from 'koota'
+    import {Position} from './traits'
+    import {early} from './early'
+    export function total(world: World) {
+      let sum = 0
+      for (const { table } of world.query(R(Position)).tables()) {
+        for (let row = 0; row < table.count; row++) sum += table.columns.x[row]
+      }
+      return sum
+    }
+    const world=createWorld()
+    world.spawn(Position({x:4}))
+    export const result=[...early, total(world), total(world)]
+    world.destroy()
+  `;
+  for (const optimize of [false, true]) {
+    const app = await compileWith(core)(source, files, optimize);
+    expect(app.result).toEqual([3, 3, 4, 4]);
+  }
+});
