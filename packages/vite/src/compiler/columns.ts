@@ -425,12 +425,10 @@ function handsTarget({ known, constant }: Module, term: ESTree.Argument) {
 
 /**
  * Finds the record a body takes from another entity by a view's get, kept in a const and read by
- * its fields. A kernel takes the table of that view before its loop, so the body may call nothing
- * that could move a row or give another view, and may not get twice, since a view has one cursor
- * for every get.
+ * its fields. The view has to come from outside the body, since a kernel takes its table before
+ * the loop. No row moves during a walk, so the body can do anything else.
  */
-function findFollowed(module: Module, callback: ESTree.Node) {
-  const { variables, parents, known } = module;
+function findFollowed({ variables, parents, known }: Module, callback: ESTree.Node) {
   if (callback.type !== 'ArrowFunctionExpression' || callback.body.type !== 'BlockStatement') return;
   for (const statement of callback.body.body) {
     if (statement.type !== 'VariableDeclaration' || statement.kind !== 'const') continue;
@@ -439,8 +437,11 @@ function findFollowed(module: Module, callback: ESTree.Node) {
       continue;
     const [entity] = init.arguments;
     if (method(init.callee) !== 'get' || init.arguments.length !== 1 || known(entity)) continue;
-    if (entity.type === 'SpreadElement') continue;
     const { object: view } = init.callee as ESTree.MemberExpression;
+    let root: ESTree.Node = view;
+    while (root.type === 'MemberExpression' && method(root)) root = root.object;
+    const block = variables.get(root)?.scope.block as unknown as ESTree.Node | undefined;
+    if (!block || (block.start >= callback.start && block.end <= callback.end)) continue;
     const reads: { node: ESTree.Node; field: string }[] = [];
     for (const { init: made, identifier } of variables.get(id)!.references) {
       if (made) continue;
@@ -449,48 +450,8 @@ function findFollowed(module: Module, callback: ESTree.Node) {
       if (!field || !readPosition(node as unknown as Node, parents)) return;
       reads.push({ node, field });
     }
-    if (!outlives(module, view, callback)) return;
-    if (!quiet(module, callback, new Set([...callback.params, id]), init, view)) return;
     return { view, entity, statement, reads };
   }
-}
-
-/** Whether an expression names a value from outside a function that no code gives another. */
-function outlives(module: Module, node: ESTree.Node, run: ESTree.Node): boolean {
-  if (node.type === 'MemberExpression') return !!method(node) && outlives(module, node.object, run);
-  const variable = node.type === 'Identifier' ? module.variables.get(node) : undefined;
-  if (!variable || variable.references.some((ref) => ref.isWrite() && !ref.init)) return false;
-  const block = variable.scope.block as unknown as ESTree.Node;
-  return block.start < run.start || block.end > run.end;
-}
-
-/**
- * Whether a body only reads and writes fields of the records given and calls nothing but Math. One
- * call can be let through, with the view it is made on.
- */
-function quiet(
-  { variables }: Module,
-  callback: ESTree.ArrowFunctionExpression,
-  records: Set<unknown>,
-  call?: ESTree.CallExpression,
-  view?: ESTree.Node
-) {
-  const isMath = (node: ESTree.Node) =>
-    node.type === 'MemberExpression' &&
-    node.object.type === 'Identifier' &&
-    node.object.name === 'Math' &&
-    !variables.get(node.object);
-  return !contains(callback.body!, (node) => {
-    if (node === view) return 'skip';
-    if (node.type === 'CallExpression') return node !== call && !isMath(node.callee);
-    if (node.type === 'MemberExpression')
-      return (
-        node !== call?.callee &&
-        !isMath(node) &&
-        !records.has(variables.get(node.object)?.defs[0]?.name)
-      );
-    return /^(New|TaggedTemplate|Await|Yield|Import|Throw)/.test(node.type);
-  });
 }
 
 /** A walk inside the rows of another. */
@@ -513,6 +474,11 @@ type Nested = {
  */
 function readNested(c: Compilation, host: Host, callback: ESTree.ArrowFunctionExpression) {
   const { module } = c;
+  const isMath = (node: ESTree.Node) =>
+    node.type === 'MemberExpression' &&
+    node.object.type === 'Identifier' &&
+    node.object.name === 'Math' &&
+    !module.variables.get(node.object);
   const found: Nested[] = [];
   for (const statement of (callback.body as ESTree.BlockStatement).body) {
     const call = statement.type === 'ExpressionStatement' ? statement.expression : undefined;
@@ -529,7 +495,13 @@ function readNested(c: Compilation, host: Host, callback: ESTree.ArrowFunctionEx
     const terms = recordTerms(c, query.arguments);
     const traits = new Set(terms.map((term) => module.known(term)));
     if (![...traits].every((info) => info?.keys?.size)) continue;
-    const pure = quiet(module, body, new Set([...callback.params, ...body.params]));
+    const params = new Set<unknown>([...callback.params, ...body.params]);
+    const pure = !contains(body.body, (node) => {
+      if (node.type === 'CallExpression') return !isMath(node.callee);
+      if (node.type === 'MemberExpression')
+        return !isMath(node) && !params.has(module.variables.get(node.object)?.defs[0]?.name);
+      return /^(New|TaggedTemplate|Await|Yield|Import|Throw)/.test(node.type);
+    });
     // A view kept ahead of the outer walk is there to hand over. Any other gets a place of its own.
     const kept = object.type === 'Identifier' && query.end < callback.start;
     if (!kept && !c.on.queries) continue;
@@ -756,7 +728,8 @@ export function walkColumns(
     targeted && method(source.callee) === 'query' ? findFollowed(c.module, callback) : undefined;
   if (targeted && !followed) return;
   const kernel = readKernel(c, host, callback, terms, filters(c, host, source));
-  if (!kernel) return;
+  // A branch that runs outside the loop has no row to read the other entity at.
+  if (!kernel || (followed && kernel.leaves)) return;
   const lift = (value: string) => emit.lift(host.start, value, undefined, host.lazy);
   kernel.ask = (question, term, ...rest) => {
     const given = [emit.text(term), ...rest.map((value) => JSON.stringify(value))];
@@ -779,15 +752,15 @@ export function walkColumns(
     const { view, entity, statement, reads } = followed;
     const p = emit.prefix;
     const fields = [...new Set(reads.map(({ field }) => field))];
-    // The view is found once, before there is a row to read it for, so the path to it may be missing.
-    const from = emit.text(view).replaceAll('.', '?.');
-    kernel.follows = { fields, given: `, ${from}, ${lift(JSON.stringify(fields))}` };
+    kernel.follows = { fields, given: `, ${emit.text(view)}, ${lift(JSON.stringify(fields))}` };
     kernel.edits.push(
-      { node: { start: statement.start, end: entity.start }, text: `const ${p}key = (` },
+      {
+        node: { start: statement.start, end: entity.start },
+        text: `const ${p}other = ${kernel.helper('readRow')}(${p}places, ${kernel.helper('getEntityId')}(`,
+      },
       {
         node: { start: entity.end, end: statement.end },
-        text: `), ${p}other = ${kernel.helper('readFollowedRow')}(${p}followed, ${p}key);
-if (${p}other < 0) { ${p}miss = ${p}key; break ${p}held; }`,
+        text: `));`,
       },
       ...reads.map(({ node, field }) => ({ node, text: `${p}f_${field}[${p}other]` }))
     );
@@ -929,18 +902,13 @@ export function writeKernels({ module, emit, kernels, totals }: Compilation) {
     }
   }`
       : span(`${p}from`, `${p}to`);
-    const rest = out.length ? `let ${out.join(', ')};\n  ${rounds}` : rounds;
-    // An entity that is not in the view it is read from ends the walk, as get does in development.
-    const loop = kernel.follows
-      ? `let ${p}miss;
-  ${p}held: { ${rest} return; }
-  throw ${kernel.helper('memberError')}(${p}miss);`
-      : rest;
+    const loop = out.length ? `let ${out.join(', ')};\n  ${rounds}` : rounds;
     const rows = kernel.marked ? ['words', 'n'] : ['from', 'to'];
     if (kernel.tests.size || kernel.nested.length || kernel.follows) rows.push('marks');
     if (kernel.nested.length) rows.push('inner');
     if (kernel.follows) rows.push('followed');
     kernel.nested.forEach((_, i) => hoists.push(`${p}i${i}tables = ${p}inner[${i}]`));
+    if (kernel.follows) hoists.push(`${p}places = ${p}followed.rows`);
     for (const field of kernel.follows?.fields ?? [])
       hoists.push(`${p}f_${field} = ${p}followed.columns.${field}`);
     const last = kernel.marked

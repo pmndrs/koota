@@ -273,18 +273,20 @@ export function eachNested(
 
 /**
  * The same as eachMarked for a kernel that reads another entity at each row, as get does on the
- * view given. It gets the table of that view last and holds its columns outside the loop. The
- * callback walks where there is no such table, and in development, where get checks more.
+ * view given. It gets the table of that view last and holds its columns outside the loop. Like
+ * get, it takes the entity to be in the view. The callback walks where there is no such table and
+ * in development, where get checks that it is.
  */
 export function eachFollowed(
   view: View,
   callback: Callback,
   kernel: Callback | undefined,
   followed: unknown,
-  fields: string[]
+  fields: string[],
+  tests?: Trait[]
 ) {
   const table = followed instanceof RowView ? readFollowedTable(followed, fields) : undefined;
-  return walkKernel(view, callback, table && kernel, 'marked', undefined, undefined, table);
+  return walkKernel(view, callback, table && kernel, 'marked', tests, undefined, table);
 }
 
 /**
@@ -300,9 +302,7 @@ function readFollowedTable(view: RowView, fields: string[]): FollowedTable | und
   if (!fields.every((field) => columnLength(traits[0], field) === 0)) return;
   const tables = readWholeTables(query, binding);
   if (tables?.length !== 1) return;
-  const { id } = query.nodes!.find((node) => node.entities.length !== 0)!;
-  const columns = tables[0].columns as Record<string, unknown[]>;
-  return { rows: ctx.archetypes.rows, archetype: id, columns };
+  return { rows: ctx.archetypes.rows, columns: tables[0].columns as Record<string, unknown[]> };
 }
 
 function walkKernel(

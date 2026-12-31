@@ -288,7 +288,7 @@ export const place = system((world, places) => {
 ```
 
 > [!NOTE]
-> The walk has to be over the query that names the relation. The view has to be made outside the callback and select one trait with `R`, and its entities have to share a table. The callback can use only the fields of its records, the record it gets and `Math`. The loop throws for an entity that is not in the view, as `get` does in development.
+> The walk has to be over the query that names the relation. The view has to be made outside the callback and select one trait with `R`, and its entities have to share a table.
 
 #### Nested walks
 

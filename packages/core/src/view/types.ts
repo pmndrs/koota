@@ -311,10 +311,9 @@ export type ViewScope = {
 /** A view of a target shape, which is kept for the target it reads. */
 export type TargetedView = LookupView & { readonly target: Entity };
 
-/** The one table of a view whose entities a kernel reads at its rows, with where each has its row. */
+/** The one table of a view a kernel reads by entity, with where each entity has its row. */
 export type FollowedTable = {
   rows: EntityRows;
-  archetype: number;
   columns: Record<string, unknown[]>;
 };
 

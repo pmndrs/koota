@@ -340,12 +340,6 @@ it.each(['production', 'development'])('reads another entity at each row in %s',
     // The actors no longer share a table.
     actors[1].add(app.Tag);
     look();
-    actors[1].remove(app.Tag);
-    actors[2].remove(app.Place);
-    expect(() => app.place(world, state)).toThrow(optimize ? 'VIEW_MEMBER' : undefined);
-    parts[2].destroy();
-    parts.splice(2, 1);
-    look();
     world.destroy();
     return log;
   };

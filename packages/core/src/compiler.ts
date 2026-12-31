@@ -1,3 +1,5 @@
+import { readRow } from './archetype/entity-rows';
+import { getEntityId } from './entity/handle';
 import { createOwnParameters } from './query/query';
 import { spawnRows } from './entity/spawn-rows';
 import { createOwnersReader } from './identifier/owners-reader';
@@ -21,7 +23,6 @@ import { columnLength, readsCopies } from './storage/schema';
 import { createTraitAdder } from './trait/adder';
 import { createTraitCheck } from './trait/has';
 import { createSpawner } from './trait/spawner';
-import { memberError, readFollowedRow } from './view/lookup';
 import { createWorldReader, hasEntity } from './world/world';
 
 /**
@@ -52,10 +53,10 @@ export const $compiler = {
   eachFollowed,
   eachMarked,
   eachNested,
+  getEntityId,
   hasEntity,
-  memberError,
-  readFollowedRow,
   readHeldTarget,
+  readRow,
   readsCopies,
   selectOwn,
   spawnRows,
