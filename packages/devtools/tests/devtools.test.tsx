@@ -970,14 +970,14 @@ describe('Devtools', () => {
     expect(world.has(IsPlayer)).toBe(false);
   });
 
-  it('lists the query koota runs for a Removed one, by a tag that cannot be edited', () => {
+  it('lists the query koota runs for a Removed one, by a generated tag that cannot be edited', () => {
     const world = createWorld();
     const Removed = createRemoved();
     const entity = world.spawn(Health, IsPlayer);
     world.query(Removed(Health));
     world.remove(entity, Health);
     render(world);
-    const [health, tag] = [getTraitName(Health), `Lost(${getTraitName(Health)})`];
+    const [health, tag] = [getTraitName(Health), /^GeneratedTag#/];
     openTab('Traits');
     expect(screen.getByText(health)).toBeTruthy();
     expect(screen.queryByText(tag)).toBeNull();
