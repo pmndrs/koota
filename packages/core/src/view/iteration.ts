@@ -847,12 +847,8 @@ export function endEach(ctx: WorldContext, buffers: IterationBuffers) {
     buffers.guard = null;
   }
   bumpVersions(binding.written);
-  // A walk that may write is a step of the world's schedule, and a round ends when a step comes
-  // round again. A walk inside another walk, a hook or a defer scope is part of that one's step.
-  if (binding.written.length !== 0 && ctx.deferDepth === 1) {
-    if (stepped.round === ctx.round) ctx.round++;
-    stepped.round = ctx.round;
-  }
+  // A walk inside another walk, a hook or a defer scope is part of that one's step.
+  if (binding.written.length !== 0 && ctx.deferDepth === 1) stepRound(ctx, stepped);
   // A binding can outlive the view, and the one for walks of entities alone outlives every world.
   buffers.stepped = binding;
   binding.walkDepth--;
@@ -882,10 +878,19 @@ export function endRowWalk(ctx: WorldContext, buffers: IterationBuffers) {
 }
 
 /**
+ * A walk that may write is a step of the world's schedule, and a round ends when a step comes
+ * round again.
+ */
+export /* @inline */ function stepRound(ctx: WorldContext, stepped: { round: number }) {
+  if (stepped.round === ctx.round) ctx.round++;
+  stepped.round = ctx.round;
+}
+
+/**
  * Marks every trait the walk may have written. Version readers have no change events to rely
  * on, and a nested read may cache an order before the walk's last write, so this runs after it.
  */
-function bumpVersions(instances: TraitInstance[]) {
+export function bumpVersions(instances: TraitInstance[]) {
   for (let i = 0; i < instances.length; i++) instances[i].version++;
 }
 

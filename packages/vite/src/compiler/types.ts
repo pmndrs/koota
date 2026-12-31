@@ -280,6 +280,8 @@ export type Compilation = {
    * kernel keeps one in a local while it runs.
    */
   totals: Map<Variable, string>;
+  /** Written by target-walks: the loops, each written from a copy that has every other change. */
+  loops: ((copy: MagicString) => void)[];
   /** Written by columns: the kernels, which are written once every other change is in. */
   kernels: Kernel[];
 };

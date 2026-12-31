@@ -16,7 +16,7 @@ import type { TargetShape } from './types';
  */
 
 /** What is read for a target nothing points at. Nothing writes it. */
-const NO_SOURCES: RelationSources = Object.assign([], { revision: 0 });
+export const NO_SOURCES: RelationSources = Object.assign([], { revision: 0 });
 
 /** The relation's list of a target's sources, when the target is the entity the list is for. */
 export function readTargetSources(
@@ -32,7 +32,7 @@ export function readTargetSources(
  * Brings a shape's flags of archetypes up to date when the query or the world has archetypes it
  * has not looked at. Every read asks, so the test is all there is here.
  */
-function ensureMembers(ctx: WorldContext, shape: TargetShape) {
+export function ensureMembers(ctx: WorldContext, shape: TargetShape) {
   const nodes = shape.query.nodes!;
   if (
     shape.flaggedFrom !== nodes ||

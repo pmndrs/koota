@@ -44,6 +44,19 @@ describe('queries that name a relation target', () => {
     expect(world.query(ChildOf(parent), Position).length).toBe(4);
   });
 
+  it('visits nothing when no source passes the other terms', () => {
+    const world = createWorld();
+    const Health = trait({ value: 1 });
+    Health.setStorage('sparse');
+    const parent = world.spawn();
+    world.spawn(ChildOf(parent), Health);
+
+    // The callback throws because a walk that misses its end would never return.
+    world.query(Hidden, ChildOf(parent), Health).each(() => {
+      throw new Error('visited');
+    });
+  });
+
   it('visits each source once while the loop takes them from the target', () => {
     const world = createWorld();
     const parent = world.spawn();

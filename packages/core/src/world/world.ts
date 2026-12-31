@@ -46,6 +46,7 @@ import { query, queryFirst, runTargetQuery, runTargetQueryFirst } from '../query
 import { getRelationPairRecord, setRelationPairRecord } from '../relation/pairs';
 import { releaseWorldTargetPages } from '../relation/target-pages';
 import type { Relation, RelationPair } from '../relation/types';
+import { endResolutions } from '../resolution';
 import { resolveSharedSetValue } from '../storage/entity-access';
 import type { EntityAccess } from '../storage/types';
 import {
@@ -678,6 +679,7 @@ function clearWorld(world: World, recreate: boolean) {
     }
     // A place in the code that kept a query of this world knows the world by this node.
     ctx.inlineQueries = createInlineNode();
+    endResolutions();
     ctx.traits.clear();
     ctx.relations.length = 0;
 
