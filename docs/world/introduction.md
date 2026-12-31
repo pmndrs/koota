@@ -162,6 +162,27 @@ Systems still share query membership and tracking history. If two systems need t
 
 You can query and update the world without a system. With `system()`, Koota can tell which system is using a query and optimize its loop independently.
 
+In a class, `system` decorates a method that takes the world first. The method keeps its `this`, and every instance shares the one system.
+
+```js
+class Movement {
+  speed = 2
+
+  @system
+  move(world, delta) {
+    world.query(Position, R(Velocity)).each((position, velocity) => {
+      position.x += velocity.x * this.speed * delta
+    })
+  }
+}
+
+const movement = new Movement()
+movement.move(world, 1 / 60)
+```
+
+> [!NOTE]
+> `@system` is a standard decorator. It does not work with TypeScript's `experimentalDecorators` option.
+
 ## Reset and destroy
 
 ```js

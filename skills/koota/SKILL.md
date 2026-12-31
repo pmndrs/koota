@@ -82,6 +82,7 @@ actions(world).spawnPlayer()
 
 - A system is a unit of work that reads or updates the world. The app decides when systems run and in what order.
 - Wrap a function once at module scope with `system((world, ...args) => { ... })` and call it as `update(world, ...args)`. Each wrapped system gets its own query views, so avoid creating one per frame.
+- In a class, decorate a method that takes the world first with `@system` and call it as `this.move(this.world, delta)`. Every instance shares the one system. It is a standard decorator, so it does not work with `experimentalDecorators`.
 - Query membership and tracking history stay shared. Use separate `createAdded()`, `createChanged()` or `createRemoved()` readers for independent consumption.
 - You can query and update the world without a system. With `system()`, Koota can tell which system is using a query and optimize its loop independently.
 - When the app owns the schedule, use `export const runSchedule = system((world, now: number) => { ... })` in `schedule.ts`. Keep any step array private. The headless loop calls `runSchedule` directly. A frontend's `renderFrame` system calls it before syncing the view. Keep the clock and frame loop in the host.
