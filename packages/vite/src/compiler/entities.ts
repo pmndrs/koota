@@ -569,10 +569,10 @@ export function callDirectly(c: Compilation, call: ESTree.CallExpression) {
   // A world holds such a record by reference and keeps what it last read of it, which stands while
   // the version it was read at does. The code takes it from there, and calls only when it does not
   // stand. What keeps it is found once where the function has a variable for it, since a variable
-  // of the module costs more than the read.
+  // of the module costs more than the read. Where to find it is read in place and not made ahead
+  // of the function, since a module in an import cycle can be called before it runs.
   const kept = (on: string, own?: string) => {
-    const instances = emit.lift(module.readyAt([]), `${core}.$instances`);
-    const from = `${on}[${instances}][${emit.lift(module.readyAt([name]), `${name}.id`)}]`;
+    const from = `${on}[${core}.$instances][${name}.id]`;
     const found = own ? `(${own} = ${from})` : from;
     own ??= from;
     return `${found} !== undefined && ${own}.ownAt === ${own}.version ? ${own}.own : `;
