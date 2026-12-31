@@ -229,31 +229,33 @@ it('reads the same in an import cycle, before its module has run', async () => {
   const files = {
     'traits.ts': `
       import {trait, relation} from 'koota'
-      export const Stats=trait({attack:3}), ChildOf=relation()
+      export const Stats=trait({attack:3}), ChildOf=relation(), Grid=trait([{cell:0}])
     `,
-    // The cycle calls both functions before systems.ts has run.
+    // The cycle calls the functions before systems.ts has run.
     'early.ts': `
       import {createWorld} from 'koota'
-      import {Stats} from './traits'
-      import {attackOf, countChildren} from './systems'
+      import {Stats, Grid} from './traits'
+      import {attackOf, countChildren, cells} from './systems'
       const world=createWorld(), entity=world.spawn(Stats)
-      export const early=[attackOf(entity), countChildren(world, entity)]
+      world.add(Grid)
+      export const early=[attackOf(entity), countChildren(world, entity), cells(world)]
       world.destroy()
     `,
   };
   const source = `
-    import {createWorld, trait} from 'koota'
-    import {Stats, ChildOf} from './traits'
+    import {createWorld, trait, type World} from 'koota'
+    import {Stats, ChildOf, Grid} from './traits'
     import {early} from './early'
     export function attackOf(e) { return e.get(Stats).attack }
     export function countChildren(world, e) { return world.query(ChildOf(e)).length }
+    export function cells(world: World) { return world.get(Grid).count }
     const Local=trait({x:4}), world=createWorld(), x=world.spawn(Local).get(Local).x
     world.destroy()
     export const result=[...early, x]
   `;
   for (const optimize of [false, true]) {
     const app = await compileWith(core)(source, files, optimize);
-    expect(app.result).toEqual([3, 0, 4]);
+    expect(app.result).toEqual([3, 0, 0, 4]);
   }
 });
 
