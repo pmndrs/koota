@@ -60,8 +60,9 @@ export function getStateName(trait: Trait): string {
 export function getTraitName(trait: Trait): string {
   if (trait.meta) return trait.meta.name;
   if (trait === IsExcluded) return 'IsExcluded';
-  // Koota made this one, so it has no name in the code of the app.
-  if (trait[$internal].lossOf !== undefined) return `GeneratedTag#${trait.id}`;
+  // Koota made this one. The spaces tell it from a name in the code of the app.
+  const removed = trait[$internal].lossOf;
+  if (removed !== undefined) return `Removed ${getTraitName(removed)} tag`;
   if (isMachineState(trait)) {
     const machine = trait[$internal].machine!.trait;
     return `${getTraitName(machine)}.${getStateName(trait)}`;

@@ -69,7 +69,7 @@ world.spawn(Position) // Shows as Entity 2
 | **Queries**    | Each query with its terms and how many entities it matches.                                                                |
 | **Relations**  | Which entities point at which, as a graph or a tree.                                                                       |
 
-The queries include those Koota runs for itself behind `Added`, `Changed` and `Removed`. A name such as `GeneratedTag#92` is a tag Koota made to keep track of a `Removed` query.
+The queries include those Koota runs for itself behind `Added`, `Changed` and `Removed`. `Removed Health tag` is a tag Koota made to keep track of `Removed(Health)`.
 
 Editing a value goes through `set`, so your [change events](events.md) and reactive components follow.
 
