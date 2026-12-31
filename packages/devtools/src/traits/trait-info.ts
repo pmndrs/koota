@@ -19,16 +19,12 @@ import type { Source } from '../source/source';
 export type TraitType = StoreType | 'tbl' | 'rel' | 'id' | 'fsm';
 
 /**
- * Whether the trait is a tag koota gives an entity that lost a trait, for a Removed query to find.
- * Adding one by hand reports a loss that never happened, and removing one hides a loss from the app.
+ * Whether the trait is the app's to edit. The panel's own tags are not, and neither is the tag koota
+ * gives an entity that lost a trait, for a Removed query to find. Adding one by hand reports a loss
+ * that never happened, and removing one hides a loss from the app.
  */
-export function isLossTag(trait: Trait): boolean {
-  return trait[$internal].lossOf !== undefined;
-}
-
-/** Whether the trait is the app's to see and edit. The panel leaves out every other. */
 export function isAppTrait(trait: Trait): boolean {
-  return !devtoolsTraits.has(trait) && !isLossTag(trait);
+  return !devtoolsTraits.has(trait) && trait[$internal].lossOf === undefined;
 }
 
 /** The traits the app uses in the world. */
@@ -64,6 +60,8 @@ export function getStateName(trait: Trait): string {
 export function getTraitName(trait: Trait): string {
   if (trait.meta) return trait.meta.name;
   if (trait === IsExcluded) return 'IsExcluded';
+  const lost = trait[$internal].lossOf;
+  if (lost !== undefined) return `Lost(${getTraitName(lost)})`;
   if (isMachineState(trait)) {
     const machine = trait[$internal].machine!.trait;
     return `${getTraitName(machine)}.${getStateName(trait)}`;

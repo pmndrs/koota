@@ -970,26 +970,25 @@ describe('Devtools', () => {
     expect(world.has(IsPlayer)).toBe(false);
   });
 
-  it('shows what a Removed query finds and not the tag that koota finds it by', () => {
+  it('lists the query koota runs for a Removed one, by a tag that cannot be edited', () => {
     const world = createWorld();
     const Removed = createRemoved();
     const entity = world.spawn(Health, IsPlayer);
     world.query(Removed(Health));
     world.remove(entity, Health);
-    world.query(Removed(Health));
-    const tag = getTraitName(Health[$internal].loss!);
     render(world);
+    const [health, tag] = [getTraitName(Health), `Lost(${getTraitName(Health)})`];
     openTab('Traits');
-    expect(screen.getByText(getTraitName(Health))).toBeTruthy();
+    expect(screen.getByText(health)).toBeTruthy();
     expect(screen.queryByText(tag)).toBeNull();
 
     openTab('Queries');
-    expect(getCount('Queries')).toBe(1);
-    fireEvent.click(screen.getByText(`Removed(${getTraitName(Health)})`));
+    expect(screen.getByText(`Removed(${health})`)).toBeTruthy();
+    fireEvent.click(screen.getByText(tag));
     fireEvent.click(screen.getByText(`Entity ${getEntityId(entity)}`));
     expect(screen.getAllByLabelText('Remove trait')).toHaveLength(1);
     fireEvent.click(screen.getByLabelText('Add trait'));
-    expect(screen.getByText(getTraitName(Health))).toBeTruthy();
+    expect(screen.getByText(health)).toBeTruthy();
     expect(screen.queryByText(tag)).toBeNull();
   });
 

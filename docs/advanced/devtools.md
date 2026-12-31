@@ -69,6 +69,8 @@ world.spawn(Position) // Shows as Entity 2
 | **Queries**    | Each query with its terms and how many entities it matches.                                                                |
 | **Relations**  | Which entities point at which, as a graph or a tree.                                                                       |
 
+The queries include those Koota runs for itself behind `Added`, `Changed` and `Removed`. `Lost(Health)` finds the living entities that lost `Health` and have not gained it back.
+
 Editing a value goes through `set`, so your [change events](events.md) and reactive components follow.
 
 > [!NOTE]
