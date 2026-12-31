@@ -353,6 +353,7 @@ function transformHmr(
         'createQuery',
         'createAdded',
         'createChanged',
+        'createRemoved',
       ].includes(kind)
     )
       return;

@@ -2,10 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createAdded,
   createChanged,
+  createRemoved,
   createWorld,
+  identifier,
   Not,
   Or,
   relation,
+  Self,
   trait,
   Where,
   type QueryView,
@@ -513,6 +516,109 @@ describe('Query modifiers', () => {
 
     entity.changed(Position);
     expect(world.query(Changed(Position)).first).toBe(entity);
+  });
+
+  it('reports a living entity that lost a trait, once and without its value', () => {
+    const Removed = createRemoved();
+    const lost = () => world.query(Foo, Self, Removed(Position));
+
+    const entity = world.spawn(Foo, Position);
+    world.spawn(Foo, Position);
+
+    // A new reader starts with nothing to report.
+    expect(lost().length).toBe(0);
+
+    entity.remove(Position);
+    const handed: unknown[][] = [];
+    lost().each((...args) => handed.push(args));
+
+    // The value is gone, so a Removed term hands the callback nothing. Self hands the entity.
+    expect(handed).toEqual([[entity]]);
+    expect(lost().length).toBe(0);
+  });
+
+  it('does not report a trait that came back or an entity that was destroyed', () => {
+    const Removed = createRemoved();
+    const back = world.spawn(Foo);
+    const destroyed = world.spawn(Foo);
+    const lost = world.spawn(Foo);
+    world.query(Removed(Foo));
+
+    back.remove(Foo);
+    back.add(Foo);
+    destroyed.remove(Foo);
+    destroyed.destroy();
+    lost.remove(Foo);
+
+    // The entity that takes the destroyed one's id has lost nothing.
+    world.spawn();
+    expect(world.query(Removed(Foo)).toArray()).toEqual([lost]);
+  });
+
+  it('reports to Removed only when every trait was lost', () => {
+    const Removed = createRemoved();
+    const entity = world.spawn(Foo, Bar);
+    world.query(Removed(Foo, Bar));
+    world.query(Or(Removed(Foo), Removed(Bar)));
+
+    entity.remove(Foo);
+    expect(world.query(Removed(Foo, Bar)).length).toBe(0);
+    expect(world.query(Or(Removed(Foo), Removed(Bar))).first).toBe(entity);
+
+    entity.remove(Bar);
+    expect(world.query(Removed(Foo, Bar)).first).toBe(entity);
+  });
+
+  it('reports a loss beside a relation, a key or a value', () => {
+    const Removed = createRemoved();
+    const ChildOf = relation();
+    const Slot = identifier();
+    const atOrigin = Where(Position, ({ x }) => x === 0);
+    const parent = world.spawn();
+    const entity = world.spawn(Foo, Position, ChildOf(parent), Slot('left'));
+    const reads = [
+      () => world.query(Removed(Foo), ChildOf(parent)),
+      () => world.query(Removed(Foo), Slot('left')),
+      () => world.query(Removed(Foo), atOrigin),
+    ];
+    for (const read of reads) expect(read().length).toBe(0);
+
+    entity.remove(Foo);
+    for (const read of reads) expect(read().toArray()).toEqual([entity]);
+  });
+
+  it('follows a tag in both directions with Changed and Removed in an Or', () => {
+    const Changed = createChanged();
+    const Removed = createRemoved();
+    const toggled = () => world.query(Position, Or(Changed(IsActive), Removed(IsActive)));
+
+    const entity = world.spawn(Position);
+    expect(toggled().length).toBe(0);
+
+    entity.add(IsActive);
+    expect(toggled().toArray()).toEqual([entity]);
+
+    entity.remove(IsActive);
+    expect(toggled().toArray()).toEqual([entity]);
+    expect(toggled().length).toBe(0);
+  });
+
+  it('offers what an entity already holds to an Added beside a Removed', () => {
+    const Added = createAdded();
+    const Removed = createRemoved();
+    const entity = world.spawn(Foo, Bar);
+    expect(world.query(Added(Foo), Removed(Bar)).length).toBe(0);
+
+    entity.remove(Bar);
+    expect(world.query(Added(Foo), Removed(Bar)).first).toBe(entity);
+  });
+
+  it('Removed reads plain traits only', () => {
+    const Removed = createRemoved();
+    const ChildOf = relation();
+
+    // @ts-expect-error - a pair is not a plain trait
+    expect(() => Removed(ChildOf('*'))).toThrow('REMOVED_TERM');
   });
 
   it.each([

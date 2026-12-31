@@ -6,6 +6,7 @@ import { isIdentifier, isIdentifierPair } from '../identifier/identifier';
 import { $internal } from '../internal';
 import { assertRelationCalled, isRelationPair } from '../relation/relation';
 import type { Relation, RelationPair } from '../relation/types';
+import { createStamps } from '../trait/membership';
 import { ensureTraitInstance, getTraitInstance } from '../trait/registry';
 import { trait } from '../trait/trait';
 import type { TagTrait, Trait, TraitInstance } from '../trait/types';
@@ -19,7 +20,7 @@ import type {
   OrGroup,
   QueryInstance,
   ResolvedRelationFilter,
-  TrackingGroup,
+  TrackedTerm,
   ValueFilter,
   WhereModifier,
 } from './types';
@@ -34,13 +35,7 @@ function resolveRelationFilter(
 ): ResolvedRelationFilter {
   const targetQuery = pair.targetQuery;
   if (!targetQuery) {
-    return {
-      ...pair,
-      term,
-      resolvedTargetQuery: undefined,
-      targetQueryMatches: undefined,
-      stamps: null,
-    };
+    return { ...pair, term, resolvedTargetQuery: undefined, targetQueryMatches: undefined };
   }
 
   return {
@@ -48,7 +43,6 @@ function resolveRelationFilter(
     term,
     resolvedTargetQuery: resolveTargetQuery(targetQuery),
     targetQueryMatches: new EntitySet(),
-    stamps: null,
   };
 }
 
@@ -65,80 +59,36 @@ function addPairFilter(
   return filter;
 }
 
-/** The group for a tracking modifier's traits or for its pairs, created on first use. */
-function ensureTrackingGroup(
-  groups: TrackingGroup[],
-  logic: 'and' | 'or',
-  type: 'add' | 'change',
-  id: number,
-  tracksPairs: boolean
-): TrackingGroup {
-  for (let i = 0; i < groups.length; i++) {
-    const group = groups[i];
-    if (
-      group.type === type &&
-      group.id === id &&
-      group.logic === logic &&
-      (group.pairs !== null) === tracksPairs
-    ) {
-      return group;
-    }
-  }
-  const group: TrackingGroup = {
-    logic,
-    type,
-    id,
-    bitmasks: [],
-    pairs: tracksPairs ? [] : null,
-  };
-  groups.push(group);
-  return group;
-}
-
+/** Adds a term for each trait and pair a tracking modifier names, and returns them. */
 function addTrackingModifier(
   ctx: WorldContext,
   query: QueryInstance,
   modifier: Modifier,
-  logic: 'and' | 'or',
-  groups: TrackingGroup[]
-): void {
-  const trackingType = getTrackingType(modifier);
-  if (!trackingType) return;
+  required: boolean
+): TrackedTerm[] {
+  const type = getTrackingType(modifier)!;
+  const terms: TrackedTerm[] = [];
+  const track = (instance: TraitInstance, pair: ResolvedRelationFilter | null) => {
+    query.traitInstances.push(instance);
+    terms.push({ required, instance, pair, type, stamps: createStamps(), from: 0 });
+  };
 
-  const id = modifier.id;
-  const pairs = modifier.pairs;
-
-  if (pairs === null || modifier.traits.length !== 0) {
-    let group: TrackingGroup | undefined;
-    for (const trait of modifier.traits) {
-      const instance = ensureTraitInstance(ctx, trait);
-      group ??= ensureTrackingGroup(groups, logic, trackingType, id, false);
-      query.traitInstances.push(instance);
-
-      const genId = instance.generationId;
-      group.bitmasks[genId] = (group.bitmasks[genId] || 0) | instance.bitflag;
-    }
+  for (const trait of modifier.traits) {
+    track(ensureTraitInstance(ctx, trait), null);
+    // A loss tag changes with the trait it stands for, so the query listens to that trait too.
+    const source = trait[$internal].lossOf;
+    if (source !== undefined) query.traitInstances.push(ensureTraitInstance(ctx, source));
+  }
+  // A tracked pair joins the relation filters for their list membership and target query, and the
+  // relation's tracking list so a pair write reaches it.
+  for (const pair of modifier.pairs ?? []) {
+    const filter = addPairFilter(ctx, query, pair, 4);
+    track(getTraitInstance(ctx.traitInstances, filter.relation[$internal].trait)!, filter);
   }
 
-  if (pairs !== null) {
-    const group = ensureTrackingGroup(groups, logic, trackingType, id, true);
-    const tracked = group.pairs!;
-    for (let i = 0; i < pairs.length; i++) {
-      if (tracked.length === 32) {
-        throw new Error(
-          'Koota: [TRACKED_PAIRS] A tracking modifier tracks at most 32 relation pairs.'
-        );
-      }
-      // A tracked pair matches on its events. It joins the relation filters for their list
-      // membership and target query, and the relation's tracking list so a pair write reaches it.
-      const filter = addPairFilter(ctx, query, pairs[i], 4);
-      const instance = getTraitInstance(ctx.traitInstances, filter.relation[$internal].trait)!;
-      query.traitInstances.push(instance);
-      tracked.push(filter);
-    }
-  }
-
+  query.trackedTerms.push(...terms);
   query.isTracking = true;
+  return terms;
 }
 
 /** Folds a trait's bit into the query's flat mask table under the given term. */
@@ -229,10 +179,7 @@ function addOrGroup(ctx: WorldContext, query: QueryInstance, modifier: Modifier)
         }
         group.not.push({ masks, pairs });
       } else if (isTrackingModifier(branch)) {
-        const trackers: TrackingGroup[] = [];
-        addTrackingModifier(ctx, query, branch, 'or', trackers);
-        group.tracking.push(trackers);
-        query.trackingGroups.push(...trackers);
+        group.tracking.push(addTrackingModifier(ctx, query, branch, false));
       }
     }
   }
@@ -302,7 +249,7 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
           for (const trait of traits) or.push(ensureTraitInstance(ctx, trait));
         } else if (!addOrGroup(ctx, query, parameter)) matchesTraitless = false;
       } else if (isTrackingModifier(parameter)) {
-        addTrackingModifier(ctx, query, parameter, 'and', query.trackingGroups);
+        addTrackingModifier(ctx, query, parameter, true);
       } else if (parameter.type === 'read') {
         // A read trait is required like the bare trait.
         for (let j = 0; j < traits.length; j++) {
@@ -325,7 +272,7 @@ export function compileQueryTerms(ctx: WorldContext, query: QueryInstance): bool
 
   if (query.isTracking && query.filters !== null) {
     query.filters.keepStaticMatches =
-      query.trackingGroups.every((group) => group.logic === 'or') &&
+      query.trackedTerms.every((term) => !term.required) &&
       query.filters.orGroups.every(hasStaticBranch);
   }
 

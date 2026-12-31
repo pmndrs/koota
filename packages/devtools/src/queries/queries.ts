@@ -100,10 +100,14 @@ const getModifierType = (type: string) => type.split('-')[0];
 
 /**
  * What a modifier was given: traits, pairs, modifiers nested in an Or, or the trait of a Where. A
- * Global and a Read keep their terms apart from what the query matches.
+ * Global and a Read keep their terms apart from what the query matches. A Removed keeps the tags
+ * that record the loss of the traits it was given.
  */
 function getInputs(modifier: Extract<Parameter, { traits: unknown }>): Parameter[] {
   if (modifier.type === 'where') return [modifier.inputs![0] as Trait];
+  if (getModifierType(modifier.type) === 'removed') {
+    return modifier.traits.map((tag) => tag[$internal].lossOf!);
+  }
   if (modifier.type === 'global' || modifier.type === 'read') {
     return modifier.inputs as readonly unknown[] as Parameter[];
   }

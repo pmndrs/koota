@@ -51,6 +51,9 @@ export function getStateName(trait: Trait): string {
 export function getTraitName(trait: Trait): string {
   if (trait.meta) return trait.meta.name;
   if (trait === IsExcluded) return 'IsExcluded';
+  // The tag an entity holds once it has lost a trait that a Removed query reads.
+  const lost = trait[$internal].lossOf;
+  if (lost !== undefined) return `Removed(${getTraitName(lost)})`;
   if (isMachineState(trait)) {
     const machine = trait[$internal].machine!.trait;
     return `${getTraitName(machine)}.${getStateName(trait)}`;

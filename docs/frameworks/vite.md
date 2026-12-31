@@ -70,15 +70,15 @@ You can also edit the order of work in `schedule.ts`. Export the system that run
 
 Use direct imports from `koota` or `koota/isolated`. Named imports, aliases and namespace imports work. Give each declaration a name at module scope, such as `export const move = system(...)`. A direct default export works too. Koota matches a declaration by its module and local name.
 
-| Declaration                                    | What happens on save                                                                                                                       |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `system`                                       | The existing wrapper calls the new function, including when a schedule cached it.                                                          |
-| `createActions`                                | Active worlds pick up new and edited commands. Destructured commands keep working. Removing or renaming a live command requires a restart. |
-| `createWorld`                                  | A function that creates a world is replaced like any other. A module that calls `createWorld()` at module scope requests a restart.        |
-| `trait`                                        | The trait keeps its identity and compatible fields retain their data.                                                                      |
-| `relation`, `ordered`, `identifier`, `machine` | Unchanged definitions keep their identities, links, indexes and state.                                                                     |
-| `createQuery`                                  | The next `world.query(key)` and managed `onEnter` and `onExit` listeners use the new terms. Request a fresh view after changing terms.     |
-| `createAdded`, `createChanged`                 | Each reader keeps its history.                                                                                                             |
+| Declaration                                     | What happens on save                                                                                                                       |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `system`                                        | The existing wrapper calls the new function, including when a schedule cached it.                                                          |
+| `createActions`                                 | Active worlds pick up new and edited commands. Destructured commands keep working. Removing or renaming a live command requires a restart. |
+| `createWorld`                                   | A function that creates a world is replaced like any other. A module that calls `createWorld()` at module scope requests a restart.        |
+| `trait`                                         | The trait keeps its identity and compatible fields retain their data.                                                                      |
+| `relation`, `ordered`, `identifier`, `machine`  | Unchanged definitions keep their identities, links, indexes and state.                                                                     |
+| `createQuery`                                   | The next `world.query(key)` and managed `onEnter` and `onExit` listeners use the new terms. Request a fresh view after changing terms.     |
+| `createAdded`, `createChanged`, `createRemoved` | Each reader keeps its history.                                                                                                             |
 
 Keep modules that you edit often focused on Koota declarations. Private helpers are fine. A module that also exports a plain function, a component, a constant or a re-export leaves update propagation to Vite and your framework. The first time an edit passes through such a module, the console names its other exports. Plain functions that call Koota APIs are ordinary JavaScript functions. Wrap scheduled functions in `system()` to update references held outside the module.
 

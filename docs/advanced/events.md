@@ -47,36 +47,59 @@ unsub()
 
 ## Reading removed data
 
-A removed trait's value is gone once the removal completes, and a destroyed entity keeps nothing. `onRemove` runs before that, so it is where the value is read one last time.
+A removed trait's value is gone once the removal completes, and a destroyed entity keeps nothing. `onRemove` runs before either, so read the value there.
 
 ```js
-// Clean up as it happens
+// Runs for entity.remove(Mesh) and entity.destroy()
 world.onRemove(Mesh, (entity) => {
   scene.remove(entity.get(Mesh))
 })
 ```
 
-To handle removals in a batch, collect them in a [world trait](../world/introduction.md) and read the list in a system.
+The hook pushes each removal as it happens. To pull removals from a system, keep the data yourself.
+
+### Pulling with living entities
+
+Copy the value to another trait and read it with [`Removed`](query-modifiers.md#removed).
 
 ```js
-const LostMeshes = trait(() => [])
+const Removed = createRemoved()
+const LastPosition = trait({ x: 0, y: 0 })
 
-// The world holds the list, and the hook fills it
-world.add(LostMeshes)
-world.onRemove(Mesh, (entity) => {
-  world.get(LostMeshes).push(entity.get(Mesh))
+// Copy the value as the trait leaves
+world.onRemove(Position, (entity) => {
+  entity.upsert(LastPosition, entity.get(Position))
 })
 
-// A system reads the list and empties it
-function disposeMeshes(world) {
-  const lost = world.get(LostMeshes)
-  for (const mesh of lost) mesh.dispose()
-  lost.length = 0
+// Read the copy of each entity that lost Position since the last run
+function leaveTrails(world) {
+  world.query(LastPosition, Removed(Position)).each((last) => {
+    leaveTrail(last.x, last.y)
+  })
 }
 ```
 
-> [!NOTE]
-> Copy what you need inside the hook. The entity can be gone by the time the list is read.
+### Pulling with destroyed entities
+
+No query reports a destroyed entity, and a copy on it is gone too. Queue the data in a [world trait](../world/introduction.md) instead.
+
+```js
+const MeshQueue = trait(() => [])
+world.add(MeshQueue)
+
+// The hook runs for remove and destroy, so the queue gets both
+world.onRemove(Mesh, (entity) => {
+  // Queue the data and not the entity, which may be gone when the queue is read
+  world.get(MeshQueue).push(entity.get(Mesh))
+})
+
+// Read the queue and empty it
+function disposeMeshes(world) {
+  const queue = world.get(MeshQueue)
+  for (const mesh of queue) mesh.dispose()
+  queue.length = 0
+}
+```
 
 ## Per-entity events
 

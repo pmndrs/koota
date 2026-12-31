@@ -17,6 +17,7 @@ export { getEntityId, unpackEntity } from './entity/handle';
 export {
   createAdded,
   createChanged,
+  createRemoved,
   Archetype,
   Global,
   Index,
@@ -43,6 +44,7 @@ export type {
   Modifier,
   Query,
   QueryModifier,
+  RemovedModifierFactory,
   TrackingModifierFactory,
   QueryParameter,
   QueryView,

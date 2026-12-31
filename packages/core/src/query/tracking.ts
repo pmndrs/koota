@@ -24,7 +24,7 @@ import {
   matchesQuery,
   matchesQueryFilters,
   matchesStaticMasks,
-  matchesTrackingGroup,
+  matchesTrackedTerm,
 } from './matching';
 import { detachWalkedSet } from './membership';
 import { getTrackingType, isTrackingModifier } from './modifiers';
@@ -36,22 +36,26 @@ import type {
   OrGroup,
   QueryInstance,
   QueryParameter,
-  ResolvedRelationFilter,
+  TrackedTerm,
   TrackingReader,
 } from './types';
 
 /**
- * A tracking query is a reader of stamps. Each of its tracking terms is a test of one entity
- * against a read count:
+ * A tracking query is a reader of stamps. Each of its tracking terms names something an entity
+ * holds and an event. It passes for an entity that holds it and had the event after a read count:
  *
- *   Added    the entity holds the trait or pair and gained it after the count
- *   Changed  the entity holds it and it was gained or written after the count
+ *   Added    the trait or pair was gained
+ *   Changed  the trait or pair was gained or written
+ *   Removed  the loss tag of the trait was gained
+ *
+ * Losing a trait is not an event of its own. A living entity holds the trait's loss tag from when
+ * it loses the trait until it gains it back.
  *
  * The count is the one at which the reader last reported that entity. For an entity it has never
  * reported, it is the count the reader was created at, so what happened since is held for the
  * entity until it is reported. Entities that pass the reader's static terms when it is created
  * are the exception. They are tested against a count below every stamp once, which offers the
- * reader what they held before it existed.
+ * reader what they held before it existed. A loss from before then is not offered.
  *
  * A run reads the reader's batch. A query with enter or exit subscribers also keeps, between
  * runs, the entities it would report now, so they hear of a change when it happens.
@@ -88,17 +92,14 @@ export function createTrackingReader(
     marked: 0,
     additional: null,
   };
-  const groups = query.trackingGroups;
-  for (let i = 0; i < groups.length; i++) {
-    const { bitmasks, pairs, type } = groups[i];
-    for (let g = 0; g < bitmasks.length; g++) {
-      for (let bits = bitmasks[g] ?? 0; bits !== 0; bits &= bits - 1) {
-        startStamps(ctx, ctx.traitsByBit[g][31 - Math.clz32(bits & -bits)], type);
-      }
-    }
-    for (let p = 0; pairs !== null && p < pairs.length; p++) pairs[p].stamps = createStamps();
+  const terms = query.trackedTerms;
+  for (const term of terms) {
+    if (term.instance.trait[$internal].lossOf !== undefined) term.from = born;
+    if (term.pair === null) term.stamps = startStamps(ctx, term.instance, term.type);
   }
-  if (plain !== null) bindTrackingStamps(ctx, query, query.reader);
+  if (plain !== null) bindTrackingStamps(query, query.reader);
+  // Removed terms have no past to offer, so a reader with no other starts with nothing.
+  if (terms.every((term) => term.from !== 0)) count = 0;
   for (let c = 0; c < count; c++) {
     const entity = candidates[c];
     if (query.identifierFilters !== undefined && !matchesQuery(ctx, query, entity)) continue;
@@ -113,12 +114,8 @@ export function createTrackingReader(
     }
     // Any stamp is at least one, so this offers the entity's whole history at the first run.
     setStamp(seen, eid, 0.5);
-    for (let i = 0; i < groups.length; i++) {
-      const pairs = groups[i].pairs;
-      if (pairs === null) continue;
-      for (let p = 0; p < pairs.length; p++) {
-        if (hasFilterPair(ctx, entity, pairs[p])) setStamp(pairs[p].stamps!, eid, born);
-      }
+    for (const { pair, stamps } of terms) {
+      if (pair !== null && hasFilterPair(ctx, entity, pair)) setStamp(stamps, eid, born);
     }
   }
   // Creating a reader counts as a read, so what happens next is later than what it was offered.
@@ -160,38 +157,21 @@ function findCandidateTerms(params: QueryParameter[]): QueryParameter[] | null {
 }
 
 /**
- * Plain candidates already hold every required trait. Read their stamps directly for one
- * Added group or a single Changed trait. Writes to separate Changed traits can arrive without
- * touching the first trait's block, so those readers still use the general matcher.
+ * Plain candidates already hold every required trait, so a reader of gained traits or of one
+ * written trait reads their stamps alone. Writes to separate Changed traits can arrive without
+ * touching the first trait's block, and Removed beside Added reads from another count, so those
+ * readers still use the general matcher.
  */
-function bindTrackingStamps(ctx: WorldContext, query: QueryInstance, reader: TrackingReader) {
-  if (
-    query.trackingGroups.length !== 1 ||
-    query.identifierFilters !== undefined ||
-    query.filters !== null
-  )
+function bindTrackingStamps(query: QueryInstance, reader: TrackingReader) {
+  if (query.identifierFilters !== undefined || query.filters !== null) return;
+  const terms = query.trackedTerms;
+  const [first, ...others] = terms;
+  if (terms.length > 1 && terms.some((term) => term.type !== 'add' || term.from !== first.from)) {
     return;
-  const { bitmasks, logic, pairs, type } = query.trackingGroups[0];
-  if (pairs !== null || logic === 'or') return;
-  const masks = query.masks;
-  // A trait the query also forbids can never be held, which only the whole test finds.
-  for (let m = 0; m < masks.length; m += 4) {
-    if (((bitmasks[masks[m]] ?? 0) & masks[m + 2]) !== 0) return;
   }
-  let first: TraitInstance | null = null;
-  for (let g = 0; g < bitmasks.length; g++) {
-    for (let bits = bitmasks[g] ?? 0; bits !== 0; bits &= bits - 1) {
-      const instance = ctx.traitsByBit[g][31 - Math.clz32(bits & -bits)];
-      if (first === null) first = instance;
-      else {
-        if (type !== 'add') return;
-        (reader.additional ??= []).push(instance.addedStamps!);
-      }
-    }
-  }
-  if (first === null) return;
-  if (type === 'change') reader.changed = first;
-  reader.first = type === 'add' ? first.addedStamps : first.changedStamps;
+  reader.first = first.stamps;
+  if (first.type === 'change') reader.changed = first.instance;
+  if (others.length !== 0) reader.additional = others.map((term) => term.stamps);
 }
 
 function remainingAdded(stamps: Stamps[], eid: number, since: number) {
@@ -219,10 +199,10 @@ function matchesTerms(
     return false;
   }
   if (query.traitInstances.length === 0) return false;
-  const groups = query.trackingGroups;
-  for (let i = 0; i < groups.length; i++) {
-    const group = groups[i];
-    if (group.logic === 'and' && !matchesTrackingGroup(ctx, group, entity, eid, since)) return false;
+  const terms = query.trackedTerms;
+  for (let i = 0; i < terms.length; i++) {
+    const term = terms[i];
+    if (term.required && !matchesTrackedTerm(ctx, term, entity, eid, since)) return false;
   }
   const words = getMatchWords(ctx.archetypes, eid);
   return (
@@ -258,11 +238,17 @@ function testCandidates(
 ) {
   const { born, seen, first, additional } = query.reader!;
   if (first === null) {
+    // Few entities had an event, so a tracked Or is tested before every other term.
+    const tracked = query.filters?.orGroups.find((group) => group.tracking.length !== 0);
     for (let i = 0; i < length; i++) {
       const entity = dense[i];
       const eid = getEntityId(entity);
-      const reported = readStamp(seen, eid);
-      if (matchesTerms(ctx, query, entity, eid, reported !== 0 ? reported : born)) into.add(entity);
+      const since = readStamp(seen, eid) || born;
+      if (tracked !== undefined) {
+        const words = getMatchWords(ctx.archetypes, eid);
+        if (!matchesOrGroup(ctx, tracked, entity, eid, words, since)) continue;
+      }
+      if (matchesTerms(ctx, query, entity, eid, since)) into.add(entity);
     }
     return;
   }
@@ -482,19 +468,16 @@ export function refreshTrackingPair(
 ) {
   if (type === 'remove') return refreshTrackingQuery(ctx, query, entity, false);
   let tracked = false;
-  const groups = query.trackingGroups;
-  for (let i = 0; i < groups.length; i++) {
-    const { pairs, type: read } = groups[i];
+  const terms = query.trackedTerms;
+  for (let i = 0; i < terms.length; i++) {
+    const { pair, type: read, instance, stamps } = terms[i];
     // An Added query reads gains alone. A Changed query reads gains and writes.
-    if (pairs === null || (read === 'add' && type !== 'add')) continue;
-    for (let p = 0; p < pairs.length; p++) {
-      const pair = pairs[p];
-      if (pair.relation[$internal].trait.id !== traitId) continue;
-      const matches = pair.targetQueryMatches;
-      if (matches !== undefined ? matches.has(target) : pair.target === target) {
-        setStamp(pair.stamps!, getEntityId(entity), ctx.reads);
-        tracked = true;
-      }
+    if (pair === null || (read === 'add' && type !== 'add')) continue;
+    if (instance.trait.id !== traitId) continue;
+    const matches = pair.targetQueryMatches;
+    if (matches !== undefined ? matches.has(target) : pair.target === target) {
+      setStamp(stamps, getEntityId(entity), ctx.reads);
+      tracked = true;
     }
   }
   refreshTrackingQuery(ctx, query, entity, tracked);
@@ -505,11 +488,11 @@ export function refreshTrackingTarget(
   ctx: WorldContext,
   query: QueryInstance,
   source: Entity,
-  pair: ResolvedRelationFilter,
+  term: TrackedTerm | undefined,
   type: 'add' | 'remove'
 ) {
-  const tracked = pair.term === 4 && type === 'add';
-  if (tracked) setStamp(pair.stamps!, getEntityId(source), ctx.reads);
+  const tracked = term !== undefined && type === 'add';
+  if (tracked) setStamp(term.stamps, getEntityId(source), ctx.reads);
   refreshTrackingQuery(ctx, query, source, tracked);
 }
 
@@ -524,11 +507,11 @@ function isTracked(instance: TraitInstance, type: EventType) {
 }
 
 function tracksTrait(query: QueryInstance, instance: TraitInstance, type?: EventType) {
-  const groups = query.trackingGroups;
-  for (let i = 0; i < groups.length; i++) {
-    const group = groups[i];
-    if (type !== undefined && group.type !== type) continue;
-    if (((group.bitmasks[instance.generationId] ?? 0) & instance.bitflag) !== 0) return true;
+  const terms = query.trackedTerms;
+  for (let i = 0; i < terms.length; i++) {
+    const term = terms[i];
+    if (term.pair !== null || term.instance !== instance) continue;
+    if (type === undefined || term.type === type) return true;
   }
   return false;
 }

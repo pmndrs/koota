@@ -155,7 +155,7 @@ Your app decides when to call each system and in what order. When two wrapped sy
 
 Selections and sorted views keep the original view's owner. A view created outside a system stays shared when used inside one. Calling another system temporarily switches to its views. On return or error, the outer system gets its own views back.
 
-Systems still share query membership and tracking history. If two systems need to consume the same additions or changes independently, give each its own `createAdded()` or `createChanged()` reader.
+Systems still share query membership and tracking history. If two systems need to consume the same additions, changes or removals independently, give each its own `createAdded()`, `createChanged()` or `createRemoved()` reader.
 
 > [!NOTE]
 > Create each system once at module scope. The world keeps its query views until reset or destruction. In an async system, the scope ends at the first `await`.

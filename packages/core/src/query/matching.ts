@@ -11,7 +11,7 @@ import type {
   OrGroup,
   QueryInstance,
   ResolvedRelationFilter,
-  TrackingGroup,
+  TrackedTerm,
   ValueFilter,
 } from './types';
 
@@ -219,49 +219,31 @@ export function matchesOrGroup(
   return false;
 }
 
-/** A tracked alternative lists the groups of one modifier, and every one of them must hold. */
+/** A tracked alternative lists the terms of one modifier, and every one of them must pass. */
 function matchesTrackingBranch(
   ctx: WorldContext,
-  branch: TrackingGroup[],
+  branch: TrackedTerm[],
   entity: Entity,
   eid: number,
   since: number
 ) {
   for (let i = 0; i < branch.length; i++) {
-    if (!matchesTrackingGroup(ctx, branch[i], entity, eid, since)) return false;
+    if (!matchesTrackedTerm(ctx, branch[i], entity, eid, since)) return false;
   }
   return true;
 }
 
-/**
- * Every trait or pair of the group is held and has its event after the count. Added reads when
- * it was gained and Changed when it was gained or written.
- */
-export function matchesTrackingGroup(
+/** The entity holds the trait or pair of the term and had its event after the count. */
+export function matchesTrackedTerm(
   ctx: WorldContext,
-  group: TrackingGroup,
+  term: TrackedTerm,
   entity: Entity,
   eid: number,
   since: number
 ): boolean {
-  const { bitmasks, pairs, type } = group;
-  if (pairs !== null) {
-    for (let p = 0; p < pairs.length; p++) {
-      const stamps = pairs[p].stamps;
-      if (stamps === null || !hasFilterPair(ctx, entity, pairs[p])) return false;
-      if (readStamp(stamps, eid) <= since) return false;
-    }
-    return true;
-  }
-  for (let g = 0; g < bitmasks.length; g++) {
-    for (let bits = bitmasks[g] ?? 0; bits !== 0; bits &= bits - 1) {
-      const instance = ctx.traitsByBit[g][31 - Math.clz32(bits & -bits)];
-      const stamps = type === 'add' ? instance.addedStamps : instance.changedStamps;
-      if (stamps === null || !holdsTrait(ctx, eid, instance)) return false;
-      if (readStamp(stamps, eid) <= since) return false;
-    }
-  }
-  return true;
+  const { stamps, from, pair } = term;
+  if (readStamp(stamps, eid) <= (since < from ? from : since)) return false;
+  return pair === null ? holdsTrait(ctx, eid, term.instance) : hasFilterPair(ctx, entity, pair);
 }
 
 function matchesRequiredValues(values: ValueFilter[], eid: number) {

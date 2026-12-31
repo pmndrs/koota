@@ -67,6 +67,19 @@ function createTrait(
 export const trait = createTrait;
 
 /**
+ * The tag a living entity holds from the moment it loses a trait until it gains the trait back.
+ * It is stored by entity id, so it moves no row, and destroy clears it with the entity's traits.
+ */
+export function ensureLossTag(source: Trait): Trait {
+  const context = source[$internal];
+  if (context.loss === undefined) {
+    context.loss = createTrait().setStorage('sparse');
+    context.loss[$internal].lossOf = source;
+  }
+  return context.loss;
+}
+
+/**
  * The kind controls membership. The schema's type and the storage choose the accessors unless
  * the caller provides them.
  */
@@ -120,6 +133,8 @@ export function createTraitDefinition<S extends TraitSchema>(
     relation: null,
     kind,
     identifier: undefined,
+    loss: undefined,
+    lossOf: undefined,
     type,
     required: (isRequired(schema) || Object.values(schema).some(isRequired)) as RequiresInit<S>,
   };

@@ -37,6 +37,12 @@ export type TrackingModifierFactory<Type extends 'added' | 'changed'> = {
   ): Modifier<ExtractModifierTraits<T>, `${Type}-${number}`>;
 };
 
+/** A tracking reader returned by createRemoved. The entity no longer has the data, so it selects none. */
+export type RemovedModifierFactory = {
+  readonly meta?: DefinitionMeta;
+  (...traits: Trait[]): Modifier<[], `removed-${number}`>;
+};
+
 export type QueryModifier = (...components: Trait[]) => Modifier;
 export type QueryParameter =
   Trait | RelationPair | Identifier | IdentifierPair | ReturnType<QueryModifier>;
@@ -153,11 +159,6 @@ export type ResolvedRelationFilter = RelationPair & {
   term: 1 | 2 | 3 | 4 | 5;
   resolvedTargetQuery: Query<QueryParameter[]> | undefined;
   targetQueryMatches: EntitySet | undefined;
-  /**
-   * The stamps of a pair a tracking modifier names. A target entering or leaving the pair's
-   * target query counts as the pair being gained or lost. Null for any other pair.
-   */
-  stamps: Stamps | null;
 };
 
 /**
@@ -256,7 +257,10 @@ export type ValueFilter = { instance: TraitInstance; test: (eid: number) => bool
 export type OrParameter =
   | TraitInput
   | RelationPair
-  | Modifier<Trait[], 'or' | 'not' | 'where' | `added-${number}` | `changed-${number}`>;
+  | Modifier<
+      Trait[],
+      'or' | 'not' | 'where' | `added-${number}` | `changed-${number}` | `removed-${number}`
+    >;
 
 /** Or modifier that can contain both traits and nested modifiers */
 export type OrModifier<T extends OrParameter[] = OrParameter[]> = Modifier<
@@ -283,25 +287,31 @@ export type OrGroup = {
   values: ValueFilter[];
   /** Each branch requires every listed trait and pair to be absent. */
   not: { masks: number[]; pairs: ResolvedRelationFilter[] }[];
-  /** Each tracked alternative requires every one of its traits and pairs to have the event. */
-  tracking: TrackingGroup[][];
+  /** Each tracked alternative requires every one of its terms to pass. */
+  tracking: TrackedTerm[][];
 };
 
-/** The traits or pairs one tracking modifier watches, which must all have the event. */
-export type TrackingGroup = {
-  /** A required tracker or part of an Or branch. */
-  logic: 'and' | 'or';
-  /** The type of tracking event */
+/**
+ * One trait or pair a tracking modifier names, and the table of when each entity last had its
+ * event. An entity passes when it holds the trait or pair and had the event after the count the
+ * term is read against. Every tracking modifier compiles to these.
+ */
+export type TrackedTerm = {
+  /** The query needs the term to pass. Otherwise it belongs to an alternative of an Or. */
+  required: boolean;
+  /** The trait, or for a pair the one its relation is stored in. */
+  instance: TraitInstance;
+  /** A target entering or leaving the pair's target query counts as the pair gained or lost. */
+  pair: ResolvedRelationFilter | null;
+  /** Being gained is the event of add. Being gained or written is the event of change. */
   type: 'add' | 'change';
-  /** The id of the tracking modifier, by which a query tells its groups apart. */
-  id: number;
-  /** The traits the group tracks, as bits by mask generation. */
-  bitmasks: (number | undefined)[];
+  /** A trait shares its table with every query that reads the event. A pair has its own. */
+  stamps: Stamps;
   /**
-   * A group tracks traits or relation pairs, never both. A pair group lists its pairs here and
-   * has no trait bits.
+   * The term never reads from below this count. It is 0 for Added and Changed, which are offered
+   * what happened before their reader existed, and the count the reader was created at for Removed.
    */
-  pairs: ResolvedRelationFilter[] | null;
+  from: number;
 };
 
 export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
@@ -316,8 +326,8 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   traitInstances: TraitInstance[];
   /** Four entries per mask generation the query reads: generation id, required, forbidden and or bits. */
   masks: number[];
-  /** Unified tracking groups with explicit AND/OR logic */
-  trackingGroups: TrackingGroup[];
+  /** The terms of every tracking modifier, those in an Or included. */
+  trackedTerms: TrackedTerm[];
   /**
    * A plain query's matches when it keeps a list. A tracking query keeps pending matches
    * here for its subscribers.

@@ -7,7 +7,12 @@ import type { IdentifierKey, IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { hasTargetInPages } from '../relation/target-pages';
 import { getRelationSources, getStoredRelationTargets } from '../relation/targets';
-import { holdsTrait, stampTrait } from '../trait/membership';
+import {
+  dropEntityMembership,
+  holdEntityMembership,
+  holdsTrait,
+  stampTrait,
+} from '../trait/membership';
 import type { TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { matchesArchetype } from './archetypes';
@@ -917,11 +922,38 @@ export function reconcileTrackingQueries(
   eventType: 'add' | 'remove'
 ) {
   stampTrait(ctx, instance, getEntityId(entity), eventType);
-  const trackingQueries = instance.trackingQueries;
-  const gained = eventType === 'add' ? instance : undefined;
+  const { trackingQueries, loss } = instance;
+  if (loss !== undefined && loss.trackingQueries.length !== 0) {
+    reconcileLoss(ctx, entity, loss, eventType);
+  }
+  const gained = eventType === 'add' ? instance : loss;
   for (let i = 0; i < trackingQueries.length; i++) {
     refreshTrackingMembership(ctx, trackingQueries[i], entity, gained);
   }
+}
+
+/**
+ * Has an entity gain the loss tag of a trait it lost and give it up when it gains the trait back.
+ * A Removed query is told with the trait, so only the plain queries of the tag are told here. A
+ * dying entity never comes here, so destroy leaves no tag.
+ */
+function reconcileLoss(
+  ctx: WorldContext,
+  entity: Entity,
+  loss: TraitInstance,
+  eventType: 'add' | 'remove'
+) {
+  const eid = getEntityId(entity);
+  const held = holdsTrait(ctx, eid, loss);
+  if (eventType === 'remove') {
+    stampTrait(ctx, loss, eid, 'add');
+    // Nobody takes the tag back while no query reads it, so one can be left from an earlier reader.
+    if (held) return;
+    holdEntityMembership(eid, loss);
+  } else if (held) dropEntityMembership(eid, loss);
+  else return;
+  reconcileQueries(ctx, entity, loss.queries, loss.generationId, loss.bitflag);
+  if (loss.anchorRelations.length !== 0) reconcileAnchoredQueries(ctx, entity, loss, 0);
 }
 
 /**
@@ -1161,6 +1193,7 @@ export function bindTargetFilter(
   eventType: 'add' | 'remove'
 ) {
   const inputs = query.inputs!;
+  const term = query.trackedTerms.find((term) => term.pair === pair);
   const apply = (_ctx: WorldContext, _root: null, sources: readonly Entity[]) => {
     for (let i = 0; i < sources.length; i++) {
       const source = sources[i];
@@ -1169,7 +1202,7 @@ export function bindTargetFilter(
         if (ctx.queryRoot !== undefined) queueQueryRecheck(ctx, inputs, source);
         else if (matchesQueryWithFilters(ctx, query, source)) addEntityToQuery(query, source);
         else removeEntityFromQuery(query, source);
-      } else refreshTrackingTarget(ctx, query, source, pair, eventType);
+      } else refreshTrackingTarget(ctx, query, source, term, eventType);
     }
   };
   return (target: Entity) => {

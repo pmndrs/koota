@@ -2,7 +2,7 @@ import { assertsEnabled } from '../build-flags';
 import { $internal, $stable } from '../internal';
 import { assertRelationCalled, isRelationPair } from '../relation/relation';
 import type { RelationPair } from '../relation/types';
-import { resolveTrait } from '../trait/trait';
+import { ensureLossTag, resolveTrait } from '../trait/trait';
 import type { ExtractModifierTraits, TagTrait, Trait, TraitInput } from '../trait/types';
 import { $modifier, isModifier, isStableParameter, isWorldTerm, sameParams } from './query';
 import type {
@@ -15,6 +15,7 @@ import type {
   OrParameter,
   ReadModifier,
   ReadTerm,
+  RemovedModifierFactory,
   RowModifier,
   SelfModifier,
   SelectionModifier,
@@ -129,47 +130,52 @@ function createModifier<TType extends string>(
   };
 }
 
-/** Check if a modifier is a tracking modifier (added or changed) */
+/** Check if a modifier is a tracking modifier (added, changed or removed) */
 export function isTrackingModifier(modifier: Modifier): boolean {
-  const { type } = modifier;
-  return type.includes('added') || type.includes('changed');
+  return getTrackingType(modifier) !== null;
 }
 
-/** Get the tracking type from a modifier */
+/** Get the tracking type from a modifier. Removed reads when its loss tags were added. */
 export function getTrackingType(modifier: Modifier): 'add' | 'change' | null {
   const { type } = modifier;
-  if (type.includes('added')) return 'add';
+  if (type.includes('added') || type.includes('removed')) return 'add';
   if (type.includes('changed')) return 'change';
   return null;
 }
 
-export function createAdded(): TrackingModifierFactory<'added'> {
+/** The part every tracking modifier shares. Each has an id, so its queries are readers of their own. */
+function createTracking<Kind extends 'added' | 'changed' | 'removed'>(kind: Kind) {
   const id = createTrackingId();
-  const type = `added-${id}` as const;
+  const type = `${kind}-${id}` as const;
   const cache: ModifierCache = new WeakMap();
+  return (...inputs: ModifierInput[]) =>
+    internModifier(cache, type, id, inputs) as Modifier<any, typeof type>;
+}
 
-  return <T extends (TraitInput | RelationPair)[]>(
-    ...inputs: T
-  ): Modifier<ExtractModifierTraits<T>, `added-${number}`> => {
-    return internModifier(cache, type, id, inputs) as Modifier<
-      ExtractModifierTraits<T>,
-      `added-${number}`
-    >;
-  };
+export function createAdded(): TrackingModifierFactory<'added'> {
+  return createTracking('added');
 }
 
 export function createChanged(): TrackingModifierFactory<'changed'> {
-  const id = createTrackingId();
-  const type = `changed-${id}` as const;
-  const cache: ModifierCache = new WeakMap();
+  return createTracking('changed');
+}
 
-  return <T extends (TraitInput | RelationPair)[]>(
-    ...inputs: T
-  ): Modifier<ExtractModifierTraits<T>, `changed-${number}`> => {
-    return internModifier(cache, type, id, inputs) as Modifier<
-      ExtractModifierTraits<T>,
-      `changed-${number}`
-    >;
+/**
+ * A Removed is an Added on the loss tag of each trait it is given. The tag says that a living entity
+ * lost the trait and has not gained it back, and a tag hands a walk nothing.
+ */
+export function createRemoved(): RemovedModifierFactory {
+  const create = createTracking('removed');
+  return (...traits) => {
+    for (let i = 0; i < traits.length; i++) {
+      if (assertsEnabled && traits[i][$internal]?.kind !== 'trait') {
+        throw new Error(
+          'Koota: [REMOVED_TERM] Removed reads plain traits. Use onRemove for a relation, an identifier or a machine.'
+        );
+      }
+      traits[i] = ensureLossTag(traits[i]);
+    }
+    return create(...traits);
   };
 }
 
