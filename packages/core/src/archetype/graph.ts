@@ -1,5 +1,6 @@
 import { insertTrait } from '../trait/registry';
 import { listeners } from '../hook/hook';
+import { endResolutions } from '../resolution';
 import type { TraitInstance } from '../trait/types';
 import { addMarkColumns } from './marks';
 import { claimArchetypeId, createArchetype } from './space';
@@ -226,6 +227,7 @@ function registerArchetype(
   addMarkColumns(graph, to);
   graph.byId[to.id] = to;
   graph.nodes.push(to);
+  endResolutions();
   graph.byKey.set(key, to);
   for (let i = 0; i < instances.length; i++) instances[i].inArchetype[to.id] = true;
   const created = graph.created;
