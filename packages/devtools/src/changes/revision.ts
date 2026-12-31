@@ -1,5 +1,5 @@
 import { $internal, isOrderedTrait, type Trait, type World } from '@koota/core';
-import { devtoolsTraits } from '../tags/traits';
+import { readTraits } from '../traits/trait-info';
 
 /**
  * A number that moves when the part of a world a view shows may have changed.
@@ -25,8 +25,7 @@ function isLink(trait: Trait): boolean {
  */
 export const membershipRevision = (world: World): number => {
   let revision = rowRevision(world);
-  for (const trait of world.traits) {
-    if (devtoolsTraits.has(trait)) continue;
+  for (const trait of readTraits(world)) {
     const instance = world[$internal].traitInstances[trait.id]!;
     const { schemaId = 0 } = instance.context;
     revision += schemaId + (isLink(trait) ? instance.version : instance.membership);

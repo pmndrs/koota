@@ -1,7 +1,6 @@
 import { $internal, type Entity, getEntityId, type Trait, type World } from '@koota/core';
-import { devtoolsTraits } from '../tags/traits';
 import { getEntityArchetype } from '../archetypes/archetypes';
-import { readTraits } from '../traits/trait-info';
+import { isAppTrait, readTraits } from '../traits/trait-info';
 
 type WorldContext = World[typeof $internal];
 
@@ -31,7 +30,7 @@ function countSparse(
     const byBit = new Uint32Array(32);
     visit(masks, byBit);
     byBit.forEach((count, bit) => {
-      if (count > 0 && !devtoolsTraits.has(traits[bit].trait)) counts.set(traits[bit].trait, count);
+      if (count > 0 && isAppTrait(traits[bit].trait)) counts.set(traits[bit].trait, count);
     });
   });
   return counts;
@@ -44,9 +43,9 @@ function countSparse(
 export function createSparseCounter(world: World) {
   // The bits to look for in each mask table. A world with no sparse traits has none.
   const bitsByMasks = new Map<Uint32Array[], number>();
-  for (const trait of world.traits) {
+  for (const trait of readTraits(world)) {
     const { splits, masks, bitflag } = world[$internal].traitInstances[trait.id]!;
-    if (splits || devtoolsTraits.has(trait)) continue;
+    if (splits) continue;
     bitsByMasks.set(masks, (bitsByMasks.get(masks) ?? 0) | bitflag);
   }
   const tables = [...bitsByMasks.keys()];
@@ -90,7 +89,7 @@ export function readEntityTraits(world: World, entity: Entity): Trait[] {
   entityMasks.forEach((masks, generation) => {
     for (let word = masks[id >>> 10][(id & 1023) << 2]; word !== 0; word &= word - 1) {
       const { trait } = traitsByBit[generation][31 - Math.clz32(word & -word)];
-      if (!devtoolsTraits.has(trait)) traits.push(trait);
+      if (isAppTrait(trait)) traits.push(trait);
     }
   });
   return traits.sort((a, b) => a.id - b.id);

@@ -1,8 +1,7 @@
 import { $internal, type Entity, IsExcluded, type Trait, type World } from '@koota/core';
 import type { Revision } from '../changes/revision';
 import { type Query, readQueries } from '../queries/queries';
-import { devtoolsTraits } from '../tags/traits';
-import { compareTraitNames } from '../traits/trait-info';
+import { compareTraitNames, readTraits } from '../traits/trait-info';
 
 type TraitInstance = NonNullable<World[typeof $internal]['traitInstances'][number]>;
 type TraitHook = TraitInstance['addHook'];
@@ -97,7 +96,6 @@ export function readQueryHooks(query: Query): Hook[] {
 export function readHooked(world: World): Hooked[] {
   const ctx = world[$internal];
   if (ctx.destroyed) return [];
-  const traits = [...world.traits].filter((trait) => !devtoolsTraits.has(trait));
 
   const hooked: Hooked[] = [
     {
@@ -107,7 +105,7 @@ export function readHooked(world: World): Hooked[] {
         { name: 'onTraitRegistered', count: ctx.traitRegisteredSubscriptions.size },
       ].filter(isUsed),
     },
-    ...traits
+    ...readTraits(world)
       .map((trait) => ({ trait, hooks: readTraitHooks(world, trait) }))
       .filter(hasHooks)
       .sort((a, b) => compareTraitNames(a.trait, b.trait)),

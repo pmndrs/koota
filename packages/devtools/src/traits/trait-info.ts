@@ -18,9 +18,18 @@ import type { Source } from '../source/source';
  */
 export type TraitType = StoreType | 'tbl' | 'rel' | 'id' | 'fsm';
 
+/**
+ * Whether the trait is the app's to edit. The panel's own tags are not, and neither is the tag koota
+ * gives an entity that lost a trait, for a Removed query to find. Adding one by hand reports a loss
+ * that never happened, and removing one hides a loss from the app.
+ */
+export function isAppTrait(trait: Trait): boolean {
+  return !devtoolsTraits.has(trait) && trait[$internal].lossOf === undefined;
+}
+
 /** The traits the app uses in the world. */
 export function readTraits(world: World): Trait[] {
-  return [...world.traits].filter((trait) => !devtoolsTraits.has(trait));
+  return [...world.traits].filter(isAppTrait);
 }
 
 export function getTraitRelation(trait: Trait): Relation<Trait> | null {
@@ -51,9 +60,8 @@ export function getStateName(trait: Trait): string {
 export function getTraitName(trait: Trait): string {
   if (trait.meta) return trait.meta.name;
   if (trait === IsExcluded) return 'IsExcluded';
-  // The tag an entity holds once it has lost a trait that a Removed query reads.
-  const lost = trait[$internal].lossOf;
-  if (lost !== undefined) return `Removed(${getTraitName(lost)})`;
+  // Koota made this one for a Removed query.
+  if (trait[$internal].lossOf !== undefined) return `RemovedTag#${trait.id}`;
   if (isMachineState(trait)) {
     const machine = trait[$internal].machine!.trait;
     return `${getTraitName(machine)}.${getStateName(trait)}`;

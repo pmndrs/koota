@@ -31,7 +31,10 @@ export function readAllQueries(world: World): Query[] {
   return destroyed ? [] : [...queriesHashMap.values()];
 }
 
-/** The queries that look for entities, in the order the app first ran them. */
+/**
+ * The queries that look for entities, in the order they first ran. Koota runs some for itself, to
+ * find what a query on changes could report. The app can share those, so they are not told apart.
+ */
 export function readQueries(world: World): Query[] {
   return readAllQueries(world).filter((query) => !query.ofWorld);
 }
