@@ -423,10 +423,10 @@ export type IterationBuffers = {
   words: Int32Array;
   /** The traits a kernel asks the entity of each row for. It gets their marks in the same order. */
   tests: Trait[] | undefined;
-  /** What a kernel reads beside its rows: the tables of each query it walks or the one it follows. */
-  beside: Table[][] | FollowedTable | undefined;
-  /** How many rows a kernel is given at a time, or 0 for all of a run. */
-  step: number;
+  /** The tables of each query a kernel walks at every row. */
+  inner: Table[][] | undefined;
+  /** The table a kernel reads another entity from at every row. */
+  followed: FollowedTable | undefined;
   /** The binding the buffers belong to. */
   binding: ViewBinding;
   /** Whose round the walk steps. The views of many lists or targets share a binding. */

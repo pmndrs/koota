@@ -1,4 +1,3 @@
-import { readArchetypeId } from '../archetype/entity-rows';
 import { assertsEnabled } from '../build-flags';
 import { isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
@@ -269,26 +268,23 @@ export function eachNested(
     if (tables === undefined) return view.each(callback);
     inner.push(tables);
   }
-  // V8 then enters the kernel often enough to compile it from its start, where one long call is
-  // compiled from inside its loops.
-  return walkKernel(view, callback, kernel, 'columns', tests, inner, 4);
+  return walkKernel(view, callback, kernel, 'columns', tests, inner);
 }
 
 /**
- * The same for a kernel that reads another entity at each row, as get does on the view given. It
- * gets the table of that view last and holds its columns outside the loop. The callback walks
- * where there is no such table, and in development, where get checks more.
+ * The same as eachMarked for a kernel that reads another entity at each row, as get does on the
+ * view given. It gets the table of that view last and holds its columns outside the loop. The
+ * callback walks where there is no such table, and in development, where get checks more.
  */
 export function eachFollowed(
   view: View,
   callback: Callback,
   kernel: Callback | undefined,
-  rows: 'columns' | 'marked',
   followed: unknown,
   fields: string[]
 ) {
   const table = followed instanceof RowView ? readFollowedTable(followed, fields) : undefined;
-  return walkKernel(view, callback, table && kernel, rows, undefined, table);
+  return walkKernel(view, callback, table && kernel, 'marked', undefined, undefined, table);
 }
 
 /**
@@ -304,9 +300,9 @@ function readFollowedTable(view: RowView, fields: string[]): FollowedTable | und
   if (!fields.every((field) => columnLength(traits[0], field) === 0)) return;
   const tables = readWholeTables(query, binding);
   if (tables?.length !== 1) return;
-  const { rows } = ctx.archetypes;
+  const { id } = query.nodes!.find((node) => node.entities.length !== 0)!;
   const columns = tables[0].columns as Record<string, unknown[]>;
-  return { rows, columns, archetype: readArchetypeId(rows, getEntityId(view.first!)) };
+  return { rows: ctx.archetypes.rows, archetype: id, columns };
 }
 
 function walkKernel(
@@ -315,8 +311,8 @@ function walkKernel(
   kernel: Callback | undefined,
   rows: 'columns' | 'marked',
   tests: Trait[] | undefined,
-  beside?: Table[][] | FollowedTable,
-  step = 0
+  inner?: Table[][],
+  followed?: FollowedTable
 ) {
   if (kernel !== undefined && view instanceof RowView) {
     const { ctx, binding, query } = view;
@@ -331,8 +327,8 @@ function walkKernel(
       const runs = layout.runs;
       if (runs !== null) {
         buffers.tests = tests;
-        buffers.beside = beside;
-        buffers.step = step;
+        buffers.inner = inner;
+        buffers.followed = followed;
         guardWalk(walk, ctx, kernel, runs, buffers);
       }
       endRowWalk(ctx, buffers);

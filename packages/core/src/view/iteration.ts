@@ -444,10 +444,11 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
     return `kp${k}[pg]`;
   });
   const enter = (range: string) => `kernel(${kernelArgs.filter(Boolean).join(', ')}, ${range});`;
-  // A kernel can ask for a few rows at a time.
-  const span = `var beside = buffers.beside, step = buffers.step || limit;
+  // A kernel that walks other tables at each row takes a few rows at a time. V8 then enters it often
+  // enough to compile it from its start, where one long call is compiled from inside its loops.
+  const span = `var inner = buffers.inner, step = inner === undefined ? limit : 4;
         for (var at = start; at < limit; at += step)
-          ${enter('at, at + step < limit ? at + step : limit, tested, beside')}`;
+          ${enter('at, at + step < limit ? at + step : limit, tested, inner')}`;
   const columns = (
     name: string,
     find: string,
@@ -556,7 +557,7 @@ function compileViewIterators(binding: ViewBinding): ViewIterators {
   ${rowed && swaps ? densePooled() : ''}
   ${byPage ? pages : ''}
   ${columnar && marks === null ? columns('columns', '', span) : ''}
-  ${columnar ? columns('marked', passing, enter('words, n, tested, buffers.beside')) : ''}
+  ${columnar ? columns('marked', passing, enter('words, n, tested, buffers.followed')) : ''}
   return {
     each: function each(ctx, entities, length, callback, buffers, stores) {${each}},
     track: function track(ctx, entities, length, callback, buffers, stores) {${track}},
@@ -900,8 +901,8 @@ function addIterationBuffers(binding: ViewBinding): IterationBuffers {
     marked: undefined,
     words: new Int32Array(0),
     tests: undefined,
-    beside: undefined,
-    step: 0,
+    inner: undefined,
+    followed: undefined,
     cursors: [],
     targetSnapshots: [],
     globals: [],

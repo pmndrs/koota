@@ -439,6 +439,7 @@ function findFollowed(module: Module, callback: ESTree.Node) {
       continue;
     const [entity] = init.arguments;
     if (method(init.callee) !== 'get' || init.arguments.length !== 1 || known(entity)) continue;
+    if (entity.type === 'SpreadElement') continue;
     const { object: view } = init.callee as ESTree.MemberExpression;
     const reads: { node: ESTree.Node; field: string }[] = [];
     for (const { init: made, identifier } of variables.get(id)!.references) {
@@ -748,9 +749,12 @@ export function walkColumns(
   if (!/^\s*\.\s*each\s*\(\s*$/.test(emit.output.original.slice(callee.object.end, callback.start)))
     return;
   const terms = recordTerms(c, source.arguments);
-  const followed = findFollowed(c.module, callback);
-  // A walk that only names a target gains nothing as a loop.
-  if (!followed && terms.some((term) => handsTarget(c.module, term))) return;
+  // A walk that hands over a target gains from a loop only where it reads that entity. The query
+  // has to require the relation, which the terms of a select need not be.
+  const targeted = terms.some((term) => handsTarget(c.module, term));
+  const followed =
+    targeted && method(source.callee) === 'query' ? findFollowed(c.module, callback) : undefined;
+  if (targeted && !followed) return;
   const kernel = readKernel(c, host, callback, terms, filters(c, host, source));
   if (!kernel) return;
   const lift = (value: string) => emit.lift(host.start, value, undefined, host.lazy);
@@ -775,15 +779,14 @@ export function walkColumns(
     const { view, entity, statement, reads } = followed;
     const p = emit.prefix;
     const fields = [...new Set(reads.map(({ field }) => field))];
-    // A name on the way to the view is only read where there is a row, so it may be missing here.
+    // The view is found once, before there is a row to read it for, so the path to it may be missing.
     const from = emit.text(view).replaceAll('.', '?.');
-    const rows = kernel.marked ? 'marked' : 'columns';
-    kernel.follows = { fields, given: `, '${rows}', ${from}, ${lift(JSON.stringify(fields))}` };
+    kernel.follows = { fields, given: `, ${from}, ${lift(JSON.stringify(fields))}` };
     kernel.edits.push(
-      { node: { start: statement.start, end: entity.start }, text: `const ${p}key = ` },
+      { node: { start: statement.start, end: entity.start }, text: `const ${p}key = (` },
       {
         node: { start: entity.end, end: statement.end },
-        text: `, ${p}other = ${kernel.helper('readFollowedRow')}(${p}beside, ${p}key);
+        text: `), ${p}other = ${kernel.helper('readFollowedRow')}(${p}followed, ${p}key);
 if (${p}other < 0) { ${p}miss = ${p}key; break ${p}held; }`,
       },
       ...reads.map(({ node, field }) => ({ node, text: `${p}f_${field}[${p}other]` }))
@@ -935,10 +938,11 @@ export function writeKernels({ module, emit, kernels, totals }: Compilation) {
       : rest;
     const rows = kernel.marked ? ['words', 'n'] : ['from', 'to'];
     if (kernel.tests.size || kernel.nested.length || kernel.follows) rows.push('marks');
-    if (kernel.nested.length || kernel.follows) rows.push('beside');
-    kernel.nested.forEach((_, i) => hoists.push(`${p}i${i}tables = ${p}beside[${i}]`));
+    if (kernel.nested.length) rows.push('inner');
+    if (kernel.follows) rows.push('followed');
+    kernel.nested.forEach((_, i) => hoists.push(`${p}i${i}tables = ${p}inner[${i}]`));
     for (const field of kernel.follows?.fields ?? [])
-      hoists.push(`${p}f_${field} = ${p}beside.columns.${field}`);
+      hoists.push(`${p}f_${field} = ${p}followed.columns.${field}`);
     const last = kernel.marked
       ? `${p}words[${p}n - 2] + 32 - Math.clz32(${p}words[${p}n - 1])`
       : `${p}to`;
