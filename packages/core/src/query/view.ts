@@ -686,9 +686,9 @@ function runInlineQuerySlow(
 }
 
 /**
- * A query walked at one place in the code. The place keeps the view of the world and the system
- * that ran it last, which stays the same for both. The batch of a tracking query is taken on
- * every run, so its view is found again.
+ * A query walked or asked for its tables at one place in the code. The place keeps the view of
+ * the world and the system that ran it last, which stays the same for both. The batch of a
+ * tracking query is taken on every run, so its view is found again.
  */
 export function createSiteQuery(...parameters: QueryParameter[]) {
   const query = createOwnQuery(...parameters);

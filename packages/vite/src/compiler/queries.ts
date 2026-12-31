@@ -26,14 +26,15 @@ export function compileQuery(
       : `${emit.helper('Read')}(${terms}), ${emit.helper('Self')}${indexed ? ', ' + emit.helper('Index') : ''}`;
   // A query walked where it is written gets a query of its own, and so a walk of its own.
   // Two walks of the same terms would share one otherwise, and V8 inlines a callback into
-  // a walk only while the walk has seen no other.
+  // a walk only while the walk has seen no other. The place also keeps its view, so a query
+  // asked for its tables where it is written gets one too and looks nothing up.
   const walked =
     parent?.type === 'MemberExpression' &&
     (parent.object as unknown) === call &&
     !parent.computed &&
     !parent.optional &&
     parent.property.type === 'Identifier' &&
-    parent.property.name === 'each' &&
+    (parent.property.name === 'each' || parent.property.name === 'tables') &&
     module.parents.get(parent)?.type === 'CallExpression';
   if (walked) {
     const site = siteQuery(c, host, call.start, parameters);
