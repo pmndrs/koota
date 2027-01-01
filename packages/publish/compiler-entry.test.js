@@ -14,7 +14,7 @@ it('publishes what compiled code calls as an entry that shares the copy of core'
   warn.mockRestore();
 
   const require = createRequire(import.meta.url);
-  expect(manifest.publishConfig.exports['./compiler'].import.default).toBe('./dist/compiler.js');
+  expect(manifest.publishConfig.exports['./compiler'].import).toBe('./dist/compiler.js');
   expect(manifest.files).toContain('compiler');
   expect(require('./compiler/package.json').module).toBe('../dist/compiler.js');
 });
