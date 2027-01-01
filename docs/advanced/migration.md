@@ -11,17 +11,21 @@ Most changes since 0.6 are renames. A few change how code behaves, and each of t
 Each of these is a search and replace.
 
 ```js
-// Was createQuery and cacheQuery
-// A query is a definition like a trait, and the same terms always give the same one
-const moving = query(Position, Velocity)
+// ❌ Also cacheQuery
+createQuery(Position, Velocity)
+// ✅ A query is a definition like a trait, and the same terms always give the same one
+query(Position, Velocity)
 
-// Was onQueryAdd and onQueryRemove
-// Entities enter and exit a query. Add and remove are what happens to a trait
+// ❌
+world.onQueryAdd([Position, IsEnemy], (entity) => {})
+world.onQueryRemove([Position, IsEnemy], (entity) => {})
+// ✅ Entities enter and exit a query. Add and remove are what happens to a trait
 world.onEnter([Position, IsEnemy], (entity) => {})
 world.onExit([Position, IsEnemy], (entity) => {})
 
-// Was entity.changed(Mesh)
-// It is a command, and the old name read like a question
+// ❌
+entity.changed(Mesh)
+// ✅ It is a command, and the old name read like a question
 entity.markChanged(Mesh)
 ```
 
@@ -30,17 +34,20 @@ entity.markChanged(Mesh)
 Each of these had another way to say the same thing, or nothing left to say.
 
 ```js
-// Was autoRemoveTarget: true or autoDestroy: 'source'
-// Three names did the same thing
-const ChildOf = relation({ autoDestroy: 'orphan' })
+// ❌ Also autoRemoveTarget: true
+relation({ autoDestroy: 'source' })
+// ✅ Three names did the same thing
+relation({ autoDestroy: 'orphan' })
 
-// Was entity.set(Position, { x: 10 }, false), which reported no change
-// A write always reports its change
+// ❌ The flag kept the write from reporting a change
+entity.set(Position, { x: 10 }, false)
+// ✅ A write always reports its change
 entity.set(Position, { x: 10 })
 
-// Was { worldId, entityId, generation }
-// Worlds share one space of ids, which lifts the limit of 16 worlds
-const { entityId, generation } = unpackEntity(entity)
+// ❌
+unpackEntity(entity).worldId
+// ✅ Worlds share one space of ids, which lifts the limit of 16 worlds
+unpackEntity(entity) // { entityId, generation }
 ```
 
 > [!IMPORTANT]
@@ -56,14 +63,19 @@ const { entityId, generation } = unpackEntity(entity)
 const enemies = world.query(IsEnemy)
 
 enemies.length
-enemies.first // Was enemies[0]
-
 for (const entity of enemies) draw(entity)
 enemies.forEach((entity) => draw(entity))
-const ids = enemies.map((entity) => entity.id())
+enemies.map((entity) => entity.id())
 
-// Copy the view for anything else an array does, or to keep the matches as they are now
-const armed = enemies.toArray().filter((entity) => entity.has(Weapon))
+// ❌ A view has no indices
+enemies[0]
+// ✅
+enemies.first
+
+// ❌ Nor the other array methods
+enemies.filter((entity) => entity.has(Weapon))
+// ✅ Copy the view first, also to keep the matches as they are now
+enemies.toArray().filter((entity) => entity.has(Weapon))
 ```
 
 > [!NOTE]
@@ -78,12 +90,12 @@ Koota now detects writes by itself, so one walk serves reading and writing. `eac
 ```js
 import { Index, Self } from 'koota'
 
-// 0.6
+// ❌ One array of values, then the entity and the index
 world.query(Position, Velocity).updateEach(([position, velocity], entity, index) => {
   position.x += velocity.x
 })
 
-// Now
+// ✅ Values as arguments, with the entity and the index as terms
 world.query(Position, Velocity, Self, Index).each((position, velocity, entity, index) => {
   position.x += velocity.x
 })
@@ -97,12 +109,12 @@ world.query(Position, Velocity, Self, Index).each((position, velocity, entity, i
 Koota moved to table based storage. Tables are now a basic concept and replace stores. A store was indexed by entity id, while a table has a row for each entity, so `getStore` has no direct replacement. `tables()` hands out the columns of every table that matches a query.
 
 ```js
-// 0.6
+// ❌ A store indexed by entity id
 world.query(Position).useStores(([position], entities) => {
   for (const entity of entities) position.x[entity.id()] += 1
 })
 
-// Now
+// ✅ Columns indexed by row
 for (const { table, archetype } of world.query(Position).tables()) {
   const { x } = table.columns
   for (let row = 0; row < table.count; row++) {
@@ -182,11 +194,14 @@ The value of an ordered relation was an array. It is now a view like a query's, 
 ```js
 const children = parent.get(OrderedChildren)
 
-children.add(child) // Was children.push(child)
-children.insert(child, 0) // Was children.unshift(child)
-children.remove(child) // Was children.splice(index, 1)
-children.moveTo(child, 2)
-children.at(0)
+// ❌
+children.push(child)
+children.unshift(child)
+children.splice(index, 1)
+// ✅
+children.add(child)
+children.insert(child, 0)
+children.remove(child)
 ```
 
 ## Types
