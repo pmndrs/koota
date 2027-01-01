@@ -19,8 +19,8 @@ import {
 import { dropTargetQueries } from '../query/registry';
 import { batchQueryUpdates } from '../query/updates';
 import { AWAITING_BIT, queueOwnedTargets, releaseDependents } from '../relation/cascade';
-import { hasOwnSubscribers } from '../relation/targets';
 import { removeDyingPairs } from '../relation/pairs';
+import { hasOwnSubscribers } from '../relation/targets';
 import { noop } from '../storage/accessors';
 import { clearEntitySubscriptions } from '../trait/hooks';
 import {
@@ -54,8 +54,8 @@ export function discardReservedSpawns(ctx: WorldContext) {
 
 export function releaseUnpublishedEntity(ctx: WorldContext, entity: Entity) {
   releaseReservation(ctx.entityIndex, entity);
-  if (hasOwnSubscribers(ctx, getEntityId(entity))) clearEntitySubscriptions(ctx, entity);
   const eid = getEntityId(entity);
+  if (hasOwnSubscribers(ctx, eid)) clearEntitySubscriptions(ctx, entity);
   const queries = ctx.targetQueries[eid >>> 10]?.[eid & 1023];
   if (queries) dropTargetQueries(ctx, queries, entity);
   dropTargetSubscriptions(ctx, entity);

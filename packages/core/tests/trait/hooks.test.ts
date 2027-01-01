@@ -216,6 +216,19 @@ describe('trait hooks', () => {
       expect(removeCb).toHaveBeenCalledWith(entityA);
     });
 
+    it('hears only its own entity when a query walk writes the trait', () => {
+      const followed = world.spawn(Position);
+      world.spawn(Position);
+      const cb = vi.fn();
+      followed.onChange(Position, cb);
+
+      world.query(Position).each((position) => {
+        position.x++;
+      });
+      expect(cb).toHaveBeenCalledTimes(1);
+      expect(cb).toHaveBeenCalledWith(followed);
+    });
+
     it('fires alongside world subscribers and stops after unsubscribe', () => {
       const entity = world.spawn(Position);
       const worldCb = vi.fn();
