@@ -9,12 +9,6 @@ import { applyDestroyEntity } from '../entity/destroy';
 import { destroyArchetypeEntities } from '../entity/destroy-batch';
 import type { Identifier, IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
-import {
-  addPairToArchetypes,
-  canBatchRemovePair,
-  preparePairBatch,
-  removePairFromArchetypes,
-} from '../relation/pair-batch';
 import { isRelationPair } from '../relation/relation';
 import type { RelationPair } from '../relation/types';
 import { applyAddTrait, prepareTraitBatch } from '../trait/add';
@@ -130,7 +124,7 @@ function addToArchetypes(
     const trait = traits[i];
     if (isRelationPair(trait)) {
       paired = true;
-      quiet = preparePairBatch(ctx, trait);
+      quiet = trait.relation[$internal].prepareBatch(ctx, trait);
       continue;
     }
     const instance = prepareTraitBatch(ctx, trait);
@@ -143,7 +137,7 @@ function addToArchetypes(
   if (quiet && paired) {
     for (let i = 0; i < traits.length; i++) {
       const pair = traits[i];
-      if (isRelationPair(pair)) addPairToArchetypes(ctx, archetypes, pair);
+      if (isRelationPair(pair)) pair.relation[$internal].addToArchetypes(ctx, archetypes, pair);
     }
   }
   if (added === undefined) return quiet;
@@ -163,7 +157,7 @@ function removeFromArchetypes(ctx: WorldContext, archetypes: Archetype[], traits
     const trait = traits[i];
     if (isRelationPair(trait)) {
       paired = true;
-      quiet = canBatchRemovePair(ctx, trait);
+      quiet = trait.relation[$internal].canBatchRemove(ctx, trait);
       continue;
     }
     if (typeof trait !== 'function' || (trait as Trait)[$internal].kind !== 'trait') {
@@ -182,7 +176,9 @@ function removeFromArchetypes(ctx: WorldContext, archetypes: Archetype[], traits
   if (quiet && paired) {
     for (let i = 0; i < traits.length; i++) {
       const pair = traits[i];
-      if (isRelationPair(pair)) removePairFromArchetypes(ctx, archetypes, pair);
+      if (isRelationPair(pair)) {
+        pair.relation[$internal].removeFromArchetypes(ctx, archetypes, pair);
+      }
     }
   }
   if (removed === undefined) return quiet;

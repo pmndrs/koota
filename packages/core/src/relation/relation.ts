@@ -4,6 +4,12 @@ import { insertTrait } from '../trait/registry';
 import { createTraitDefinition, pairTraitAccessors } from '../trait/trait';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
+import {
+  addPairToArchetypes,
+  canBatchRemovePair,
+  preparePairBatch,
+  removePairFromArchetypes,
+} from './pair-batch';
 import { isRelationQuiet, releaseDyingPairs } from './pairs';
 import { createPairRecordAccessors } from './record-accessors';
 import type {
@@ -69,6 +75,10 @@ function createRelation<S extends RelationStore = Record<string, never>>(
     ordersSources: autoDestroy === 'orphan',
     scopedIdentifiers: undefined,
     records: undefined,
+    prepareBatch: preparePairBatch,
+    addToArchetypes: addPairToArchetypes,
+    canBatchRemove: canBatchRemovePair,
+    removeFromArchetypes: removePairFromArchetypes,
   };
 
   // A wildcard pair holds nothing of its own, so every call returns this one. It has four
