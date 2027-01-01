@@ -80,6 +80,17 @@ export function koota({
     name: 'koota',
     apply: optimize ? undefined : 'serve',
     enforce: 'post',
+    // Koota turns its development checks off in production by a flag it reads as it loads, which
+    // leaves their code in the bundle. Defined as constants, the bundler removes them. Vite has
+    // set NODE_ENV by now, and a flag the app defines itself is left alone.
+    config(config, { command }) {
+      if (command !== 'build' || process.env.NODE_ENV !== 'production') return;
+      const define: Record<string, boolean> = {};
+      for (const flag of ['__KOOTA_ASSERTS__', '__KOOTA_WARNINGS__']) {
+        if (config.define?.[flag] === undefined) define[flag] = false;
+      }
+      return { define };
+    },
     // The injected client and application must share the same ESM core from the first request.
     // The constant tells code at runtime whether the plugin optimized it. It is undefined in a
     // build the plugin takes no part in.

@@ -1,3 +1,5 @@
+// Keeps the build flags first in the bundle. See build-flags.
+import './build-flags';
 export type { DefinitionMeta } from './meta';
 export { $internal } from './internal';
 export { machine } from './machine/machine';
