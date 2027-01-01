@@ -2,7 +2,11 @@ import type { ScopeManager, Variable } from 'eslint-scope';
 import type { Node, Program } from 'estree';
 import type MagicString from 'magic-string';
 import type { ESTree } from 'vite';
+import type * as compiler from '@koota/core/src/compiler';
 import type { kootaImports } from '../imports.ts';
+
+/** A helper of koota/compiler, which the code the plugin writes calls. */
+export type CoreHelper = keyof typeof compiler;
 
 /** The optimizations of the plugin, each of which can be turned off. */
 export type Optimizations = {
@@ -126,7 +130,9 @@ export type Emitter = {
   /** A name no other value has. */
   name: () => string;
   /** The name an export of Koota goes by in the module, which then imports it. */
-  helper: (name: 'query' | 'Read' | 'Self' | 'Index' | '$compiler') => string;
+  helper: (name: 'query' | 'Read' | 'Self' | 'Index') => string;
+  /** The name a helper of koota/compiler goes by in the module, which then imports it. */
+  core: (name: CoreHelper) => string;
   /**
    * Makes a value once, ahead of the statement at start, and returns its name. A value made for
    * one place in the code is given that place and shared with no other. A lazy value is made by
@@ -234,14 +240,14 @@ export type Kernel = {
    */
   leaves?: { branch: ESTree.Node; carried: [name: string, fixed: boolean][] };
   /** The name a helper of the engine goes by. */
-  helper: (name: string) => string;
+  helper: (name: CoreHelper) => string;
   /** Makes the kernel once, where the callback itself is made once. */
   lift?: (value: string) => string;
   /**
    * The source that asks the engine about a field of a trait, which the trait knows once made:
    * its length, or a copy of its tuple.
    */
-  ask?: (question: string, term: ESTree.Node, ...rest: string[]) => string;
+  ask?: (question: CoreHelper, term: ESTree.Node, ...rest: string[]) => string;
 };
 
 /**

@@ -820,6 +820,32 @@ export function runTargetQueryFirst(
 }
 
 /**
+ * The code the Vite plugin puts in place of world.query(...) and world.queryFirst(...) when one
+ * term is a pair whose target is only known as the code runs. Each world finds the query of a
+ * site by its target alone, so no pair is made and no other term is looked up. It is no public
+ * API.
+ *
+ * The terms are what the code names, in order. The object that had the query method takes them
+ * itself when it is no world or the target is no entity. Every build looks a query up this way,
+ * so development runs the code production does.
+ */
+export function createTargetQuery(terms: TargetTerms, first: boolean, alone?: Relation<Trait>) {
+  if (first) {
+    return (world: World, target: Entity) => {
+      const ctx = typeof target === 'number' ? world[$internal] : undefined;
+      if (ctx === undefined) return world.queryFirst(...terms(target));
+      return runTargetQueryFirst(ctx, terms, target, alone);
+    };
+  }
+  const site: TargetSite = { root: null, system: null, shape: null, binding: null };
+  return (world: World, target: Entity) => {
+    const ctx = typeof target === 'number' ? world[$internal] : undefined;
+    if (ctx === undefined) return world.query(...terms(target));
+    return runTargetQuery(ctx, terms, target, site);
+  };
+}
+
+/**
  * Terms that name a relation target, identifier lookup and first-time inline query registration
  * kept out of queryFirst's hot path.
  */

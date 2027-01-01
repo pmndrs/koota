@@ -44,7 +44,7 @@ export function queryByTarget({ module, emit }: Compilation, call: ESTree.CallEx
   const rest = loop ? '' : `, ${name === 'queryFirst'}${args.length === 1 ? `, ${relation}` : ''}`;
   const site = emit.declare(
     module.readyAt(names),
-    `${emit.helper('$compiler')}.${make}((${held}) => [${terms.join(', ')}]${rest})`
+    `${emit.core(make)}((${held}) => [${terms.join(', ')}]${rest})`
   );
   const { output } = emit;
   const run = `${site}(${callee.object.name}, `;

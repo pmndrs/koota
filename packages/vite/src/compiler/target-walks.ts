@@ -3,7 +3,7 @@ import type { Node } from 'estree';
 import type { ESTree } from 'vite';
 import { readKernel } from './columns.ts';
 import { dynamicPair, testsTraits } from './targets.ts';
-import type { Compilation, Host, Module } from './types.ts';
+import type { Compilation, CoreHelper, Host, Module } from './types.ts';
 import { recordTerms } from './views.ts';
 
 /**
@@ -42,8 +42,7 @@ export function walkTarget(
   if (kernel.nested.length) return;
   for (const { node } of kernel.edits) c.projected.add(node as unknown as Node);
 
-  const helper = (name: string) =>
-    emit.lift(host.start, `${emit.helper('$compiler')}.${name}`, undefined, host.lazy);
+  const helper = (name: CoreHelper) => emit.lift(host.start, emit.core(name), undefined, host.lazy);
   const relation = emit.text(pair.callee);
   const list = args.map((term) => (term === pair ? `${relation}(${p}Target)` : emit.text(term)));
   // The callback is handed each term in turn but a tag.
@@ -53,16 +52,13 @@ export function walkTarget(
   );
   const start = emit.lift(
     host.start,
-    `${emit.helper('$compiler')}.createTargetWalk((${p}Target) => [${list.join(', ')}]${columns.join('')})`,
+    `${emit.core('createTargetWalk')}((${p}Target) => [${list.join(', ')}]${columns.join('')})`,
     call.start,
     host.lazy
   );
-  const [idOf, archetypeOf, rowOf, end] = [
-    'getEntityId',
-    'readArchetypeId',
-    'readRow',
-    'endTargetWalk',
-  ].map(helper);
+  const [idOf, archetypeOf, rowOf, end] = (
+    ['getEntityId', 'readArchetypeId', 'readRow', 'endTargetWalk'] as const
+  ).map(helper);
   c.loops.push((copy) => {
     for (const { node, text } of kernel.edits) copy.overwrite(node.start, node.end, text);
     const names = [...kernel.columns.keys()];

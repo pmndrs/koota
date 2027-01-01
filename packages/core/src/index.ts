@@ -125,5 +125,3 @@ export type {
 } from './storage/types';
 export type { World } from './world/types';
 export { createWorld } from './world/world';
-// Last, so the modules it draws on load in the order the rest of this file sets.
-export { $compiler } from './compiler';

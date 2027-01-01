@@ -4,6 +4,7 @@ import type { Emitter } from './types.ts';
 export function createEmitter(output: MagicString, prefix: string): Emitter {
   const lifted = new Map<string, string>();
   const helpers = new Set<string>();
+  const runtime = new Set<string>();
   const edits: (() => void)[] = [];
   const slots = new Set<number>();
   let sequence = 0;
@@ -14,6 +15,10 @@ export function createEmitter(output: MagicString, prefix: string): Emitter {
     name: () => prefix + sequence++,
     helper(name) {
       helpers.add(name);
+      return prefix + name;
+    },
+    core(name) {
+      runtime.add(name);
       return prefix + name;
     },
     lift(start, value, site, lazy = false) {
@@ -64,9 +69,13 @@ export function createEmitter(output: MagicString, prefix: string): Emitter {
     },
     finish() {
       for (const edit of edits) edit();
-      if (helpers.size) {
-        const names = [...helpers].map((name) => `${name} as ${prefix}${name}`);
-        output.prepend(`import { ${names.join(', ')} } from "koota";\n`);
+      for (const [names, source] of [
+        [runtime, 'koota/compiler'],
+        [helpers, 'koota'],
+      ] as const) {
+        if (!names.size) continue;
+        const list = [...names].map((name) => `${name} as ${prefix}${name}`);
+        output.prepend(`import { ${list.join(', ')} } from "${source}";\n`);
       }
     },
   };

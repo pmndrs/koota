@@ -4,6 +4,7 @@ import inlineFunctions from 'unplugin-inline-functions/rolldown';
 const entry = [
   'src/index.ts',
   'src/isolated.ts',
+  'src/compiler.ts',
   'src/react.ts',
   'src/vite.ts',
   'src/vite-client.ts',
@@ -35,6 +36,8 @@ export default defineConfig((options) => ({
       ],
     },
   },
-  dts: { entry },
+  // The compiler entry is for the code the Vite plugin writes, which needs no types, and an
+  // editor that finds none offers none of its names.
+  dts: { entry: entry.filter((file) => file !== 'src/compiler.ts') },
   plugins: [inlineFunctions({ include: ['src/**/*.{js,ts,jsx,tsx}'], define: options.define })],
 }));
