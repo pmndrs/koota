@@ -4,26 +4,53 @@ description: What changed since 0.6 and how to update your code
 nav: 14
 ---
 
-Most changes since 0.6 are renames. A few change how code behaves, and each of those has a section below.
+Most changes since 0.6 are renames. A few change how code behaves, and each of those has a section of its own.
 
-## Renames and removals
+## Renamed
 
-| 0.6                                                                  | Now                                               |
-| -------------------------------------------------------------------- | ------------------------------------------------- |
-| `createQuery(...)`, `cacheQuery(...)`                                | `query(...)`                                      |
-| `result.updateEach(([a, b]) => {})`, `result.readEach(...)`          | [`view.each((a, b) => {})`](#walking-a-query)     |
-| `result.useStores(...)`, `getStore(world, Trait)`                    | [`view.tables()`](#stores-are-tables)             |
-| `world.onQueryAdd`, `world.onQueryRemove`                            | `world.onEnter`, `world.onExit`                   |
-| `entity.changed(Trait)`                                              | `entity.markChanged(Trait)`                       |
-| `entity.set(Trait, value, false)`                                    | Removed. A write always reports the change        |
-| `relation({ autoRemoveTarget: true })`, `autoDestroy: 'source'`      | `relation({ autoDestroy: 'orphan' })`             |
-| `createWorld({ traits: [Time] })`                                    | `createWorld(Time)`                               |
-| `createWorld({ lazy: true })`, `world.init()`, `world.isInitialized` | Removed. Create the world when you need it        |
-| `unpackEntity(entity).worldId`                                       | Removed. An entity no longer holds its world's id |
-| `universe`, `shallowEqual`                                           | Removed                                           |
+Each of these is a search and replace.
+
+```js
+// Was createQuery and cacheQuery
+// A query is a definition like a trait, and the same terms always give the same one
+const moving = query(Position, Velocity)
+
+// Was onQueryAdd and onQueryRemove
+// Entities enter and exit a query. Add and remove are what happens to a trait
+world.onEnter([Position, IsEnemy], (entity) => {})
+world.onExit([Position, IsEnemy], (entity) => {})
+
+// Was entity.changed(Mesh)
+// It is a command, and the old name read like a question
+entity.markChanged(Mesh)
+```
+
+## Removed
+
+Each of these had another way to say the same thing, or nothing left to say.
+
+```js
+// Was autoRemoveTarget: true or autoDestroy: 'source'
+// Three names did the same thing
+const ChildOf = relation({ autoDestroy: 'orphan' })
+
+// Was entity.set(Position, { x: 10 }, false), which reported no change
+// A write always reports its change
+entity.set(Position, { x: 10 })
+
+// Was createWorld({ traits: [Time] })
+// A world is ready once it is created, so lazy, world.init() and world.isInitialized are gone too
+const world = createWorld(Time)
+
+// Was { worldId, entityId, generation }
+// Worlds share one space of ids, which lifts the limit of 16 worlds
+const { entityId, generation } = unpackEntity(entity)
+```
 
 > [!IMPORTANT]
-> TypeScript reports each of these. Plain JavaScript ignores `autoRemoveTarget`, `autoDestroy: 'source'` and the `false` flag without an error, so search for them.
+> TypeScript reports all of these. Plain JavaScript ignores the old relation options and the `false` flag without an error, so search your code for them.
+
+`universe` and `shallowEqual` were internals and are gone.
 
 ## Query results are live views
 
@@ -166,13 +193,9 @@ children.at(0)
 
 ## Types
 
-| 0.6                                                                                                              | Now                                                 |
-| ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `QueryResult`                                                                                                    | `QueryView`                                         |
-| `OrderedList`                                                                                                    | `MutableOrderedView`                                |
-| `QueryModifier`                                                                                                  | `Modifier`                                          |
-| `TraitType`                                                                                                      | `StoreType`                                         |
-| `ExtractIsTag`                                                                                                   | `IsTag`                                             |
-| `$queryRef`                                                                                                      | `$query`                                            |
-| `WorldOptions`, `QueryResultOptions`, `EventType`, `ExtractStore`, `StoresFromParameters`, `RelationInputTarget` | Removed                                             |
-| `TraitInstance`, `TraitData`, `QueryInstance`                                                                    | Removed. They described how Koota stores its worlds |
+Types follow the names above.
+
+- `QueryResult` is now `QueryView`, and `OrderedList` is `MutableOrderedView`.
+- `QueryModifier` is now `Modifier`, `TraitType` is `StoreType`, `ExtractIsTag` is `IsTag` and `$queryRef` is `$query`.
+- `WorldOptions`, `QueryResultOptions`, `EventType`, `ExtractStore`, `StoresFromParameters` and `RelationInputTarget` are gone with what they typed.
+- `TraitInstance`, `TraitData` and `QueryInstance` are gone. They described how Koota stores a world.
