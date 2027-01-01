@@ -16,7 +16,7 @@ it('refreshes all entity and query hooks after removal side effects synchronousl
   const world = createWorld();
   const Value = trait({ x: 1 });
   const Link = relation();
-  const ChildOf = relation({ autoDestroy: 'source' });
+  const ChildOf = relation({ autoDestroy: 'orphan' });
   const parent = world.spawn();
   const child = world.spawn(ChildOf(parent));
   const a = world.spawn();

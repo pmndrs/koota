@@ -4,6 +4,8 @@ import {
   isOrderedTrait,
   type Entity,
   type ExtractSchema,
+  type Identifier,
+  type IdentifierKey,
   type OrderedTrait,
   type RelationPair,
   type Trait,
@@ -60,11 +62,20 @@ function attachSnapshot(
   });
 }
 
+export function useTrait<K extends IdentifierKey>(
+  target: Entity | World | undefined | null,
+  identifier: Identifier<K>
+): K | undefined;
 export function useTrait<T extends Trait>(
   target: Entity | World | undefined | null,
   trait: T | RelationPair<T>
 ): (T extends OrderedTrait ? readonly Entity[] : TraitRecord<T>) | undefined;
-export function useTrait(target: Entity | World | undefined | null, trait: Trait | RelationPair) {
+export function useTrait(
+  target: Entity | World | undefined | null,
+  input: Trait | RelationPair | Identifier
+) {
+  // Core reads and observes an identifier as it does the trait behind it, whose value is the key.
+  const trait = input as Trait | RelationPair;
   return useEntityValue(target, trait, readSnapshot, attachSnapshot, getTraitVersion);
 }
 

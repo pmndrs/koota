@@ -24,10 +24,10 @@ Koota has no built-in `Name`. Define your identifiers once and export them so ca
 
 ## Reading and changing keys
 
-An identifier is added and removed like a trait and read like a relation.
+An identifier is added, read and removed like a trait. Its value is the key.
 
 ```ts
-player.targetFor(Name) // 'kris'
+player.get(Name) // 'kris'
 player.has(WireId) // true, the entity has some wire id
 player.has(WireId(123)) // true, the entity has this wire id
 
@@ -64,7 +64,7 @@ world.query(NeedsCamera).each(() => {
 > - Destroying an entity or resetting the world frees its keys. A key can then belong to a new entity.
 > - `player.remove(WireId(123))` only removes the key if it is the current one.
 > - Keys are compared exactly. Numbers and strings are distinct, and `'*'` is a literal key. Objects, `null`, `undefined`, `NaN` and infinities are rejected.
-> - Identifiers have no trait data, so use `targetFor` and `add` where a trait would use `get` and `set`.
+> - A key is changed with `add`. `set` is for the data of traits and relation pairs.
 
 ## Shared keys
 
@@ -188,11 +188,11 @@ world.onEnter([Name('kris'), WireId(123)], (entity) => {})
 Use the existing hooks to observe identifiers in either direction.
 
 ```ts
-import { useHas, useQuery, useQueryFirst, useTarget } from 'koota/react'
+import { useHas, useQuery, useQueryFirst, useTrait } from 'koota/react'
 
 const players = useQuery(DisplayName('kris')) // Every matching entity
 const player = useQueryFirst(WireId(123)) // Entity | undefined
-const name = useTarget(player, Name) // string | undefined
+const name = useTrait(player, Name) // string | undefined
 const hasName = useHas(player, Name) // Has any name
 const isKris = useHas(player, Name('kris')) // Has this name
 ```
@@ -208,6 +208,6 @@ See the [React API](../frameworks/react.md) for details. The [Svelte bindings](.
 | `entity.remove(I)`        | Release the current key                  |
 | `entity.has(I(key))`      | Test for this exact key                  |
 | `entity.has(I)`           | Test for any key                         |
-| `entity.targetFor(I)`     | Read the current key, or `undefined`     |
+| `entity.get(I)`           | Read the current key, or `undefined`     |
 | `world.lookup(I(key))`    | Find one owner, or `undefined`           |
 | `world.lookupAll(I(key))` | Find all owners as a new array           |

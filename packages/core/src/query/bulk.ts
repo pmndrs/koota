@@ -37,17 +37,16 @@ function findWholeArchetypes(view: EntityView): Archetype[] | null {
   return query.rowFilter === null ? query.nodes : null;
 }
 
-/** Keep the view live until this command reaches the head of the log. */
-export function destroyViewEntities(view: EntityView) {
-  runCommand(view.ctx, applyDestroy, view.ctx.worldEntity!, view, undefined);
-}
-
-/** Destroys up to count of the view's entities, once the command reaches the head of the log. */
-export function destroySomeViewEntities(view: EntityView, count: number) {
-  if (!Number.isSafeInteger(count) || count < 0) {
-    throw new RangeError('Koota: destroy(count) requires a non-negative safe integer.');
+/** The view stays live until the command reaches the head of the log. */
+export function destroyViewEntities(view: EntityView, count: number | 'all') {
+  if (count === 'all') {
+    runCommand(view.ctx, applyDestroyAll, view.ctx.worldEntity!, view, undefined);
+    return;
   }
-  if (count !== 0) runCommand(view.ctx, applyDestroySome, view.ctx.worldEntity!, view, count);
+  if (!Number.isSafeInteger(count) || count < 0) {
+    throw new RangeError("Koota: destroy takes 'all' or a count, a non-negative safe integer.");
+  }
+  if (count !== 0) runCommand(view.ctx, applyDestroyCount, view.ctx.worldEntity!, view, count);
 }
 
 /**
@@ -56,7 +55,7 @@ export function destroySomeViewEntities(view: EntityView, count: number) {
  * taken table by table from the last one. A view that holds only some rows of its archetypes
  * gives up the last of its entities one by one.
  */
-function applyDestroySome(ctx: WorldContext, _world: Entity, view: EntityView, count: number) {
+function applyDestroyCount(ctx: WorldContext, _world: Entity, view: EntityView, count: number) {
   const nodes = findWholeArchetypes(view);
   if (nodes === null) {
     const matches = view.toArray();
@@ -86,7 +85,7 @@ export function removeTraitsFromView(view: EntityView, traits: Removal) {
   if (traits.length !== 0) runCommand(view.ctx, applyRemove, view.ctx.worldEntity!, view, traits);
 }
 
-function applyDestroy(ctx: WorldContext, _world: Entity, view: EntityView) {
+function applyDestroyAll(ctx: WorldContext, _world: Entity, view: EntityView) {
   const nodes = findWholeArchetypes(view);
   if (nodes !== null && destroyArchetypeEntities(ctx, nodes)) return;
   applyToMatches(ctx, view, applyDestroyEntity, undefined);

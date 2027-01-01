@@ -116,7 +116,7 @@ group(`world subscriptions ${COUNT} @subscription`, () => {
     yield {
       step: () => {
         notifications = 0;
-        for (let i = 0; i < entities.length; i++) entities[i].changed(Position);
+        for (let i = 0; i < entities.length; i++) entities[i].markChanged(Position);
       },
       snapshot: () => {
         assert.equal(notifications, COUNT);

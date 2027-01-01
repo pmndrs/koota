@@ -105,7 +105,7 @@ export function prepareTraitBatch(
   let instance: TraitInstance | undefined = getTraitInstance(ctx.traitInstances, trait);
   if (instance === undefined) {
     // Registration callbacks can observe order and install hooks on any earlier trait.
-    if (ctx.traitRegisteredSubscriptions.size !== 0 || traitCtx.onRegister !== undefined) {
+    if (ctx.traitRegisterSubscriptions.size !== 0 || traitCtx.onRegister !== undefined) {
       return undefined;
     }
     instance = registerTrait(ctx, trait);
@@ -479,7 +479,7 @@ export function applyUpsertTrait(
     typeof trait.target === 'number' &&
     hasRelationToTarget(ctx, trait.relation, entity, trait.target)
   ) {
-    setRelationPairRecord(ctx, entity, trait, value, true);
+    setRelationPairRecord(ctx, entity, trait, value);
   } else {
     // The relation call validates the target and builds the pair that carries the value.
     addRelationPair(ctx, entity, trait.relation(trait.target!, value), undefined);

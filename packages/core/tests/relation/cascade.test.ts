@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createWorld, relation, trait, type Entity } from '../../src';
 
 describe('world isolation', () => {
-  it.each(['source', 'target'] as const)(
+  it.each(['orphan', 'target'] as const)(
     'keeps nested %s destruction cascades and their callbacks in their own worlds',
     (autoDestroy) => {
       const Link = relation({ autoDestroy });
@@ -13,13 +13,13 @@ describe('world isolation', () => {
       const second = [b.spawn(Tag), b.spawn(Tag), b.spawn(Tag)];
       for (const entities of [first, second]) {
         for (let i = 1; i < entities.length; i++) {
-          if (autoDestroy === 'source') entities[i].add(Link(entities[i - 1]));
+          if (autoDestroy === 'orphan') entities[i].add(Link(entities[i - 1]));
           else entities[i - 1].add(Link(entities[i]));
         }
       }
       // A source dies before its target, so a chain of sources is destroyed from its far end.
       const order = (entities: Entity[]) =>
-        autoDestroy === 'source' ? [...entities].reverse() : entities;
+        autoDestroy === 'orphan' ? [...entities].reverse() : entities;
       const lastA = order(first)[2];
       const seenA: Entity[] = [];
       const seenB: Entity[] = [];

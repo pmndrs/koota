@@ -1,5 +1,13 @@
-import { useTrait, useTraitEffect } from '../src';
-import { createWorld, ordered, relation, trait, type Entity, type TraitRecord } from '@koota/core';
+import { useHas, useTrait, useTraitEffect } from '../src';
+import {
+  createWorld,
+  identifier,
+  ordered,
+  relation,
+  trait,
+  type Entity,
+  type TraitRecord,
+} from '@koota/core';
 import { render } from '@testing-library/svelte';
 import { ComponentProps, flushSync, tick } from 'svelte';
 import { fromStore, writable } from 'svelte/store';
@@ -42,6 +50,23 @@ describe('useTrait', () => {
 
   beforeEach(() => {
     world = createWorld();
+  });
+
+  it('follows the key of an identifier', () => {
+    const Name = identifier();
+    const subject = world.spawn(Name('alpha'));
+    expectTypeOf(() => useTrait(() => subject, Name).current).returns.toEqualTypeOf<
+      string | undefined
+    >();
+    expectTypeOf(() => useHas(() => subject, Name('beta')).current).returns.toBeBoolean();
+    const { getByTestId } = renderSubject({ target: subject, trait: Name });
+    expect(getByTestId('value').textContent).toBe('"alpha"');
+    world.add(subject, Name('beta'));
+    flushSync();
+    expect(getByTestId('value').textContent).toBe('"beta"');
+    world.remove(subject, Name);
+    flushSync();
+    expect(getByTestId('value').textContent).toBe('undefined');
   });
 
   it('follows the membership and order of an ordered relation', async () => {
@@ -165,7 +190,7 @@ describe('useTrait', () => {
     expect(getByTestId('value').textContent).toBe('undefined');
   });
 
-  it('re-renders when entity.changed() is called on an AoS trait', async () => {
+  it('re-renders when entity.markChanged() is called on an AoS trait', async () => {
     class Counter {
       value = 0;
       increment() {
@@ -184,7 +209,7 @@ describe('useTrait', () => {
     const initial = getByTestId('value').textContent;
 
     world.get(entity, CounterTrait)?.increment();
-    world.changed(entity, CounterTrait);
+    world.markChanged(entity, CounterTrait);
     await tick();
 
     const updated = getByTestId('value').textContent;

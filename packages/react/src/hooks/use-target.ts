@@ -1,52 +1,30 @@
-import {
-  $internal,
-  type Entity,
-  type Identifier,
-  type IdentifierKey,
-  type Relation,
-  type Trait,
-  type World,
-} from '@koota/core';
+import type { Entity, Relation, Trait, World } from '@koota/core';
 import { useEntityValue } from '../utils/use-entity-value';
 
-function readTarget(
-  world: World,
-  entity: Entity,
-  relation: Relation<Trait> | Identifier
-): IdentifierKey | undefined {
-  // The targetFor overloads take no union. Core reads both inputs the same way.
-  return world.targetFor(entity, relation as Relation<Trait>);
+function readTarget(world: World, entity: Entity, relation: Relation<Trait>) {
+  return world.targetFor(entity, relation);
 }
 
 function attachTarget(
   world: World,
   entity: Entity,
-  relation: Relation<Trait> | Identifier,
-  push: (value: IdentifierKey | undefined) => void
+  relation: Relation<Trait>,
+  push: (value: Entity | undefined) => void
 ) {
   const refresh = world.whenSettled(() => {
-    push(world.has(entity) ? readTarget(world, entity, relation) : undefined);
+    push(world.has(entity) ? world.targetFor(entity, relation) : undefined);
   });
-  const trait = relation[$internal].trait;
-  const onChange = world.onChange(entity, trait, refresh);
-  const onRemove = world.onRemove(entity, trait, refresh);
+  const onChange = world.onChange(entity, relation, refresh);
+  const onRemove = world.onRemove(entity, relation, refresh);
   return () => {
     onChange();
     onRemove();
   };
 }
 
-export function useTarget<K extends IdentifierKey>(
-  target: Entity | World | undefined | null,
-  identifier: Identifier<K>
-): K | undefined;
 export function useTarget<T extends Trait>(
   target: Entity | World | undefined | null,
   relation: Relation<T>
-): Entity | undefined;
-export function useTarget(
-  target: Entity | World | undefined | null,
-  relation: Relation<Trait> | Identifier
-) {
-  return useEntityValue(target, relation, readTarget, attachTarget);
+): Entity | undefined {
+  return useEntityValue(target, relation as Relation<Trait>, readTarget, attachTarget);
 }

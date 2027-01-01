@@ -28,7 +28,7 @@ export function preparePairBatch(ctx: WorldContext, pair: RelationPair): boolean
   let instance = getTraitInstance(ctx.traitInstances, trait);
   if (instance === undefined) {
     // Registration callbacks can install hooks on a trait that was found quiet before this pair.
-    if (ctx.traitRegisteredSubscriptions.size !== 0) return false;
+    if (ctx.traitRegisterSubscriptions.size !== 0) return false;
     instance = ensureTraitInstance(ctx, trait);
   }
   return canPairsChangeQuietly(instance, relationCtx) && relationCtx.records?.direct !== false;

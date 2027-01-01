@@ -37,7 +37,7 @@ export const boidActions = createActions((world) => {
       boids[Math.floor(Math.random() * boids.length)]?.destroy();
     },
     destroyAll() {
-      world.query(Position, Velocity).destroyAll();
+      world.query(Position, Velocity).destroy('all');
     },
   };
 });

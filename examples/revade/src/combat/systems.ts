@@ -70,7 +70,7 @@ export const explodeDyingEnemies = system((world) => {
 });
 
 export const destroyDying = system((world) => {
-  world.query(IsDying).destroyAll();
+  world.query(IsDying).destroy('all');
 });
 
 export const tickShields = system((world) => {

@@ -39,7 +39,7 @@ describe('Where', () => {
 
     const { table, archetype } = world.query(Health).tables()[0];
     table.columns.current[archetype.entities.indexOf(healthy)] = 1;
-    healthy.changed(Health);
+    healthy.markChanged(Health);
     low.set(Health, { current: 100 });
     visit.mockClear();
     handles.each(visit);
@@ -122,7 +122,7 @@ describe('Where', () => {
     expect(either.first).toBe(unit);
     expect(both).toHaveLength(0);
     unit.get(Bag)!.items.push('potion');
-    unit.changed(Bag);
+    unit.markChanged(Bag);
     expect(both.first).toBe(unit);
     unit.remove(Health);
     expect(both).toHaveLength(0);

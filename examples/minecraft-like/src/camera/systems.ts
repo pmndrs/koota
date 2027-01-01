@@ -34,7 +34,7 @@ export const subscribeCameraControllerSwap = system((world) => {
       Math.PI - 0.000001
     );
     orbit.velocity.set(0, 0, 0);
-    camera.changed(OrbitController);
+    camera.markChanged(OrbitController);
   });
 
   return () => {
@@ -63,7 +63,7 @@ export const updateFirstPersonController = system((world) => {
 
       if (target && targetRotation) {
         targetRotation.setFromEuler(euler.set(0, controller.yaw, 0));
-        target.changed(Rotation);
+        target.markChanged(Rotation);
       }
     });
 });

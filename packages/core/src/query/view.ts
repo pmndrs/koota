@@ -44,12 +44,7 @@ import type {
 } from '../view/types';
 import type { World, WorldContext } from '../world/types';
 import { countArchetypes } from './archetypes';
-import {
-  addTraitsToView,
-  destroySomeViewEntities,
-  destroyViewEntities,
-  removeTraitsFromView,
-} from './bulk';
+import { addTraitsToView, destroyViewEntities, removeTraitsFromView } from './bulk';
 import { ensureSelectionLayout, layoutRuns, layoutWalk, sparseLayout } from './layout';
 import { createOwnQuery, isQuery, isSelectionModifier } from './query';
 import {
@@ -155,12 +150,8 @@ class View implements QueryView<any> {
     return getQueryTables(this.query, this.binding, this);
   }
 
-  destroy(count: number) {
-    destroySomeViewEntities(this, count);
-  }
-
-  destroyAll() {
-    destroyViewEntities(this);
+  destroy(count: number | 'all') {
+    destroyViewEntities(this, count);
   }
 
   add(...traits: ConfigurableTrait[]) {

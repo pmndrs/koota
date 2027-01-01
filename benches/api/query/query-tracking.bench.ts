@@ -54,7 +54,7 @@ group(`tracking queries ${COUNT} @query @tracking`, () => {
       assert.equal(poll(), inputs.length);
 
       const result = yield () => {
-        for (let i = 0; i < written; i++) controller.changed(inputs[i]);
+        for (let i = 0; i < written; i++) controller.markChanged(inputs[i]);
         return poll();
       };
 
@@ -90,7 +90,7 @@ group(`tracking queries ${COUNT} @query @tracking`, () => {
     world.query(changed, Active);
 
     const result = yield () => {
-      inactive.changed(Position);
+      inactive.markChanged(Position);
       return world.queryFirst(changed, Active) !== undefined;
     };
 

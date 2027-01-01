@@ -233,7 +233,7 @@ describe('Owned tables', () => {
 
     const changed = vi.fn();
     world.onChange(Polygons, changed);
-    tiles[0].changed(Polygons);
+    tiles[0].markChanged(Polygons);
     expect(changed).toHaveBeenCalledTimes(1);
 
     // The rows go with their owner.

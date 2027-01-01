@@ -32,7 +32,7 @@ export function releaseDependents(
       if (buckets === undefined) continue;
       const sources = readRelationSources(buckets, entityId);
       if (sources === undefined) continue;
-      if (instance.trait[$internal].relation![$internal].autoDestroy !== 'source') continue;
+      if (instance.trait[$internal].relation![$internal].autoDestroy !== 'orphan') continue;
       // The queue is a stack, so pushing in bucket order destroys the last source first and each
       // one leaves this bucket from its last slot.
       for (let i = 0; i < sources.length; i++) {
@@ -47,7 +47,7 @@ export function releaseDependents(
   for (let r = 0; r < relations.length; r++) {
     const instance = relations[r];
     // A source that dies with its target cleans the pair up in its own destroy.
-    if (instance.trait[$internal].relation![$internal].autoDestroy === 'source') continue;
+    if (instance.trait[$internal].relation![$internal].autoDestroy === 'orphan') continue;
     const sources = findRelationSources(ctx, instance, entityId);
     if (sources === undefined) continue;
     // Cleanup swap-removes the source from this bucket, so walk it from the end.

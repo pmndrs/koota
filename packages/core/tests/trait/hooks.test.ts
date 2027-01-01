@@ -83,7 +83,7 @@ describe('trait hooks', () => {
 
       expect(cb).toHaveBeenCalledTimes(1);
 
-      expect(() => entityA.changed(Name)).toThrow(/\[TRAIT_PRESENT\]/);
+      expect(() => entityA.markChanged(Name)).toThrow(/\[TRAIT_PRESENT\]/);
 
       expect(cb).toHaveBeenCalledTimes(1);
 
@@ -172,17 +172,13 @@ describe('trait hooks', () => {
         expect(values).toEqual([2, 3]);
         expect(world.query(Changed(Position)).toArray()).toEqual([entity]);
 
-        entity.changed(Position);
+        entity.markChanged(Position);
         expect(values).toEqual([2, 3, 3]);
         expect(world.query(Changed(Position)).toArray()).toEqual([entity]);
 
         world.query(Position).each((position) => position.x++);
         expect(values).toEqual([2, 3, 3, 4]);
         expect(world.query(Changed(Position)).toArray()).toEqual([entity]);
-
-        entity.set(Position, { x: 5 }, false);
-        expect(values).toEqual([2, 3, 3, 4]);
-        expect(world.query(Changed(Position)).length).toBe(0);
 
         unsubscribe();
         entity.remove(Position);
@@ -361,14 +357,14 @@ describe('trait hooks', () => {
     });
   });
 
-  describe('onTraitRegistered', () => {
+  describe('onTraitRegister', () => {
     it('exposes every registered trait for entity inspection', () => {
       const Label = identifier();
       const Parent = relation();
       const Link = relation({ store: { weight: 0 } });
       const parent = world.spawn();
       const registered: Trait[] = [];
-      world.onTraitRegistered((trait) => registered.push(trait));
+      world.onTraitRegister((trait) => registered.push(trait));
       const entity = world.spawn(
         Position({ x: 3 }),
         Label('child'),
@@ -379,10 +375,12 @@ describe('trait hooks', () => {
       const present = [...world.traits].filter((trait) => entity.has(trait));
       expect(present).toHaveLength(4);
       expect(new Set(present)).toEqual(new Set(registered));
-      for (const trait of present) {
-        expect(entity.get(trait)).toEqual(trait === Position ? { x: 3, y: 0 } : undefined);
-      }
-      expect(entity.targetFor(Label)).toBe('child');
+      // A trait and an identifier hold a value for the entity. A relation holds one for each pair.
+      expect(present.map((trait) => entity.get(trait)).filter(Boolean)).toEqual([
+        { x: 3, y: 0 },
+        'child',
+      ]);
+      expect(entity.get(Label)).toBe('child');
       expect(entity.get(Link(parent))).toEqual({ weight: 5 });
     });
 
@@ -390,7 +388,7 @@ describe('trait hooks', () => {
       world.spawn(Position);
 
       const cb = vi.fn();
-      const unsub = world.onTraitRegistered(cb);
+      const unsub = world.onTraitRegister(cb);
 
       const Fresh = trait({ value: 0 });
       world.spawn(Fresh);

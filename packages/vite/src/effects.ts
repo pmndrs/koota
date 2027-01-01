@@ -34,7 +34,7 @@ function effectOf(method: string) {
       return 'gets';
     case 'set':
     case 'upsert':
-    case 'changed':
+    case 'markChanged':
       return 'sets';
     case 'add':
     case 'spawn':

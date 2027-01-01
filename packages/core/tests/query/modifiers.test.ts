@@ -277,13 +277,10 @@ describe('Query modifiers', () => {
     entityA.set(Position, { x: 5 });
     expect(world.query(Changed(Position)).toArray()).toEqual([entityA]);
 
-    entityA.set(Position, { x: 6 }, false);
     expect(world.query(Changed(Position)).length).toBe(0);
 
-    entityA.set(Position, { x: 10, y: 20 }, false);
-
     // Set changed should populate the query.
-    entityA.changed(Position);
+    entityA.markChanged(Position);
     entities = world.query(Changed(Position));
     expect(entities.first!).toBe(entityA);
 
@@ -293,7 +290,7 @@ describe('Query modifiers', () => {
 
     // Should not populate the query if the trait is removed.
     entityA.remove(Position);
-    expect(() => entityA.changed(Position)).toThrow(/\[TRAIT_PRESENT\]/);
+    expect(() => entityA.markChanged(Position)).toThrow(/\[TRAIT_PRESENT\]/);
     entities = world.query(Changed(Position));
     expect(entities.length).toBe(0);
   });
@@ -377,28 +374,31 @@ describe('Query modifiers', () => {
     expect(world.query(LaterChanged(Position)).toArray()).toEqual([added]);
   });
 
-  it.each(['set', 'changed'] as const)('keeps %s tracking independent across worlds', (operation) => {
-    const Value = trait({ value: 0 });
-    const before = createWorld();
-    const first = before.spawn(Value);
+  it.each(['set', 'markChanged'] as const)(
+    'keeps %s tracking independent across worlds',
+    (operation) => {
+      const Value = trait({ value: 0 });
+      const before = createWorld();
+      const first = before.spawn(Value);
 
-    const Changed = createChanged();
-    const changed = Changed(Value);
-    const after = createWorld();
-    const second = after.spawn(Value);
+      const Changed = createChanged();
+      const changed = Changed(Value);
+      const after = createWorld();
+      const second = after.spawn(Value);
 
-    expect(before.query(changed).toArray()).toEqual([first]);
-    expect(after.query(changed).toArray()).toEqual([second]);
-    expect(before.query(changed).length).toBe(0);
-    expect(after.query(changed).length).toBe(0);
+      expect(before.query(changed).toArray()).toEqual([first]);
+      expect(after.query(changed).toArray()).toEqual([second]);
+      expect(before.query(changed).length).toBe(0);
+      expect(after.query(changed).length).toBe(0);
 
-    if (operation === 'set') first.set(Value, { value: 1 });
-    else first.changed(Value);
-    expect(before.query(changed).toArray()).toEqual([first]);
-    expect(after.query(changed).length).toBe(0);
-    before.destroy();
-    after.destroy();
-  });
+      if (operation === 'set') first.set(Value, { value: 1 });
+      else first.markChanged(Value);
+      expect(before.query(changed).toArray()).toEqual([first]);
+      expect(after.query(changed).length).toBe(0);
+      before.destroy();
+      after.destroy();
+    }
+  );
 
   it.each(['Changed', 'Where'] as const)(
     'keeps reporting writes to a %s query after other readers of the trait leave',
@@ -422,7 +422,7 @@ describe('Query modifiers', () => {
 
       player.set(Position, { x: 10 });
       expect(read()).toEqual([player]);
-      player.set(Position, { x: 0 }, false);
+      player.set(Position, { x: 0 });
       read();
       world.query(Position).each((position) => {
         position.x = 20;
@@ -439,11 +439,11 @@ describe('Query modifiers', () => {
 
     expect(world.queryFirst(Changed(Foo), Changed(Bar))).toBe(entity);
 
-    entity.changed(Foo);
-    entity.changed(Bar);
+    entity.markChanged(Foo);
+    entity.markChanged(Bar);
     expect(world.queryFirst(Changed(Foo), Changed(Bar))).toBe(entity);
 
-    entity.changed(Foo);
+    entity.markChanged(Foo);
     expect(world.queryFirst(Changed(Foo), Changed(Bar))).toBeUndefined();
 
     entity.remove(Bar);
@@ -460,7 +460,7 @@ describe('Query modifiers', () => {
     expect(world.queryFirst(Changed(Position), Not(Foo))).toBe(entity);
 
     // Change Position
-    entity.changed(Position);
+    entity.markChanged(Position);
     expect(world.queryFirst(Changed(Position), Not(Foo))).toBe(entity);
 
     // Query again - should be empty
@@ -514,7 +514,7 @@ describe('Query modifiers', () => {
     const entity = world.spawn(Foo, Position);
     expect(world.query(Added(Foo)).first).toBe(entity);
 
-    entity.changed(Position);
+    entity.markChanged(Position);
     expect(world.query(Changed(Position)).first).toBe(entity);
   });
 
@@ -661,7 +661,7 @@ describe('Query modifiers', () => {
 
   it.each([
     ['Added', createAdded, 'add', []],
-    ['Changed', createChanged, 'changed', [Position, Foo]],
+    ['Changed', createChanged, 'markChanged', [Position, Foo]],
   ] as const)(
     'should combine Or with %s modifiers to match ANY tracked trait',
     (name, createTracker, operation, spawned) => {

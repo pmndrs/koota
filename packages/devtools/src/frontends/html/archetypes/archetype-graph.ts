@@ -114,7 +114,7 @@ export function ArchetypeGraph({ archetypes, matches }: ArchetypeGraphProps): Ch
       draft: getDraft,
       layout: { leads: 'right', gap: 13, rankGap: 28 },
       onPick: (node, _, part) => {
-        const id = devtools.targetFor(node, NodeId);
+        const id = devtools.get(node, NodeId);
         const archetype = getInUse().find((archetype) => String(archetype.id) === id);
         if (archetype === undefined) return;
         if (part === 'more') toggle(archetype.id);

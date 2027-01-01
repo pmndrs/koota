@@ -45,6 +45,7 @@ import { createInlineNode } from '../query/registry';
 import { query, queryFirst, runTargetQuery, runTargetQueryFirst } from '../query/view';
 import { getRelationPairRecord, setRelationPairRecord } from '../relation/pairs';
 import { releaseWorldTargetPages } from '../relation/target-pages';
+import { getFirstRelationTarget, getRelationTargets } from '../relation/targets';
 import type { Relation, RelationPair } from '../relation/types';
 import { endResolutions } from '../resolution';
 import { resolveSharedSetValue } from '../storage/entity-access';
@@ -54,10 +55,10 @@ import {
   subscribeAdd,
   subscribeChange,
   subscribeRemove,
-  subscribeTraitRegistered,
+  subscribeTraitRegister,
 } from '../trait/hooks';
 import { addManyTraits, addOneTrait, addTrait, upsertTrait } from '../trait/add';
-import { getTraitTarget, getTraitTargets, hasSharedTrait, hasTrait } from '../trait/has';
+import { hasSharedTrait, hasTrait } from '../trait/has';
 import { clearMaskPages, growMaskTables, releaseMaskSlots } from '../trait/mask-table';
 import { releaseSharedRecords } from '../trait/shared-records';
 import { holdsTrait } from '../trait/membership';
@@ -229,7 +230,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     relocateQueries,
     entitySpawnSubscriptions: new Set(),
     entityDestroySubscriptions: new Set(),
-    traitRegisteredSubscriptions: new Set(),
+    traitRegisterSubscriptions: new Set(),
   } as WorldContext;
 
   ctx.archetypes.onReview = () => requestGraphFragmentationReview(ctx);
@@ -292,25 +293,13 @@ function getTraitSlow(
   return getTraitRecord(ctx, entity, trait, out);
 }
 
-function setOtherForm(
-  ctx: WorldContext,
-  first: Entity | Trait,
-  second: any,
-  value: any,
-  flagChanged: boolean | undefined
-) {
+function setOtherForm(ctx: WorldContext, first: Entity | Trait, second: any, value: any) {
   if (typeof first !== 'number') return setWorldTrait(ctx, first, second);
-  return setRelationPairRecord(ctx, first, second, value, flagChanged);
+  return setRelationPairRecord(ctx, first, second, value);
 }
 
-function setTraitSlow(
-  ctx: WorldContext,
-  entity: Entity,
-  trait: Trait,
-  value: any,
-  flagChanged: boolean | undefined
-) {
-  setTraitRecord(ctx, entity, trait, value, flagChanged);
+function setTraitSlow(ctx: WorldContext, entity: Entity, trait: Trait, value: any) {
+  setTraitRecord(ctx, entity, trait, value);
 }
 
 /**
@@ -437,10 +426,10 @@ const worldMethods: ThisType<World> = {
     return getTraitSlow(ctx, first, second, out);
   },
 
-  set(first: Entity | Trait, second: any, value?: any, flagChanged?: boolean) {
+  set(first: Entity | Trait, second: any, value?: any) {
     const ctx = this[$internal];
     if (typeof first !== 'number' || typeof second !== 'function') {
-      return setOtherForm(ctx, first, second, value, flagChanged);
+      return setOtherForm(ctx, first, second, value);
     }
     if (!assertsEnabled && ctx.archetypes.rows === sharedRows) {
       const data = ctx.traitInstances[(second as Trait).id];
@@ -456,27 +445,27 @@ const worldMethods: ThisType<World> = {
         if (moved !== undefined && !data.splits) moved(eid, next);
         else write(eid, next);
         data.version++;
-        if (flagChanged !== false && data.watched) {
+        if (data.watched) {
           notifyChangeSubscribers(ctx, first, data, undefined);
         }
         return;
       }
     }
-    setTraitSlow(ctx, first, second, value, flagChanged);
+    setTraitSlow(ctx, first, second, value);
   },
 
-  changed(first: Entity | Trait, trait?: Trait) {
+  markChanged(first: Entity | Trait, trait?: Trait) {
     const ctx = this[$internal];
     if (typeof first === 'number') setTraitChanged(ctx, first, trait!);
     else setWorldTraitChanged(ctx, first);
   },
 
-  targetFor(entity: Entity, relation: Relation<Trait> | Identifier) {
-    return getTraitTarget(this[$internal], entity, relation);
+  targetFor(entity: Entity, relation: Relation<Trait>) {
+    return getFirstRelationTarget(this[$internal], relation, entity);
   },
 
-  targetsFor(entity: Entity, relation: Relation<Trait> | Identifier) {
-    return getTraitTargets(this[$internal], entity, relation);
+  targetsFor(entity: Entity, relation: Relation<Trait>) {
+    return getRelationTargets(this[$internal], relation, entity);
   },
 
   // The argument count tells the two forms apart, so an undefined entity never destroys the world.
@@ -552,8 +541,8 @@ const worldMethods: ThisType<World> = {
     return subscribeEntityDestroy(this[$internal], callback);
   },
 
-  onTraitRegistered(callback: (trait: Trait) => void): QueryUnsubscriber {
-    return subscribeTraitRegistered(this[$internal], callback);
+  onTraitRegister(callback: (trait: Trait) => void): QueryUnsubscriber {
+    return subscribeTraitRegister(this[$internal], callback);
   },
 };
 
@@ -699,7 +688,7 @@ function clearWorld(world: World, recreate: boolean) {
     ctx.entitySubscribedInstances.clear();
     ctx.entitySpawnSubscriptions.clear();
     ctx.entityDestroySubscriptions.clear();
-    ctx.traitRegisteredSubscriptions.clear();
+    ctx.traitRegisterSubscriptions.clear();
 
     // A destroyed world has no world entity, so it holds no page another world could use.
     ctx.worldEntity = recreate ? spawnWorldEntity(ctx) : null;
@@ -785,7 +774,7 @@ function setWorldTraitChanged(ctx: WorldContext, trait: Trait) {
 
 function setWorldTrait(ctx: WorldContext, trait: Trait, value: any) {
   assertTrait(trait);
-  setTrait(ctx, getWorldEntity(ctx), trait, value, true);
+  setTrait(ctx, getWorldEntity(ctx), trait, value);
 }
 
 /** Attaches to a trait hook for every entity, or for one when an entity comes first. */

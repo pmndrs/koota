@@ -131,8 +131,8 @@ describe('queryFirst', () => {
     for (const entity of [a, b]) {
       if (type === 'added') entity.add(Foo, Bar);
       else {
-        entity.changed(Foo);
-        entity.changed(Bar);
+        entity.markChanged(Foo);
+        entity.markChanged(Bar);
       }
     }
     expect(world.queryFirst(definition)).toBe(a);
@@ -142,11 +142,11 @@ describe('queryFirst', () => {
     if (type === 'added') {
       b.remove(Foo, Bar);
       b.add(Foo);
-    } else b.changed(Foo);
+    } else b.markChanged(Foo);
     expect(world.queryFirst(Tracked(Foo, Bar))).toBeUndefined();
 
     if (type === 'added') b.add(Bar);
-    else b.changed(Bar);
+    else b.markChanged(Bar);
     expect(world.queryFirst(definition)).toBe(b);
     expect(world.queryFirst(definition)).toBeUndefined();
   });

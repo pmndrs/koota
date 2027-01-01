@@ -474,7 +474,7 @@ describe('module updates', () => {
     const world = createWorld();
     const Idle = trait();
     const registered: unknown[] = [];
-    world.onTraitRegistered((trait) => registered.push(trait));
+    world.onTraitRegister((trait) => registered.push(trait));
     const first = module.load();
     first.wrap('Position', 'trait', trait)({ x: 0 });
     first.commit();

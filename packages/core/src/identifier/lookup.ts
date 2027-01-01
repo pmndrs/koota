@@ -1,9 +1,7 @@
-import { assertsEnabled } from '../build-flags';
-import { assertEntityAllocated } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import type { WorldContext } from '../world/types';
-import type { Identifier, IdentifierKey, IdentifierPair } from './types';
+import type { IdentifierPair } from './types';
 
 /** The root key's stored owner or shared list. The caller may inspect it until the next mutation. */
 export /* @inline @pure */ function getRootIdentifierOwners(ctx: WorldContext, pair: IdentifierPair) {
@@ -65,15 +63,4 @@ export /* @inline @pure */ function hasIdentifier(
   const index = ctx.traitInstances[pair.identifier.id]?.identifier;
   const eid = getEntityId(entity);
   return index?.targets[eid >>> 10]?.[eid & 1023] === pair.target;
-}
-
-export /* @inline */ function getIdentifierTarget<K extends IdentifierKey>(
-  ctx: WorldContext,
-  entity: Entity,
-  identifier: Identifier<K>
-): K | undefined {
-  if (assertsEnabled) assertEntityAllocated(ctx, entity);
-  const eid = getEntityId(entity);
-  return ctx.traitInstances[identifier.id]?.identifier?.targets[eid >>> 10]?.[eid & 1023] as
-    K | undefined;
 }

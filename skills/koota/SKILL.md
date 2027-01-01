@@ -109,14 +109,14 @@ actions(world).spawnPlayer()
 
 **Reading and writing**
 
-- `set` and `changed` throw in development when the entity lacks the trait.
+- `set` and `markChanged` throw in development when the entity lacks the trait.
 - Every call on a destroyed entity throws in development except `isAlive()`. Check it in code that can outlive the entity, such as ref cleanups, timers and promises.
 - A removed trait's value is gone once the removal completes. Read it in `world.onRemove(Trait, callback)`, which runs for `remove` and `destroy` before anything is removed, so the hook can read every trait that is leaving. To read it later in a system, copy it in the hook. If the entity lives on, copy to another trait and query `world.query(LastPosition, Removed(Position))`. If it may be destroyed, push to a queue in a world trait.
 - A hook runs in the middle of an operation. Pass it `world.whenSettled(callback)` to read the result once the structural changes have applied. One callback shared by several hooks runs once. Unsubscribing does not cancel a waiting call, and the callback only works with hooks of the world that made it.
 - An entity id is reused as soon as its entity is destroyed, so do not key outside data by `entity.id()`.
-- `get` returns `undefined` for a missing trait and for a tag. Check a tag with `has`.
+- `get` returns `undefined` for a missing trait and for a tag. Check a tag with `has`. For an identifier it returns the key, as in `player.get(Name)`.
 - `get` on a schema trait returns a copy, so writing to it changes nothing. Write with `set`.
-- `get` on a factory trait returns the stored object. Mutating it raises no change event, so call `entity.changed(Trait)` afterwards.
+- `get` on a factory trait returns the stored object. Mutating it raises no change event, so call `entity.markChanged(Trait)` afterwards.
 - To read or write another entity of a query, such as a relation target or a neighbor, call `get` on the view: `const [position, mass] = bodies.get(entity)`. It returns what `each` passes, one trait alone and several as a list, and takes `select` and `R` the same way: `bodies.select(R(Position)).get(entity)`. Prefer it to `entity.get` in a loop, since it copies nothing.
 - What a view's `get` returns is borrowed. Use it before the next `get` on that view or the next `add`, `remove` or `destroy`. A tuple field is a tuple cursor as in `each`. The entity must be in the query, so check `bodies.has(entity)` when it may not be.
 - Use a nonempty, fixed-length tuple like `trait({ range: [0, 0] })`. The tuple and its elements must exclude `null` and `undefined`. For variable-length arrays, use a factory like `trait({ points: (): number[] => [] })`.
@@ -128,7 +128,7 @@ actions(world).spawnPlayer()
 **Queries**
 
 - `world.query(...)` returns a live view. Use `view.toArray()` to keep a copy of the current matches.
-- Use `view.add(...traits)`, `view.remove(...traits)` or `view.destroyAll()` to change every match in one call. `add` preserves existing values. `view.destroy(count)` destroys up to `count` of the matches, and which ones is not promised.
+- Use `view.add(...traits)`, `view.remove(...traits)` or `view.destroy('all')` to change every match in one call. `add` preserves existing values. `view.destroy(count)` destroys up to `count` of the matches, and which ones is not promised.
 - A deferred batch finds its matches when it runs. For example, `world.query(Position).add(Velocity)` includes entities spawned with `Position` earlier in the same scope. On sorted views, hooks run in view order.
 - Each `Or` must match. `world.query(Active, Or(A, B), Or(C, D))` requires `Active && (A || B) && (C || D)`. Inside an `Or`, `Added(A, B)` and `Changed(A, B)` still require both inputs.
 - Define a `Where` predicate once at module scope. An inline predicate registers a new query on every call.
@@ -142,7 +142,7 @@ actions(world).spawnPlayer()
 - Choose each column's type by wrapping its default, as in `trait({ position: f32([0, 0]), opacity: u8(255) })`. Pass ordinary values to `spawn` and `set`.
 - `tables()` exposes the typed arrays. A tuple starts at `row * tupleLength`. A large array starts partway into its buffer, so pass the array itself on, not its `buffer`. `setColumnStagger(false)` before spawning starts every array at its buffer, at the cost of slower row walks over large tables. In `each`, a tuple cursor's `array` and `offset` give the same array and where the entity's tuple starts.
 - A numeric tuple can be any length and can be made by code: `i32(Array(127).fill(0))`. A tuple cursor names each element, as in `$0`, for up to 16 elements. A longer tuple, or one of a length the type does not know, has `at`, `set`, `read`, `write`, `array` and `offset` only.
-- Use a table as a record when row indices are stable and tracking an identity per row would waste time and memory. For example, `const Cells = trait([{ heat: f32(0) }])` gives each grid a table. Call `cells.resize(width * height)` on the live table from `grid.get(Cells)`, then index `cells.columns.heat[y * width + x]`. Read the arrays again after growth and call `grid.changed(Cells)` after writing. Use individual entities for rows that need their own traits, relations or events. A relation can also give each pair a table with `relation({ store: [{ cost: f32(0) }] })`.
+- Use a table as a record when row indices are stable and tracking an identity per row would waste time and memory. For example, `const Cells = trait([{ heat: f32(0) }])` gives each grid a table. Call `cells.resize(width * height)` on the live table from `grid.get(Cells)`, then index `cells.columns.heat[y * width + x]`. Read the arrays again after growth and call `grid.markChanged(Cells)` after writing. Use individual entities for rows that need their own traits, relations or events. A relation can also give each pair a table with `relation({ store: [{ cost: f32(0) }] })`.
 - Integers (`i8`, `i16`, `i32`, `u8`, `u16`, `u32`) truncate fractions and wrap on overflow. Floats (`f16`, `f32`, `f64`) round to the chosen precision. `f16` requires `Float16Array` support.
 - Scalar descriptors reserve numbers just below `-(2 ** -970)` in schema defaults. For a plain number in that range, use `() => value`.
 - Plain traits start in tables. Each world moves a trait to sparse storage by itself when its removals keep coming, or when tags split entities into many small tables. It stays sparse until a `tables()` request or a reset. Leave storage undeclared by default, and declare a trait sparse when it is known to come and go.
@@ -165,7 +165,7 @@ function makeStep({ count, columns }: TraitRecord<typeof Cells>) {
 }
 ```
 
-- After sizing the grid, bind the loop once with `const step = makeStep(grid.get(Cells)!)`. Call `step()` each frame and `grid.changed(Cells)` to notify subscribers. Recreate the closure if the count changes or any captured array is replaced. Keep columns from `query.tables()` local to the walk.
+- After sizing the grid, bind the loop once with `const step = makeStep(grid.get(Cells)!)`. Call `step()` each frame and `grid.markChanged(Cells)` to notify subscribers. Recreate the closure if the count changes or any captured array is replaced. Keep columns from `query.tables()` local to the walk.
 
 **Relations**
 

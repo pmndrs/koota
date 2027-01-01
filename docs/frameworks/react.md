@@ -43,7 +43,7 @@ import { useActions } from 'koota/react'
 
 const actions = createActions((world) => ({
   spawnShip: (position) => world.spawn(Position(position), Velocity),
-  destroyAllShips: () => world.query(Position, Velocity).destroyAll(),
+  destroyAllShips: () => world.query(Position, Velocity).destroy('all'),
 }))
 
 function DoomButton() {
@@ -200,6 +200,7 @@ function PositionView({ entity, parent }) {
 > [!NOTE]
 >
 > - Relation pairs are supported for relations with store data.
+> - For an [identifier](../advanced/identifiers.md), `useTrait(entity, Name)` returns the key. Use `useQueryFirst(Name('kris'))` for the entity that owns a key.
 > - Tags and relations without a store have no record, so the result is always `undefined`. Use `useTag` or `useHas` to observe presence.
 > - For an [ordered relation](../advanced/relations.md#ordered-relations), `useTrait(parent, OrderedChildren)` returns a `readonly Entity[]` in relation order.
 
@@ -300,7 +301,7 @@ function SyncTraits({ entity, parent, world, meshRef }) {
 
 ## `useTarget`
 
-Observes a relation or identifier on an entity or world. It returns the first target entity for a relation or the scalar key for an identifier. The result is `undefined` when no target exists or the source is nullish or destroyed.
+Observes a relation on an entity or world and returns its first target entity. The result is `undefined` when no target exists or the source is nullish or destroyed.
 
 ```jsx
 import { useTarget } from 'koota/react'
@@ -310,23 +311,6 @@ function ParentDisplay({ entity }) {
   return parent ? <div>Parent: {parent.id()}</div> : <div>No parent</div>
 }
 ```
-
-Identifier keys retain their inferred type. The hook follows assignment, replacement and removal, and world targets remain subscribed across resets.
-
-```ts
-import { identifier } from 'koota'
-
-const Name = identifier()
-const WireId = identifier<number>()
-
-function PlayerLabel({ entity }) {
-  const name = useTarget(entity, Name) // string | undefined
-  const wireId = useTarget(entity, WireId) // number | undefined
-  // ...
-}
-```
-
-Use `useQueryFirst(WireId(123))` for the reverse direction, observing the entity that owns a key. The returned entity can be passed directly to `useTarget` or `useHas`.
 
 ## `useTargets`
 

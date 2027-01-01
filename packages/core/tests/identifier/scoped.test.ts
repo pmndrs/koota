@@ -41,7 +41,7 @@ describe('Scoped identifiers', () => {
     expect(world.lookup(robot, Name('motor'))).toBeUndefined();
     expect(world.lookup(Name('missing'), Name('arm'))).toBeUndefined();
     expect(world.lookup(Name('robot'), Name('missing'), Name('motor'))).toBeUndefined();
-    expect(motor.targetFor(Name)).toBe('motor');
+    expect(motor.get(Name)).toBe('motor');
     expect(motor.has(Name('motor'))).toBe(true);
     expectTypeOf(world.lookup(robot, Name('arm'))).toEqualTypeOf<Entity | undefined>();
   });

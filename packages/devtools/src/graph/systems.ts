@@ -33,7 +33,7 @@ export const settleNodes = system((world) => {
   const boxes = world.query(Slot, Node).map((node) => {
     const slot = world.get(node, Slot)!;
     const { width, height } = world.get(node, Node)!;
-    const { x, y } = moved.get(world.targetFor(node, NodeId)!) ?? slot;
+    const { x, y } = moved.get(world.get(node, NodeId)!) ?? slot;
     const [right, top] = [x + slot.width / 2, y - slot.height / 2];
     return { node, left: right - width, right, top, height, foldedBottom: top + slot.height };
   });

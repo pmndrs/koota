@@ -79,7 +79,7 @@ export const recycleParticles = system((world) => {
   const expired = world.query(IsExpired);
   const expiredCount = expired.length;
   if (expiredCount === 0) return;
-  expired.destroyAll();
+  expired.destroy('all');
   if (!world.get(ParticleCycle)!.drain) particleActions(world).spawn(expiredCount);
 });
 

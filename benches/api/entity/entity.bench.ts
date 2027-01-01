@@ -144,7 +144,7 @@ group(`entity lifecycle ${COUNT} @entity @lifecycle`, () => {
           }
         },
         step: () => {
-          if (how === 'as a view') world.query(Position).destroyAll();
+          if (how === 'as a view') world.query(Position).destroy('all');
           else for (let i = 0; i < COUNT; i++) entities[i].destroy();
         },
         snapshot: () => {

@@ -375,7 +375,7 @@ describe('Relation', () => {
 
     dropped.destroy();
     expect(meshesOrChildren).toHaveLength(0);
-    meshesOrChildren.destroyAll();
+    meshesOrChildren.destroy('all');
     expect(world.query(Mesh)).toHaveLength(2);
     expect(onRemove).toHaveBeenCalledOnce();
     expect(onRemove).toHaveBeenCalledWith(droppedChild);
