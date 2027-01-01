@@ -1,13 +1,17 @@
 import { holdPlacedTrait, placeWithTraits } from '../archetype/move';
+import { holdReconcile } from '../command/batch';
 import { takeIdentifier } from '../identifier/ownership';
 import type { IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { commitInitialState, prepareInitialState } from '../machine/transitions';
+import { getWatchers } from '../query/archetypes';
+import { tellWatchers } from '../query/reconciliation';
 import { commitRelationPair } from '../relation/pairs';
 import { clearPairRecords, preparePairRecord } from '../relation/records';
 import type { RelationPair } from '../relation/types';
 import type { ConfigurableTrait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
+import { hasOwnSubscribers } from './flags';
 import { getEntityId } from './handle';
 import { getScope, getSpawnPlan } from './spawn-plan';
 import type { SpawnPart, SpawnPlan } from './spawn-plan';
@@ -21,11 +25,34 @@ export function placeEntity(ctx: WorldContext, entity: Entity, configs: Configur
   const plan = getSpawnPlan(ctx, configs);
   if (plan.parts !== undefined) placeWithParts(ctx, entity, plan, configs);
   else if (placeWithTraits(ctx, entity, getEntityId(entity), plan, configs, undefined)) {
-    holdPlacedTraits(ctx, plan.instances);
+    holdPlainSpawn(ctx, entity, plan);
   }
 }
 
-export function holdPlacedTraits(ctx: WorldContext, instances: TraitInstance[]) {
+/**
+ * Holds the telling of the queries that watch a spawn, when its plain traits are all in the table
+ * and those queries are all that follow them. The traits are then not held, since nothing is
+ * matched against them. The caller knows the entity gains nothing else, as a state or a pair
+ * would decide its queries too. An entity reserved in a scope can have subscribers of its own
+ * before it is placed, and they are told by the hooks of each trait.
+ */
+export function holdWatchers(ctx: WorldContext, entity: Entity, plan: SpawnPlan): boolean {
+  const { instances, archetype } = plan;
+  if (archetype.instances.length !== instances.length) return false;
+  const slots = getWatchers(plan, archetype.words);
+  if (slots === null || hasOwnSubscribers(ctx, getEntityId(entity))) return false;
+  if (slots.length !== 0) holdReconcile(ctx.writeBatch, tellWatchers, instances, slots, true);
+  return true;
+}
+
+/**
+ * Holds what is told of a spawn that names only plain traits. Watched queries that are all that
+ * follow them are told as a list, and otherwise each trait is held. Out of line, so a spawn
+ * nobody follows stays small.
+ */
+function holdPlainSpawn(ctx: WorldContext, entity: Entity, plan: SpawnPlan) {
+  if (holdWatchers(ctx, entity, plan)) return;
+  const instances = plan.instances;
   for (let i = 0; i < instances.length; i++) holdPlacedTrait(ctx, instances[i]);
 }
 

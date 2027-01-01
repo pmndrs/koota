@@ -1,6 +1,8 @@
 import { assertsEnabled } from '../build-flags';
 import { listeners } from '../hook/hook';
 import { assertEntityAllocated } from '../entity/entity-index';
+import { flagEntity } from '../entity/flags';
+import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { registerTrait } from '../trait/registry';
 import type { WorldContext } from '../world/types';
@@ -21,6 +23,7 @@ export function subscribeTransition(
     subscriptions = data.byEntity.get(entity)!;
     if (subscriptions === undefined) data.byEntity.set(entity, (subscriptions = new Map()));
     ctx.entitySubscribedInstances.add(instance);
+    flagEntity(ctx, getEntityId(entity), 8);
   }
   const version = subscriptions.get(callback) ?? ++data.subscriptionVersion;
   subscriptions.set(callback, version);

@@ -8,9 +8,14 @@ import { DESTROY_ENTITY } from '../command/ops';
 import { removeDyingIdentifier } from '../identifier/ownership';
 import { $internal } from '../internal';
 import { removeDyingState } from '../machine/transitions';
+import { getWatchers } from '../query/archetypes';
 import { evictEntityFromQuery } from '../query/membership';
 import { dropTargetSubscriptions } from '../query/hooks';
-import { exitTraitlessQueries, reconcileDyingTraitQueries } from '../query/reconciliation';
+import {
+  exitTraitlessQueries,
+  reconcileDyingTraitQueries,
+  tellWatchers,
+} from '../query/reconciliation';
 import { dropTargetQueries } from '../query/registry';
 import { batchQueryUpdates } from '../query/updates';
 import { AWAITING_BIT, queueOwnedTargets, releaseDependents } from '../relation/cascade';
@@ -34,6 +39,7 @@ import {
   freeEntityAt,
   isEntityAlive,
 } from './entity-index';
+import { hasOwnSubscribers } from './flags';
 import { getEntityId } from './handle';
 import type { Entity } from './types';
 
@@ -48,8 +54,8 @@ export function discardReservedSpawns(ctx: WorldContext) {
 
 export function releaseUnpublishedEntity(ctx: WorldContext, entity: Entity) {
   releaseReservation(ctx.entityIndex, entity);
-  if (ctx.entitySubscribedInstances.size !== 0) clearEntitySubscriptions(ctx, entity);
   const eid = getEntityId(entity);
+  if (hasOwnSubscribers(ctx, eid)) clearEntitySubscriptions(ctx, entity);
   const queries = ctx.targetQueries[eid >>> 10]?.[eid & 1023];
   if (queries) dropTargetQueries(ctx, queries, entity);
   dropTargetSubscriptions(ctx, entity);
@@ -64,23 +70,23 @@ export function destroyEntity(ctx: WorldContext, entity: Entity) {
 }
 
 /**
- * The destroy as a command. An entity that nobody follows releases its row and id here and any
- * other leaves by the cascade, which has to find it intact. So nothing is written before the last
- * question is asked. An unwatched tracking query also needs to forget the entity if it is in the
- * last batch. The steps are written in place where they can be, which keeps this function above
- * the 460 bytes TurboFan inlines. It then compiles on its own, with room to inline what it calls,
- * and does not depend on the size of the loop that destroys.
+ * The destroy as a command. An entity that nobody follows releases its row and id here. One that
+ * only watched queries follow tells them from a list. Any other leaves by the cascade, which has
+ * to find it intact, so nothing is written before the last question is asked. An unwatched
+ * tracking query also needs to forget the entity if it is in the last batch. The steps are
+ * written in place where they can be, which keeps this function above the 460 bytes TurboFan
+ * inlines. It then compiles on its own, with room to inline what it calls, and does not depend on
+ * the size of the loop that destroys.
  */
 export function applyDestroyEntity(ctx: WorldContext, entity: Entity) {
   const eid = getEntityId(entity);
   const pageId = eid >>> 10;
   const offset = eid & 1023;
-  const flags = ctx.targetFlags[pageId];
+  const flags = ctx.entityFlags[pageId];
   if (
     (flags !== undefined && flags[offset] !== 0) ||
     ctx.entityDestroySubscriptions.size !== 0 ||
     ctx.notQueries.length !== 0 ||
-    ctx.entitySubscribedInstances.size !== 0 ||
     ctx.targetQueries[pageId]?.[offset] !== undefined
   ) {
     return destroyCascade(ctx, entity);
@@ -104,15 +110,61 @@ export function applyDestroyEntity(ctx: WorldContext, entity: Entity) {
   if (!isArchetypeQuiet(archetype)) {
     // Unwatched readers can still hold the entity in their exposed batches.
     const slots = trackingReaderSlots(archetype);
-    if (slots === null) return destroyCascade(ctx, entity);
-    for (let i = 0; i < slots.length; i += 2) {
-      evictEntityFromQuery(instances[slots[i]].trackingQueries[slots[i + 1]], entity);
+    if (slots === null) {
+      if (destroyWatched(ctx, entity, archetype, pageId, slot)) return;
+    } else {
+      for (let i = 0; i < slots.length; i += 2) {
+        evictEntityFromQuery(instances[slots[i]].trackingQueries[slots[i + 1]], entity);
+      }
     }
   }
   for (let i = 0; i < instances.length; i++) instances[i].version++;
   if (words.length !== 0) dropQuietMembership(ctx, entity, pageId, slot);
   releaseRow(ctx.archetypes, archetype, eid);
   freeEntityAt(index, entity, denseIdx);
+}
+
+/**
+ * Destroys an entity whose archetype somebody follows, once the caller has found no reason for
+ * the cascade in the entity itself, and says whether it did. When watched queries are all that
+ * follow the archetype and none of them holds its entities, nobody is told and the caller goes
+ * on. When something else follows it, or the entity holds a trait by entity id, the entity leaves
+ * by the cascade. Otherwise its archetype names the queries it is in. They are told as the cascade
+ * tells them: the entity is in no query and its row can still be read. A subscriber that throws
+ * leaves the entity destroyed.
+ */
+function destroyWatched(
+  ctx: WorldContext,
+  entity: Entity,
+  archetype: Archetype,
+  pageId: number,
+  slot: number
+): boolean {
+  const watchers = getWatchers(archetype, archetype.words);
+  if (watchers !== null && watchers.length === 0) return false;
+  const words = ctx.removalWords;
+  let sparse = 0;
+  for (let i = 0; i < words.length; i += 4) sparse |= ctx.entityMasks[words[i]][pageId][slot];
+  if (watchers === null || sparse !== 0) {
+    destroyCascade(ctx, entity);
+    return true;
+  }
+  const graph = ctx.archetypes;
+  const instances = archetype.instances;
+  for (let i = 0; i < instances.length; i++) instances[i].version++;
+  ctx.destroying = entity;
+  holdDyingRow(graph, entity, archetype);
+  try {
+    tellWatchers(ctx, entity, instances, watchers, false);
+  } finally {
+    ctx.destroying = undefined;
+    releaseDyingRow(graph, entity);
+    freeEntity(ctx.entityIndex, entity);
+    // A subscriber can start to follow the entity it was told of, as a target or by its id.
+    if (hasOwnSubscribers(ctx, getEntityId(entity))) clearEntitySubscriptions(ctx, entity);
+    forgetEntity(ctx, entity, instances, 0);
+  }
+  return true;
 }
 
 /**
@@ -138,7 +190,7 @@ function destroyCascade(ctx: WorldContext, root: Entity) {
 
       // Only an id something has pointed at has sources to release. Sources that die with the
       // entity go first, so it waits on the stack under them.
-      const flags = ctx.targetFlags[eid >>> 10];
+      const flags = ctx.entityFlags[eid >>> 10];
       if (
         flags !== undefined &&
         flags[eid & 1023] !== 0 &&
@@ -170,7 +222,7 @@ function destroyCascade(ctx: WorldContext, root: Entity) {
       releaseDyingRow(ctx.archetypes, entity);
       freeEntity(ctx.entityIndex, entity);
 
-      if (ctx.entitySubscribedInstances.size !== 0) clearEntitySubscriptions(ctx, entity);
+      if (hasOwnSubscribers(ctx, getEntityId(entity))) clearEntitySubscriptions(ctx, entity);
 
       forgetEntity(ctx, entity, dying, count);
       leaving = undefined;
@@ -183,7 +235,7 @@ function destroyCascade(ctx: WorldContext, root: Entity) {
     if (entityQueue.length !== 0) {
       for (let i = 0; i < entityQueue.length; i++) {
         const id = getEntityId(entityQueue[i]);
-        const flags = ctx.targetFlags[id >>> 10];
+        const flags = ctx.entityFlags[id >>> 10];
         if (flags !== undefined) flags[id & 1023] &= ~AWAITING_BIT;
       }
       entityQueue.length = 0;
@@ -274,7 +326,7 @@ function releaseDyingEntity(
   const traitless = ctx.notQueries;
   for (let i = 0; i < traitless.length; i++) evictEntityFromQuery(traitless[i], entity);
   freeEntity(ctx.entityIndex, entity);
-  if (ctx.entitySubscribedInstances.size !== 0) clearEntitySubscriptions(ctx, entity);
+  if (hasOwnSubscribers(ctx, getEntityId(entity))) clearEntitySubscriptions(ctx, entity);
   forgetEntity(ctx, entity, dying, count);
 }
 

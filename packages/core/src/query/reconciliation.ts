@@ -80,6 +80,37 @@ function notifyTransition(query: QueryInstance, entity: Entity, entered: boolean
   if (query.targetShapes !== null) tellShapes(query, entity, entered);
 }
 
+/**
+ * Tells the watched queries of a list of traits that an entity entered them or left them, with
+ * every trait of the list at once. See getWatchers. Several are told as one update, so each has
+ * counted the entity before any subscriber runs.
+ */
+export function tellWatchers(
+  ctx: WorldContext,
+  entity: Entity,
+  instances: TraitInstance[],
+  slots: number[],
+  entered: boolean
+) {
+  if (slots.length === 2) notifyTransition(instances[slots[0]].queries[slots[1]], entity, entered);
+  else if (slots.length !== 0)
+    batchQueryUpdates(ctx, entity, tellEachWatcher, instances, slots, entered);
+}
+
+function tellEachWatcher(
+  _ctx: WorldContext,
+  entity: Entity,
+  instances: TraitInstance[],
+  slots: number[],
+  entered: boolean
+) {
+  for (let i = 0; i < slots.length; i += 2) {
+    // A dependent can drop a query, which shortens the list.
+    const query = instances[slots[i]].queries[slots[i + 1]];
+    if (query !== undefined) notifyTransition(query, entity, entered);
+  }
+}
+
 /** Tells the subscribers of the targets of a query's shapes. Out of line, as few queries have any. */
 function tellShapes(query: QueryInstance, entity: Entity, entered: boolean) {
   const ctx = query.ctx;

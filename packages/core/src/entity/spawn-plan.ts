@@ -28,6 +28,12 @@ export type SpawnPlan = TraitPlacement & {
   partIndices: number[];
   /** Undefined when the spawn names no key. */
   check: PlacementCheck | undefined;
+  /**
+   * The watched queries an entity spawned with it is in, as of the listener revision beside them.
+   * See getWatchers.
+   */
+  watcherSlots: number[] | null;
+  watchersAt: number;
 };
 
 /** A relation pair, an identifier key or a machine state. */
@@ -199,7 +205,17 @@ function createSpawnPlan(ctx: WorldContext, named: Trait[]): SpawnPlan {
   const { archetype, write } = resolveTraitPlacement(ctx.archetypes, instances);
   const parts = partIndices.length === 0 ? undefined : planParts(ctx, named, partIndices);
   const check = parts === undefined ? undefined : createKeyCheck(ctx, parts);
-  return { named, instances, archetype, write, parts, partIndices, check };
+  return {
+    named,
+    instances,
+    archetype,
+    write,
+    parts,
+    partIndices,
+    check,
+    watcherSlots: null,
+    watchersAt: -1,
+  };
 }
 
 /**

@@ -3,6 +3,7 @@ import { holdEmit } from '../command/batch';
 import { beginDefer, endDefer } from '../command/buffer';
 import type { WriteBatch } from '../command/types';
 import { isEntityAllocated } from '../entity/entity-index';
+import { flagEntity } from '../entity/flags';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import {
@@ -33,10 +34,12 @@ import { resolveTrait } from './trait';
 import type { RelationFilterHooks, Stamps, Trait, TraitHookInput, TraitInstance } from './types';
 
 /**
- * Drop entity subscribers so a recycled id never inherits them. Instances that no longer hold
- * any are pruned from the index here.
+ * Drop the subscribers of an entity that its flag says it can have, so a recycled id never
+ * inherits them. Instances that no longer hold any are pruned from the index here.
  */
 export function clearEntitySubscriptions(ctx: WorldContext, entity: Entity) {
+  const id = getEntityId(entity);
+  ctx.entityFlags[id >>> 10]![id & 1023] &= ~8;
   for (const instance of ctx.entitySubscribedInstances) {
     unsubscribeEntity(instance.addHook, entity);
     unsubscribeEntity(instance.removeHook, entity);
@@ -77,13 +80,27 @@ function findTraitMembership(ctx: WorldContext, entity: Entity, trait: Trait) {
   );
 }
 
+/** Whether the writes of a watched trait are heard only by subscribers of single entities. */
+function hearsOwnWrites(data: TraitInstance): boolean {
+  const hook = data.changeHook;
+  return (
+    hook.entityCount !== 0 &&
+    hook.count === hook.entityCount &&
+    data.changedStamps === null &&
+    data.changeWatchers.length === 0 &&
+    data.valueQueries === null
+  );
+}
+
 /**
  * Tells of the writes a walk noted, given as entities and the place in the walk's traits of the
  * one each of them wrote. A write can owe three things, and each is a pass of its own that runs
  * only when some trait of the walk asks for it. A write somebody hears of is dropped unless its
  * entity holds the trait, which a walk whose entities are known to hold what they wrote has no
- * need of. A trait that keeps stamps has its writes stamped. Then whoever hears of a write is
- * told. Every write is stamped before anyone hears of the first, so a listener finds all of them.
+ * need of. A write that only subscribers of single entities would hear of is dropped for an
+ * entity that has none. A trait that keeps stamps has its writes stamped. Then whoever hears of a
+ * write is told. Every write is stamped before anyone hears of the first, so a listener finds all
+ * of them.
  */
 export function notifyWalkChanges(
   ctx: WorldContext,
@@ -97,13 +114,17 @@ export function notifyWalkChanges(
   let stamped = false;
   let hears = false;
   let watchers = false;
+  let own = false;
   for (let i = 0; i < written.length; i++) {
     const data = written[i];
     data.version++;
     if (data.changedStamps !== null) stamped = true;
     if (data.changeWatchers.length !== 0 || data.valueQueries !== null) watchers = true;
     if (hearsWrites(data)) hears = true;
+    // With fewer entities followed than writes noted, some of the writes are heard by nobody.
+    if (data.changeHook.entityCount < count && hearsOwnWrites(data)) own = true;
   }
+  if (own) count = dropUnfollowedChanges(ctx, entities, traits, instances, count);
   if (hears && !held) count = dropUnheldChanges(ctx, entities, traits, instances, count);
   if (stamped) stampWalkChanges(ctx, entities, traits, instances, count);
   if (!hears || count === 0) return;
@@ -117,6 +138,44 @@ export function notifyWalkChanges(
   } finally {
     endDefer(ctx);
   }
+}
+
+/**
+ * Drops the writes of a trait that only subscribers of single entities hear of, for the entities
+ * that have none, by moving the others to the front of the two lists. Returns how many are left.
+ * A walk goes through entities page by page, so a page of flags is found again only when it
+ * differs from the one before.
+ */
+function dropUnfollowedChanges(
+  ctx: WorldContext,
+  entities: Int32Array,
+  traits: Uint16Array,
+  instances: TraitInstance[],
+  count: number
+) {
+  // The traits of the walk that are heard this way, as a bit for each place.
+  if (instances.length > 31) return count;
+  let own = 0;
+  for (let j = 0; j < instances.length; j++) if (hearsOwnWrites(instances[j])) own |= 1 << j;
+  const flags = ctx.entityFlags;
+  let page: Uint8Array | undefined;
+  let pageId = -1;
+  let kept = 0;
+  for (let i = 0; i < count; i++) {
+    const entity = entities[i];
+    const trait = traits[i];
+    if ((own >>> trait) & 1) {
+      const eid = getEntityId(entity as Entity);
+      if (eid >>> 10 !== pageId) {
+        pageId = eid >>> 10;
+        page = flags[pageId];
+      }
+      if (page === undefined || (page[eid & 1023] & 8) === 0) continue;
+    }
+    entities[kept] = entity;
+    traits[kept++] = trait;
+  }
+  return kept;
 }
 
 /**
@@ -309,7 +368,10 @@ function subscribeTrait(
   const trait = resolveHookTrait(input);
   if (!hasTraitInstance(ctx.traitInstances, trait)) registerTrait(ctx, trait);
   const instance = getTraitInstance(ctx.traitInstances, trait)!;
-  if (entity !== undefined) ctx.entitySubscribedInstances.add(instance);
+  if (entity !== undefined) {
+    ctx.entitySubscribedInstances.add(instance);
+    flagEntity(ctx, getEntityId(entity), 8);
+  }
   // Leaving a machine notifies through its marker, so an observed state needs it to exist.
   if (event === 'removeHook' && trait[$internal].kind === 'machine') {
     ensureTraitInstance(ctx, trait[$internal].machine!.trait);

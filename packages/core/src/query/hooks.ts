@@ -4,9 +4,9 @@ import { $internal } from '../internal';
 import { getTraitInstance } from '../trait/registry';
 import { isQuery } from './query';
 import { isEntityAllocated } from '../entity/entity-index';
+import { flagEntity } from '../entity/flags';
 import { getEntityId } from '../entity/handle';
 import { createSlotPage, setPage } from '../entity/page-table';
-import { flagTarget } from '../relation/targets';
 import {
   ensureInlineQuery,
   ensureQueryInstance,
@@ -141,8 +141,8 @@ function subscribeTarget(
   if (subscriptions === undefined) {
     subscriptions = page[id & 1023] = { target, add: null, remove: null };
     countSubscribedTargets(shape, 1);
-    // Bit 4 of the id's target flags has a destroy let go of the subscribers.
-    flagTarget(ctx, id, 4);
+    // Bit 4 of the id's flags has a destroy let go of the subscribers.
+    flagEntity(ctx, id, 4);
   }
   const held = subscriptions;
   const key = added ? 'add' : 'remove';
@@ -163,7 +163,7 @@ function subscribeTarget(
 /** Lets go of the subscribers of a destroyed target, which its flag says it may have. */
 export function dropTargetSubscriptions(ctx: WorldContext, target: Entity) {
   const id = getEntityId(target);
-  const flags = ctx.targetFlags[id >>> 10];
+  const flags = ctx.entityFlags[id >>> 10];
   if (flags !== undefined && (flags[id & 1023] & 4) !== 0) releaseTargetSubscriptions(ctx, id, flags);
 }
 

@@ -216,6 +216,31 @@ describe('trait hooks', () => {
       expect(removeCb).toHaveBeenCalledWith(entityA);
     });
 
+    it('hears only its own entity when a query walk writes the trait', () => {
+      const followed = world.spawn(Position);
+      world.spawn(Position);
+      const cb = vi.fn();
+      followed.onChange(Position, cb);
+
+      world.query(Position).each((position) => {
+        position.x++;
+      });
+      expect(cb).toHaveBeenCalledTimes(1);
+      expect(cb).toHaveBeenCalledWith(followed);
+    });
+
+    it('hears the traits of an entity spawned inside a walk', () => {
+      world.spawn(Position);
+      const cb = vi.fn();
+      let spawned: Entity | undefined;
+      world.query(Position).each(() => {
+        spawned = world.spawn(Position, Name);
+        spawned.onAdd(Name, cb);
+      });
+      expect(cb).toHaveBeenCalledTimes(1);
+      expect(cb).toHaveBeenCalledWith(spawned);
+    });
+
     it('fires alongside world subscribers and stops after unsubscribe', () => {
       const entity = world.spawn(Position);
       const worldCb = vi.fn();
@@ -253,6 +278,18 @@ describe('trait hooks', () => {
       recycled.set(Position, { x: 2, y: 2 });
       expect(cb).toHaveBeenCalledTimes(1);
       expect(again).toHaveBeenCalledTimes(1);
+    });
+
+    it('drops a subscriber added while the entity leaves a query', () => {
+      const entity = world.spawn(Position);
+      const cb = vi.fn();
+      world.onExit([Position], (leaving) => leaving.onChange(Position, cb));
+      entity.destroy();
+
+      const recycled = world.spawn(Position);
+      expect(recycled.id()).toBe(entity.id());
+      recycled.set(Position, { x: 1, y: 1 });
+      expect(cb).not.toHaveBeenCalled();
     });
 
     it('keeps tracking for new subscribers when a stale unsubscribe runs after reset', () => {
