@@ -33,24 +33,19 @@ const BORN = COUNT / 32;
 type Variant = 'plain' | 'steady' | 'heavy' | 'one kind' | '12 kinds';
 type State = ReturnType<typeof createParticles>;
 
-function extrasOf(variant: Variant, index: number) {
-  if (variant === 'heavy') return [Size, Color, Flutter, Shimmer];
-  if (variant === 'one kind') return kindTraits(index, 1);
-  if (variant === '12 kinds') return kindTraits(index, 12);
-  return [];
-}
-
 const emit = system((world, state: State) => {
   const { newborn, variant } = state;
   // Last frame's newborns are alive, so setting them alight changes a live entity.
   for (let i = 0; i < newborn.length; i += 2) newborn[i].add(Heat({ value: 4 }));
   for (let i = 0; i < BORN; i++) {
-    newborn[i] = world.spawn(
-      Position({ x: i + 0.5 }),
-      Velocity,
-      Age,
-      ...extrasOf(variant, state.spawned)
-    );
+    const x = i + 0.5;
+    // Each variant names its traits in the call, as an app that spawns one sort of particle does
+    if (variant === 'heavy') {
+      newborn[i] = world.spawn(Position({ x }), Velocity, Age, Size, Color, Flutter, Shimmer);
+    } else if (variant === 'one kind' || variant === '12 kinds') {
+      const [shape, material] = kindTraits(state.spawned, variant === 'one kind' ? 1 : 12);
+      newborn[i] = world.spawn(Position({ x }), Velocity, Age, shape, material);
+    } else newborn[i] = world.spawn(Position({ x }), Velocity, Age);
     state.spawned = (state.spawned + 1) & (COUNT - 1);
   }
 });

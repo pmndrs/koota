@@ -32,6 +32,12 @@ type Vec2 = { x: number; y: number };
 
 type State = ReturnType<typeof createFlock>;
 
+/** Whether a boid's short list of neighbors holds an entity. */
+function holds(list: readonly Entity[], entity: Entity) {
+  for (let i = 0; i < list.length; i++) if (list[i] === entity) return true;
+  return false;
+}
+
 /** Stands for the search. A few boids lose their oldest neighbor and find another. */
 function search({ boids, found, reach, swaps }: State, f: number) {
   for (let i = 0; i < swaps; i++) {
@@ -52,11 +58,11 @@ const relink = system((_, state: State) => {
     const next = found[i];
     if (byRelation) {
       const previous = boid.targetsFor(NeighborOf);
-      for (const target of previous) {
-        if (!next.includes(target)) boid.remove(NeighborOf(target));
+      for (let n = 0; n < previous.length; n++) {
+        if (!holds(next, previous[n])) boid.remove(NeighborOf(previous[n]));
       }
-      for (const target of next) {
-        if (!previous.includes(target)) boid.add(NeighborOf(target));
+      for (let n = 0; n < next.length; n++) {
+        if (!holds(previous, next[n])) boid.add(NeighborOf(next[n]));
       }
     } else {
       const list = boid.get(Neighbors)!;
