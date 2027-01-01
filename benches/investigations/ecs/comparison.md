@@ -6,16 +6,16 @@ Koota is timed twice. **Koota** is the scenario file as written. **Koota, plugin
 
 | Koota's time as a multiple of | Koota, 512 | With the plugin, 512 | Koota, 16384 | With the plugin, 16384 | Rows the plugin build leads |
 | ----------------------------- | ---------: | -------------------: | -----------: | ---------------------: | --------------------------: |
-| Bevy                          |        2.6 |                  1.7 |          2.0 |                    1.4 |               4 and 8 of 38 |
-| Bevy Wasm                     |        1.6 |                  1.1 |          1.4 |                    1.0 |             14 and 17 of 38 |
-| Flecs                         |        1.0 |                  0.7 |          1.0 |                    0.7 |             31 and 31 of 38 |
+| Bevy                          |        2.5 |                  1.7 |          2.0 |                    1.4 |               4 and 8 of 38 |
+| Bevy Wasm                     |        1.6 |                  1.1 |          1.4 |                    1.0 |             18 and 20 of 38 |
+| Flecs                         |        1.0 |                  0.6 |          1.0 |                    0.7 |             31 and 31 of 38 |
 | Flecs Wasm                    |        0.6 |                  0.4 |          0.6 |                    0.4 |             36 and 34 of 38 |
 
 The multiples are geometric means over 38 rows. Below 1 Koota is faster. The last column counts rows at 512 and at 16384 entities.
 
 - **JavaScript against Wasm.** With the plugin Koota is level with Bevy in Wasm, at 1.0 to 1.1 times its time, and takes 0.4 times as long as Flecs in Wasm.
 - **Native code.** Bevy has the lowest time in 34 rows at 512 entities and 27 at 16384. In Wasm it takes 1.4 to 1.6 times as long as its native build, and Flecs 1.6 to 1.7 times.
-- **The plugin** takes 30% to 33% off Koota's time. Reads by entity gain most: unit lookup takes 0.19 to 0.28 of its plain time, ownership 0.27 to 0.32, scene graph 0.34 to 0.40, actor parts 0.41 to 0.51 and skirmish 0.43 to 0.45. N-body written with `each` takes three quarters of its plain time, which brings it level with `tables`. Neighbors does not change.
+- **The plugin** takes 31% to 34% off Koota's time. Reads by entity gain most: unit lookup takes 0.19 to 0.28 of its plain time, ownership 0.27 to 0.32, scene graph 0.34 to 0.40, actor parts 0.41 to 0.51 and skirmish 0.43 to 0.45. N-body written with `each` takes three quarters of its plain time, which brings it level with `tables`. Neighbors does not change.
 
 ## Where the gaps are
 
@@ -24,11 +24,11 @@ Koota with the plugin as a multiple of Bevy, over both sizes:
 | Work                                 | Scenarios                                                  |       Bevy |  Bevy Wasm |
 | ------------------------------------ | ---------------------------------------------------------- | ---------: | ---------: |
 | Traits and entities that come and go | Crowd                                                      | 0.6 to 0.7 | 0.4 to 0.5 |
-|                                      | Agent states, tweens, dungeon, particles other than steady | 0.7 to 2.3 | 0.4 to 1.6 |
+|                                      | Agent states, tweens, dungeon, particles other than steady | 0.7 to 2.2 | 0.4 to 1.6 |
 | Reads by entity                      | Unit lookup, ownership, neighbors                          | 0.9 to 2.0 | 0.7 to 1.5 |
 | Plain walks                          | Movement, steady particles, N-body                         | 1.7 to 4.4 | 1.0 to 2.2 |
 | Listing the sources of a target      | Actor parts, scene graph, squads, inventory                | 1.0 to 2.0 | 0.8 to 1.8 |
-| Links between many entities          | Flock                                                      | 1.7 to 2.0 | 1.2 to 1.3 |
+| Links between many entities          | Flock                                                      | 1.4 to 1.5 |        1.0 |
 | Projection and listeners             | Cold UI                                                    | 0.6 to 1.1 | 0.4 to 0.6 |
 |                                      | Card table                                                 | 0.9 to 2.7 | 0.7 to 1.8 |
 | Whole games                          | Skirmish                                                   | 1.7 to 1.9 | 1.1 to 1.3 |
@@ -45,11 +45,11 @@ Koota with the plugin as a multiple of Bevy, over both sizes:
 | Unit lookup, 12 kinds   |  2.88 |          0.56 | **0.51** |      0.72 |  1.75 |       2.70 |           1.1 |                0.8 |
 | N-body                  |   276 |           274 |  **161** |       269 |   174 |        303 |           1.7 |                1.0 |
 | Neighbors               |   268 |           265 |  **145** |       193 |   299 |        412 |           1.8 |                1.4 |
-| Particles               |  2.69 |          2.28 | **1.00** |      2.02 |  3.29 |       5.92 |           2.3 |                1.1 |
-| Particles, steady       |  0.61 |          0.51 | **0.18** |      0.33 |  0.26 |       0.54 |           2.9 |                1.5 |
-| Particles, heavy        |  3.14 |          2.61 | **1.28** |      2.66 |  5.32 |       9.58 |           2.0 |                1.0 |
-| Particles, one kind     |  2.74 |          2.37 | **1.08** |      2.17 |  4.23 |       7.66 |           2.2 |                1.1 |
-| Particles, 12 kinds     |  4.05 |          3.46 | **1.58** |      2.74 |  5.25 |       9.09 |           2.2 |                1.3 |
+| Particles               |  2.62 |          1.85 | **1.00** |      2.01 |  3.21 |       5.98 |           1.9 |                0.9 |
+| Particles, steady       |  0.62 |          0.51 | **0.18** |      0.33 |  0.27 |       0.55 |           2.9 |                1.5 |
+| Particles, heavy        |  2.97 |          2.15 | **1.33** |      2.69 |  5.37 |       9.84 |           1.6 |                0.8 |
+| Particles, one kind     |  2.74 |          2.26 | **1.10** |      2.16 |  4.23 |       7.71 |           2.1 |                1.0 |
+| Particles, 12 kinds     |  3.82 |          3.19 | **1.58** |      2.74 |  5.22 |       9.01 |           2.0 |                1.2 |
 | Agent states            |  3.36 |      **3.18** |     4.15 |      7.19 |  5.75 |       9.87 |           0.8 |                0.4 |
 | Agent states, 12 kinds  |  3.38 |      **3.19** |     4.39 |      7.35 |  7.21 |       11.4 |           0.7 |                0.4 |
 | Dungeon                 |  2.60 |          2.17 | **0.97** |      1.37 |  1.98 |       3.38 |           2.2 |                1.6 |
@@ -64,9 +64,9 @@ Koota with the plugin as a multiple of Bevy, over both sizes:
 | Ownership, 12 kinds     |  3.26 |          0.88 | **0.56** |      0.77 |  2.12 |       3.28 |           1.6 |                1.1 |
 | Inventory               |  6.77 |          6.29 | **3.98** |      8.03 |  8.10 |       13.7 |           1.6 |                0.8 |
 | Inventory, 12 kinds     |  8.56 |          7.80 | **4.79** |      8.42 |  17.4 |       26.3 |           1.6 |                0.9 |
-| Flock, fixed            |  57.2 |          53.3 | **26.9** |      42.9 |   130 |        189 |           2.0 |                1.2 |
-| Flock, settled          |  60.5 |          56.0 | **29.6** |      45.3 |   135 |        191 |           1.9 |                1.2 |
-| Flock, scattered        |  61.5 |          57.9 | **30.5** |      45.7 |   135 |        196 |           1.9 |                1.3 |
+| Flock, fixed            |  47.2 |          42.8 | **27.8** |      43.8 |   133 |        189 |           1.5 |                1.0 |
+| Flock, settled          |  48.0 |          44.3 | **30.3** |      44.9 |   134 |        194 |           1.5 |                1.0 |
+| Flock, scattered        |  49.3 |          44.5 | **31.0** |      46.5 |   138 |        201 |           1.4 |                1.0 |
 | Scene graph, 1%         |  1.95 |          0.78 | **0.55** |      0.65 |  0.88 |       1.54 |           1.4 |                1.2 |
 | Scene graph, 10%        |  14.6 |          5.17 | **2.64** |      3.48 |  8.46 |       14.8 |           2.0 |                1.5 |
 | Cold UI, headless       |  0.22 |          0.16 | **0.16** |      0.28 |  0.46 |       0.88 |           1.1 |                0.6 |
@@ -88,11 +88,11 @@ Koota with the plugin as a multiple of Bevy, over both sizes:
 | Unit lookup, 12 kinds   |     102 |          28.2 | **27.1** |      34.9 |     58.5 |       96.2 |           1.0 |                0.8 |
 | N-body                  |    4445 |          4336 | **2575** |      4272 |     2636 |       4449 |           1.7 |                1.0 |
 | Neighbors               |   14589 |         14455 | **9735** |     11534 |    13555 |      18677 |           1.5 |                1.3 |
-| Particles               |    82.2 |          69.4 | **32.3** |      62.9 |      101 |        183 |           2.1 |                1.1 |
-| Particles, steady       |    14.9 |          12.9 |     7.27 |      10.2 | **6.28** |       11.9 |           1.8 |                1.3 |
-| Particles, heavy        |    99.2 |          87.8 | **74.3** |      88.7 |      164 |        301 |           1.2 |                1.0 |
-| Particles, one kind     |    85.2 |          73.0 | **41.7** |      71.0 |      130 |        239 |           1.7 |                1.0 |
-| Particles, 12 kinds     |     107 |          91.9 | **50.0** |      91.8 |      144 |        258 |           1.8 |                1.0 |
+| Particles               |    79.6 |          58.0 | **32.0** |      63.7 |     97.1 |        182 |           1.8 |                0.9 |
+| Particles, steady       |    14.8 |          12.9 |     7.08 |      10.2 | **6.38** |       11.9 |           1.8 |                1.3 |
+| Particles, heavy        |    97.1 |          74.6 | **72.5** |      88.1 |      162 |        301 |           1.0 |                0.8 |
+| Particles, one kind     |    84.2 |          70.7 | **41.6** |      71.4 |      127 |        239 |           1.7 |                1.0 |
+| Particles, 12 kinds     |     104 |          87.6 | **51.2** |      91.7 |      145 |        257 |           1.7 |                1.0 |
 | Agent states            |     106 |       **101** |      139 |       234 |      198 |        328 |           0.7 |                0.4 |
 | Agent states, 12 kinds  |     107 |       **104** |      143 |       240 |      218 |        342 |           0.7 |                0.4 |
 | Dungeon                 |    56.5 |          48.9 | **36.1** |      46.0 |     56.4 |       87.8 |           1.4 |                1.1 |
@@ -107,9 +107,9 @@ Koota with the plugin as a multiple of Bevy, over both sizes:
 | Ownership, 12 kinds     |     105 |          33.4 | **32.6** |      39.1 |     74.3 |        116 |           1.0 |                0.9 |
 | Inventory               |     269 |           237 |  **233** |       288 |      407 |        653 |           1.0 |                0.8 |
 | Inventory, 12 kinds     |     302 |           274 |  **201** |       316 |     1080 |       1371 |           1.4 |                0.9 |
-| Flock, fixed            |    1952 |          1818 |  **973** |      1386 |     4191 |       6508 |           1.9 |                1.3 |
-| Flock, settled          |    1962 |          1840 | **1060** |      1464 |     4269 |       6711 |           1.7 |                1.3 |
-| Flock, scattered        |    1992 |          1861 | **1012** |      1442 |     4375 |       6787 |           1.8 |                1.3 |
+| Flock, fixed            |    1548 |          1425 |  **970** |      1393 |     4175 |       6512 |           1.5 |                1.0 |
+| Flock, settled          |    1606 |          1445 | **1024** |      1438 |     4242 |       6598 |           1.4 |                1.0 |
+| Flock, scattered        |    1630 |          1508 |  **997** |      1445 |     4256 |       6701 |           1.5 |                1.0 |
 | Scene graph, 1%         |    68.9 |          26.5 | **23.4** |      26.6 |     52.6 |       76.1 |           1.1 |                1.0 |
 | Scene graph, 10%        |     599 |           205 |  **124** |       152 |      442 |        650 |           1.6 |                1.3 |
 | Cold UI, headless       |    4.19 |      **2.38** |     4.09 |      6.79 |     12.0 |       20.7 |           0.6 |                0.4 |
