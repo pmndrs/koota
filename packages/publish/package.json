@@ -22,6 +22,10 @@
       "types": "./src/isolated.ts",
       "import": "./src/isolated.ts"
     },
+    "./compiler": {
+      "types": "./src/compiler.ts",
+      "import": "./src/compiler.ts"
+    },
     "./react": {
       "types": "./src/react.ts",
       "import": "./src/react.ts"
@@ -46,6 +50,7 @@
   },
   "files": [
     "dist",
+    "compiler",
     "isolated",
     "react",
     "svelte",
@@ -78,6 +83,16 @@
         "require": {
           "types": "./dist/isolated.d.cts",
           "default": "./dist/isolated.cjs"
+        }
+      },
+      "./compiler": {
+        "import": {
+          "types": "./dist/compiler.d.ts",
+          "default": "./dist/compiler.js"
+        },
+        "require": {
+          "types": "./dist/compiler.d.cts",
+          "default": "./dist/compiler.cjs"
         }
       },
       "./react": {

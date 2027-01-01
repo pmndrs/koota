@@ -1,0 +1,5 @@
+{
+  "main": "../dist/compiler.cjs",
+  "module": "../dist/compiler.js",
+  "types": "../dist/compiler.d.ts"
+}

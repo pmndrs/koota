@@ -1,10 +1,9 @@
 import type { Reference, Variable } from 'eslint-scope';
 import type { Node, VariableDeclaration, VariableDeclarator } from 'estree';
 import { walk } from 'estree-walker';
-import type { $compiler } from '@koota/core';
 import type { ESTree } from 'vite';
 import { literalFields, passValues } from './spawns.ts';
-import type { Compilation, Definition, Run, Slots } from './types.ts';
+import type { Compilation, CoreHelper, Definition, Run, Slots } from './types.ts';
 import { chained, destructuresScalars, method, readPosition } from './uses.ts';
 import { walkSlots } from './views.ts';
 
@@ -417,7 +416,7 @@ const direct = {
   'remove pair': 'createPairRemover',
   'targetFor relation': 'createTargetReader',
   'own trait': 'createWorldReader',
-} satisfies Record<string, keyof typeof $compiler>;
+} satisfies Record<string, CoreHelper>;
 
 type Form = { form: keyof typeof direct } & {
   [part in 'term' | 'entity' | 'target']?: ESTree.Argument;
@@ -546,7 +545,6 @@ export function callDirectly(c: Compilation, call: ESTree.CallExpression) {
   // The parameters carry the prefix, so they hide no trait or relation of the module.
   const [on, about, to] = ['On', 'Entity', 'Target'].map((part) => emit.prefix + part);
   const declare = (value: string) => emit.declare(module.readyAt([name]), value);
-  const core = emit.helper('$compiler');
   const made = [name];
   // What follows a read is part of it, so a reader that finds nothing goes back to the code.
   if (method === 'get')
@@ -555,9 +553,9 @@ export function callDirectly(c: Compilation, call: ESTree.CallExpression) {
       ...use.map((part) => JSON.stringify(part))
     );
   const ask = declare(
-    `${core}.${direct[held ? 'own trait' : form]}${term ? `(${made.join(', ')})` : ''}`
+    `${emit.core(direct[held ? 'own trait' : form])}${term ? `(${made.join(', ')})` : ''}`
   );
-  const own = term && (entity || world) ? `${core}.$entity` : '';
+  const own = term && (entity || world) ? emit.core('$entity') : '';
   const check = (on: string, about: string | undefined, to: string | undefined) => {
     if (!term) return `typeof ${about} === 'number' ? ${ask}(${on}, ${about}) : `;
     const self = own ? `${on}[${own}]` : on;
@@ -572,7 +570,7 @@ export function callDirectly(c: Compilation, call: ESTree.CallExpression) {
   // of the module costs more than the read. Where to find it is read in place and not made ahead
   // of the function, since a module in an import cycle can be called before it runs.
   const kept = (on: string, own?: string) => {
-    const from = `${on}[${core}.$instances][${name}.id]`;
+    const from = `${on}[${emit.core('$instances')}][${name}.id]`;
     const found = own ? `(${own} = ${from})` : from;
     own ??= from;
     return `${found} !== undefined && ${own}.ownAt === ${own}.version ? ${own}.own : `;
@@ -640,7 +638,7 @@ export function addTrait(c: Compilation, call: ESTree.CallExpression) {
   const literal = names.map((field, i) => `${field}: ${params[i]}`).join(', ');
   const declare = (value: string) => emit.declare(module.readyAt([name]), value);
   const made = [name, ...names.map((field) => JSON.stringify(field))].join(', ');
-  const ask = declare(`${emit.helper('$compiler')}.createTraitAdder(${made})`);
+  const ask = declare(`${emit.core('createTraitAdder')}(${made})`);
   const given = [entity, ...params].join(', ');
   const add = emit.wrap(
     given,

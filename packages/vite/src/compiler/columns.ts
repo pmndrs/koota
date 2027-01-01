@@ -103,8 +103,7 @@ export function readKernel(
     marked,
     tests: new Map(),
     nested: [],
-    helper: (name) =>
-      emit.lift(host.start, `${emit.helper('$compiler')}.${name}`, undefined, host.lazy),
+    helper: (name) => emit.lift(host.start, emit.core(name), undefined, host.lazy),
   };
   const inside = prefix !== emit.prefix;
   const inner = inside || marked ? [] : readNested(c, host, callback);
@@ -736,7 +735,7 @@ export function walkColumns(
   const lift = (value: string) => emit.lift(host.start, value, undefined, host.lazy);
   kernel.ask = (question, term, ...rest) => {
     const given = [emit.text(term), ...rest.map((value) => JSON.stringify(value))];
-    return lift(`${emit.helper('$compiler')}.${question}(${given.join(', ')})`);
+    return lift(`${emit.core(question)}(${given.join(', ')})`);
   };
   const each = followed
     ? 'Followed'
@@ -745,7 +744,7 @@ export function walkColumns(
       : kernel.marked
         ? 'Marked'
         : 'Columns';
-  emit.output.appendLeft(call.start, `${emit.helper('$compiler')}.each${each}(`);
+  emit.output.appendLeft(call.start, `${emit.core(`each${each}`)}(`);
   emit.output.overwrite(callee.object.end, callback.start, ', ');
   if (kernel.tests.size) {
     const traits = [...kernel.tests.values()].map(({ trait }) => emit.text(trait));

@@ -84,7 +84,7 @@ export function compileSpawn(c: Compilation, call: ESTree.CallExpression) {
   }
   const spawner = emit.declare(
     module.readyAt(traits),
-    `${emit.helper('$compiler')}.createSpawner(${terms.join(', ')})`
+    `${emit.core('createSpawner')}(${terms.join(', ')})`
   );
   const code = `${spawner}(${emit.text(callee.object)}`;
   passValues(c, call.start, code, values, call.end);
@@ -148,8 +148,5 @@ export function compileSpawnLoop({ module, emit, spawns }: Compilation, loop: ES
   const long =
     from.type === 'Literal' ? `${to} > ${Number(from.value) + 16}` : `${to} > 16 && ${to} > ${start}`;
   const bounds = `${emit.text(callee.object)}, ${start}, ${to}`;
-  emit.output.appendLeft(
-    from.start,
-    `${long} ? ${emit.helper('$compiler')}.spawnRows(${bounds}, [${names}]) : `
-  );
+  emit.output.appendLeft(from.start, `${long} ? ${emit.core('spawnRows')}(${bounds}, [${names}]) : `);
 }

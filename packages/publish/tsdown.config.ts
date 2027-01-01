@@ -4,6 +4,7 @@ import inlineFunctions from 'unplugin-inline-functions/rolldown';
 const entry = [
   'src/index.ts',
   'src/isolated.ts',
+  'src/compiler.ts',
   'src/react.ts',
   'src/vite.ts',
   'src/vite-client.ts',
