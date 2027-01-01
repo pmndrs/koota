@@ -3,7 +3,6 @@ import { holdReconcile } from '../command/batch';
 import { takeIdentifier } from '../identifier/ownership';
 import type { IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
-import { commitInitialState, prepareInitialState } from '../machine/transitions';
 import { getWatchers } from '../query/archetypes';
 import { tellWatchers } from '../query/reconciliation';
 import { commitRelationPair } from '../relation/pairs';
@@ -159,16 +158,28 @@ function commitPart(
   configs: ConfigurableTrait[]
 ) {
   const config = configs[slot] as RelationPair | IdentifierPair | undefined;
-  const relation = instance.context.relation;
+  const context = instance.context;
+  const relation = context.relation;
   const batch = ctx.writeBatch;
   if (relation !== null) {
     if (config === undefined) return;
     const target = config.target as Entity;
     const exclusive = relation[$internal].exclusive;
     commitRelationPair(ctx, instance, entity, target, exclusive, undefined, batch);
-  } else if (instance.identifier === undefined) commitInitialState(ctx, entity, instance, batch);
-  else if (config !== undefined) {
+  } else if (instance.identifier === undefined) {
+    context.machine!.commitInitial(ctx, entity, instance, batch);
+  } else if (config !== undefined) {
     const scope = getScope(configs, scopeSlot);
     takeIdentifier(ctx, entity, instance, config as IdentifierPair, scope, batch);
   }
+}
+
+/** Makes the record of the first state while the entity is reserved. */
+export function prepareInitialState(
+  ctx: WorldContext,
+  entity: Entity,
+  state: TraitInstance,
+  value: unknown
+) {
+  state.context.add(ctx, getEntityId(entity), state.store, value);
 }

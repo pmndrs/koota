@@ -25,7 +25,6 @@ import { emitIdentifierRemoval, releaseIdentifierTrait } from '../identifier/own
 import type { Identifier, IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { reconcileBatch } from '../query/reconciliation';
-import { emitMachineRemoval, removeMachineTrait } from '../machine/transitions';
 import {
   emitPairRemoval,
   emitPairRemovals,
@@ -303,7 +302,8 @@ function releaseNamedTrait(
 
 /** Removing a machine by name also removes its state. Destroy already lists both. */
 function emitTraitRemoval(ctx: WorldContext, entity: Entity, instance: TraitInstance) {
-  if (instance.trait[$internal].kind === 'machine') emitMachineRemoval(ctx, entity, instance.trait);
+  const context = instance.trait[$internal];
+  if (context.kind === 'machine') context.machine!.emitRemoval(ctx, entity, instance.trait);
   else emitHeldRemoval(entity, instance);
 }
 
@@ -327,7 +327,7 @@ function releaseSpecialTrait(
 ) {
   const trait = instance.trait;
   const traitCtx = trait[$internal];
-  if (traitCtx.kind === 'machine') removeMachineTrait(ctx, entity, trait, batch);
+  if (traitCtx.kind === 'machine') traitCtx.machine!.remove(ctx, entity, trait, batch);
   else if (traitCtx.kind === 'identifier') releaseIdentifierTrait(ctx, entity, instance, batch);
   else releaseRelationTargets(ctx, entity, trait, traitCtx.relation!, batch);
 }

@@ -4,7 +4,6 @@ import { assertsEnabled } from '../build-flags';
 import { canClaimIdentifier, findIdentifierOwners } from '../identifier/ownership';
 import type { IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
-import { selectMachineState } from '../machine/transitions';
 import { createRelationTargetError, isLiveRelationTarget } from '../relation/targets';
 import { isRelationPair } from '../relation/relation';
 import type { RelationPair } from '../relation/types';
@@ -177,7 +176,7 @@ function reduceConfigs(ctx: WorldContext, configs: ConfigurableTrait[]) {
     const index = findRepeated(configs, count, config);
     if (index === -1) {
       if (machine !== undefined) {
-        config = (selectMachineState(machine, configs) as ConfigurableTrait) ?? config;
+        config = (machine.select(machine, configs) as ConfigurableTrait) ?? config;
       }
       configs[count++] = config;
     } else if (relation !== null) {

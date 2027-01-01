@@ -11,7 +11,6 @@ import {
   $sparse,
   $write,
 } from '../internal';
-import { subscribeTransition } from '../machine/hooks';
 import type { Machine, TransitionSubscriber } from '../machine/types';
 import { isRelationPair } from '../relation/relation';
 import { firstTargetInPages, hasTargetInPages } from '../relation/target-pages';
@@ -209,7 +208,7 @@ export function installEntityMethods() {
     },
 
     onTransition(this: Entity, machine: Machine, callback: TransitionSubscriber) {
-      return subscribeTransition(getEntityContext(this), machine, callback, this);
+      return machine[$internal].machine!.subscribe(getEntityContext(this), machine, callback, this);
     },
 
     onAdd(this: Entity, input: TraitHookInput, callback: Subscriber<any>) {

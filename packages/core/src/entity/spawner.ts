@@ -7,7 +7,6 @@ import { $identifier } from '../identifier/identifier';
 import { canClaimIdentifier, findIdentifierOwners, takeIdentifier } from '../identifier/ownership';
 import type { Identifier } from '../identifier/types';
 import { $internal } from '../internal';
-import { commitInitialState, prepareInitialState } from '../machine/transitions';
 import { commitRelationPair } from '../relation/pairs';
 import { preparePairRecord } from '../relation/records';
 import { $relation } from '../relation/relation';
@@ -18,7 +17,7 @@ import type { WorldContext } from '../world/types';
 import { releaseUnpublishedEntity } from './destroy';
 import { activateEntity, reserveEntity } from './entity-index';
 import { ENTITY_ID_MASK } from './handle';
-import { discardPart, holdWatchers } from './placement';
+import { discardPart, holdWatchers, prepareInitialState } from './placement';
 import { isSpawnQuiet, publishPlaced } from './spawn';
 import { getSpawnPlan, type SpawnPart, type SpawnPlan } from './spawn-plan';
 import type { Entity } from './types';
@@ -206,7 +205,7 @@ function compileParts(
     from === to ? '' : `if (heard) { ${holds.slice(from, to).join(' ')} }`;
   let told = 0;
   if (parts.length !== 0) {
-    Object.assign(bound, { parts, discardParts, prepareInitialState, commitInitialState });
+    Object.assign(bound, { parts, discardParts, prepareInitialState });
     Object.assign(bound, { preparePairRecord, commitRelationPair });
     Object.assign(bound, { findIdentifierOwners, canClaimIdentifier, takeIdentifier });
   }
@@ -229,6 +228,8 @@ function compileParts(
       if (instance.context.add !== noop) {
         prepare.push(`prepareInitialState(ctx, entity, ${part}, ${value});`);
       }
+      // The definition of a machine hands over what the source calls of it.
+      bound.commitInitialState = instance.context.machine!.commitInitial;
       commit.push(`commitInitialState(ctx, entity, ${part}, ctx.writeBatch);`);
     } else {
       const parent = scopeSlot === -1 ? undefined : sourceAt(scopeSlot);

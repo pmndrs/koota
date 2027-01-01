@@ -2,6 +2,15 @@ import type { Entity, WithEntityMethods } from '../entity/types';
 import type { $internal } from '../internal';
 import type { TagTrait, Trait, TraitRecord, TraitTuple } from '../trait/types';
 import type { World } from '../world/types';
+import type { subscribeTransition } from './hooks';
+import type {
+  addMachineTrait,
+  commitInitialState,
+  emitMachineRemoval,
+  removeDyingState,
+  removeMachineTrait,
+  selectMachineState,
+} from './transitions';
 
 export type MachineStates = Record<string, Trait>;
 
@@ -41,6 +50,15 @@ export type MachineContext = {
   transitions: Map<Trait, ReadonlySet<Trait>> | undefined;
   initializers: Map<Trait, (value: unknown) => unknown>;
   revision(world: World, entity: Entity): number;
+  // What core calls of the machine domain. The definition carries it, so a program that declares
+  // no machine bundles none of that code.
+  add: typeof addMachineTrait;
+  remove: typeof removeMachineTrait;
+  emitRemoval: typeof emitMachineRemoval;
+  removeDying: typeof removeDyingState;
+  select: typeof selectMachineState;
+  commitInitial: typeof commitInitialState;
+  subscribe: typeof subscribeTransition;
 };
 
 export type MachineInstance = {

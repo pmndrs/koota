@@ -243,16 +243,6 @@ function openMachineRevisions(data: MachineInstance, pageId: number): Int32Array
   return setPage(data.revisions, pageId, new Int32Array(PAGE_SIZE));
 }
 
-/** Makes the record of the first state while the entity is reserved. */
-export function prepareInitialState(
-  ctx: WorldContext,
-  entity: Entity,
-  state: TraitInstance,
-  value: unknown
-) {
-  state.context.add(ctx, getEntityId(entity), state.store, value);
-}
-
 /* The state record was initialized while the entity was reserved. */
 export function commitInitialState(
   ctx: WorldContext,
