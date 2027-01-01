@@ -1,5 +1,6 @@
 import { getArchetype } from '../archetype/rows';
 import type { Archetype } from '../archetype/types';
+import { listeners } from '../hook/hook';
 import type { TraitInstance } from '../trait/types';
 import type { LookupView, ViewBinding } from '../view/types';
 import type { WorldContext } from '../world/types';
@@ -20,6 +21,53 @@ export function matchesArchetype(masks: number[], words: number[]): boolean {
     }
   }
   return !hasOr || orMatched;
+}
+
+/** An archetype, whose traits are in the order of definition, or a placement, in the order named. */
+type Watched = Pick<Archetype, 'instances' | 'watcherSlots' | 'watchersAt'>;
+
+/**
+ * The watched queries that an entity holding exactly these table traits is in, each once, as the
+ * place of a trait in the list and the place of the query in that trait's list. The traits decide
+ * them, so an entity that gains all of them at once or loses all of them at once tells these
+ * queries and is matched against none. Null when something else follows one of the traits: a
+ * hook, a tracker or a query that keeps a list. The answer holds until a listener comes or goes.
+ */
+export /* @inline */ function getWatchers(of: Watched, words: number[]): number[] | null {
+  return of.watchersAt === listeners.revision ? of.watcherSlots : collectWatchers(of, words);
+}
+
+/** Exported so the inline check above can expand in other modules. */
+export function collectWatchers(of: Watched, words: number[]): number[] | null {
+  const instances = of.instances;
+  of.watchersAt = listeners.revision;
+  of.watcherSlots = null;
+  const slots: number[] = [];
+  for (let i = 0; i < instances.length; i++) {
+    const instance = instances[i];
+    if (instance.quiet) continue;
+    if (
+      instance.trackingQueries.length !== 0 ||
+      instance.anchorRelations.length !== 0 ||
+      instance.addHook.count !== 0 ||
+      instance.removeHook.count !== 0 ||
+      instance.changeHook.count !== 0
+    ) {
+      return null;
+    }
+    const queries = instance.queries;
+    for (let j = 0; j < queries.length; j++) {
+      const query = queries[j];
+      if (query.listed) return null;
+      // Spawn and destroy tell a query that an entity without traits satisfies on their own.
+      if (query.traitless || !matchesArchetype(query.masks, words)) continue;
+      // A query met under an earlier trait is found by looking, since few watch one archetype.
+      let k = 0;
+      while (k < slots.length && instances[slots[k]].queries[slots[k + 1]] !== query) k += 2;
+      if (k === slots.length) slots.push(i, j);
+    }
+  }
+  return (of.watcherSlots = slots);
 }
 
 /** Lists an archetype with the query when it passes the query's terms on table traits. */

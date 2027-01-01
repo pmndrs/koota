@@ -8,9 +8,14 @@ import { DESTROY_ENTITY } from '../command/ops';
 import { removeDyingIdentifier } from '../identifier/ownership';
 import { $internal } from '../internal';
 import { removeDyingState } from '../machine/transitions';
+import { getWatchers } from '../query/archetypes';
 import { evictEntityFromQuery } from '../query/membership';
 import { dropTargetSubscriptions } from '../query/hooks';
-import { exitTraitlessQueries, reconcileDyingTraitQueries } from '../query/reconciliation';
+import {
+  exitTraitlessQueries,
+  reconcileDyingTraitQueries,
+  tellWatchers,
+} from '../query/reconciliation';
 import { dropTargetQueries } from '../query/registry';
 import { batchQueryUpdates } from '../query/updates';
 import { AWAITING_BIT, queueOwnedTargets, releaseDependents } from '../relation/cascade';
@@ -104,15 +109,57 @@ export function applyDestroyEntity(ctx: WorldContext, entity: Entity) {
   if (!isArchetypeQuiet(archetype)) {
     // Unwatched readers can still hold the entity in their exposed batches.
     const slots = trackingReaderSlots(archetype);
-    if (slots === null) return destroyCascade(ctx, entity);
-    for (let i = 0; i < slots.length; i += 2) {
-      evictEntityFromQuery(instances[slots[i]].trackingQueries[slots[i + 1]], entity);
+    if (slots === null) {
+      if (destroyWatched(ctx, entity, archetype, pageId, slot)) return;
+    } else {
+      for (let i = 0; i < slots.length; i += 2) {
+        evictEntityFromQuery(instances[slots[i]].trackingQueries[slots[i + 1]], entity);
+      }
     }
   }
   for (let i = 0; i < instances.length; i++) instances[i].version++;
   if (words.length !== 0) dropQuietMembership(ctx, entity, pageId, slot);
   releaseRow(ctx.archetypes, archetype, eid);
   freeEntityAt(index, entity, denseIdx);
+}
+
+/**
+ * Destroys an entity that only watched queries follow, which the caller has found to have no
+ * other reason for the cascade, and says whether it did. When none of those queries holds an
+ * entity of the archetype, nobody is told and the caller goes on. Otherwise the entity must hold
+ * nothing by entity id, so its archetype names the queries it is in. They are told as the cascade
+ * tells them: the entity is in no query and its row can still be read. A subscriber that throws
+ * leaves the entity destroyed.
+ */
+function destroyWatched(
+  ctx: WorldContext,
+  entity: Entity,
+  archetype: Archetype,
+  pageId: number,
+  slot: number
+): boolean {
+  const watchers = getWatchers(archetype, archetype.words);
+  if (watchers !== null && watchers.length === 0) return false;
+  const words = ctx.removalWords;
+  let sparse = 0;
+  for (let i = 0; i < words.length; i += 4) sparse |= ctx.entityMasks[words[i]][pageId][slot];
+  if (watchers === null || sparse !== 0) {
+    destroyCascade(ctx, entity);
+    return true;
+  }
+  const graph = ctx.archetypes;
+  const instances = archetype.instances;
+  for (let i = 0; i < instances.length; i++) instances[i].version++;
+  ctx.destroying = entity;
+  holdDyingRow(graph, entity, archetype);
+  try {
+    tellWatchers(ctx, entity, instances, watchers, false);
+  } finally {
+    ctx.destroying = undefined;
+    releaseDyingRow(graph, entity);
+    freeEntity(ctx.entityIndex, entity);
+  }
+  return true;
 }
 
 /**

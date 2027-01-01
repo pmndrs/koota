@@ -19,9 +19,10 @@ export function resolveTraitPlacement(
     if (instance.splits) archetype = stepArchetype(graph, archetype, instance);
   }
   if (archetype.instances.length !== instances.length) {
-    return { instances, archetype, write: undefined };
+    return { instances, archetype, write: undefined, watcherSlots: null, watchersAt: -1 };
   }
   const own = (archetype.writer ??= { instances, write: createRowWriter(archetype, instances) });
   const ordered = own.instances.every((instance, i) => instance === instances[i]);
-  return { instances, archetype, write: ordered ? own.write : undefined };
+  const write = ordered ? own.write : undefined;
+  return { instances, archetype, write, watcherSlots: null, watchersAt: -1 };
 }

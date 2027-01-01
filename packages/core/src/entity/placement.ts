@@ -1,4 +1,4 @@
-import { holdPlacedTrait, placeWithTraits } from '../archetype/move';
+import { holdPlacedTrait, holdWatchers, placeWithTraits } from '../archetype/move';
 import { takeIdentifier } from '../identifier/ownership';
 import type { IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
@@ -21,11 +21,18 @@ export function placeEntity(ctx: WorldContext, entity: Entity, configs: Configur
   const plan = getSpawnPlan(ctx, configs);
   if (plan.parts !== undefined) placeWithParts(ctx, entity, plan, configs);
   else if (placeWithTraits(ctx, entity, getEntityId(entity), plan, configs, undefined)) {
-    holdPlacedTraits(ctx, plan.instances);
+    holdPlainSpawn(ctx, plan);
   }
 }
 
-export function holdPlacedTraits(ctx: WorldContext, instances: TraitInstance[]) {
+/**
+ * Holds what is told of a spawn that names only plain traits. Watched queries that are all that
+ * follow them are told as a list, and otherwise each trait is held. Out of line, so a spawn
+ * nobody follows stays small.
+ */
+function holdPlainSpawn(ctx: WorldContext, plan: SpawnPlan) {
+  if (holdWatchers(ctx, plan)) return;
+  const instances = plan.instances;
   for (let i = 0; i < instances.length; i++) holdPlacedTrait(ctx, instances[i]);
 }
 

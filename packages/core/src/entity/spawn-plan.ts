@@ -199,7 +199,17 @@ function createSpawnPlan(ctx: WorldContext, named: Trait[]): SpawnPlan {
   const { archetype, write } = resolveTraitPlacement(ctx.archetypes, instances);
   const parts = partIndices.length === 0 ? undefined : planParts(ctx, named, partIndices);
   const check = parts === undefined ? undefined : createKeyCheck(ctx, parts);
-  return { named, instances, archetype, write, parts, partIndices, check };
+  return {
+    named,
+    instances,
+    archetype,
+    write,
+    parts,
+    partIndices,
+    check,
+    watcherSlots: null,
+    watchersAt: -1,
+  };
 }
 
 /**

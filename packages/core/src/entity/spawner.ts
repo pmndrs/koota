@@ -1,5 +1,5 @@
 import { isArchetypeQuiet } from '../archetype/graph';
-import { holdPlacedTrait, stampPlacement } from '../archetype/move';
+import { holdPlacedTrait, holdWatchers, stampPlacement } from '../archetype/move';
 import { compileRow, type RowRecord } from '../archetype/row-writer';
 import { failDefer } from '../command/buffer';
 import { compileFunction } from '../compile-function';
@@ -103,7 +103,11 @@ export function compileSpawner(ctx: WorldContext, site: SpawnSite) {
 
 /** Whether anyone is to be told of the plain traits of an entity whose row is written. */
 function isHeard(ctx: WorldContext, entity: Entity, plan: SpawnPlan) {
-  return !isArchetypeQuiet(plan.archetype) && !stampPlacement(ctx, entity, plan);
+  return (
+    !isArchetypeQuiet(plan.archetype) &&
+    !stampPlacement(ctx, entity, plan) &&
+    !(plan.parts === undefined && holdWatchers(ctx, plan))
+  );
 }
 
 /**

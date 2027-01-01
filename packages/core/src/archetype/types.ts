@@ -32,6 +32,9 @@ export type Archetype = {
   quietAt: number;
   /** Each distinct tracking query by instance and slot, valid at the same listener revision. */
   readerSlots: number[] | null | undefined;
+  /** The watched queries its entities are in, as of the listener revision beside them. See getWatchers. */
+  watcherSlots: number[] | null;
+  watchersAt: number;
   /** Storage's columns for those traits. Every row here indexes each of them. */
   columns: ColumnSet;
   /** The compiled writer of new rows and the order it takes the values of its traits in. */
@@ -121,6 +124,9 @@ export type TraitPlacement = {
   archetype: Archetype;
   /** Other orders and lists with sparse traits use the individual trait writers. */
   write: RowWriter | undefined;
+  /** The watched queries an entity placed with them is in, as of the listener revision beside them. */
+  watcherSlots: number[] | null;
+  watchersAt: number;
 };
 
 /** The archetypes of one world. Their ids and the row of each entity are kept in its space. */
