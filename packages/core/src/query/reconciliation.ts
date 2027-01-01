@@ -32,12 +32,7 @@ import {
   readHeld,
 } from './matching';
 import { addEntityToQuery, removeEntityFromQuery } from './membership';
-import {
-  refreshTrackingMembership,
-  refreshTrackingPair,
-  refreshTrackingTarget,
-  refreshTrackingWrite,
-} from './tracking';
+import { refreshTrackingWrite } from './tracking';
 import type { EventType, QueryInstance, ResolvedRelationFilter, TargetShape } from './types';
 
 /**
@@ -480,7 +475,7 @@ export function enterTraitlessQueries(ctx: WorldContext, entity: Entity) {
   for (let i = 0; i < notQueries.length; i++) {
     const query = notQueries[i];
     if (query.filters?.keepStaticMatches) {
-      refreshTrackingMembership(ctx, query, entity);
+      query.tracking!.refreshMembership(ctx, query, entity);
     } else if (!query.listed) {
       // A new entity was in no query before.
       if (matchesQuery(ctx, query, entity)) notifyTransition(query, entity, true);
@@ -508,7 +503,7 @@ export function reconcileKeyQueries(
 /** Replacement changes key-filtered tracking queries while presence stays the same. */
 export function refreshTrackingQueries(ctx: WorldContext, entity: Entity, data: TraitInstance) {
   for (const query of data.trackingQueries) {
-    if (query.identifierFilters !== undefined) refreshTrackingMembership(ctx, query, entity);
+    if (query.identifierFilters !== undefined) query.tracking!.refreshMembership(ctx, query, entity);
   }
 }
 
@@ -562,7 +557,7 @@ function updateValueQueries(ctx: WorldContext, entity: Entity, data: TraitInstan
     const reconcile = query.filters!.reconcileWrite;
     if (reconcile !== null) reconcile(entity);
     else if (!query.isTracking) reconcileStaticQuery(ctx, entity, query);
-    else if (!watchers.includes(query)) refreshTrackingMembership(ctx, query, entity);
+    else if (!watchers.includes(query)) query.tracking!.refreshMembership(ctx, query, entity);
   }
 }
 
@@ -661,7 +656,7 @@ function reconcileMachineQueries(
       const query = tracking[q];
       if (query.seenAt === seen) continue;
       query.seenAt = seen;
-      refreshTrackingMembership(ctx, query, entity, after, marker);
+      query.tracking!.refreshMembership(ctx, query, entity, after, marker);
     }
   }
   if (anchored)
@@ -790,7 +785,7 @@ export function reconcilePairQueries(
   for (let i = 0; i < queries.length; i++) {
     const query = queries[i];
     if (query.isTracking) {
-      refreshTrackingPair(ctx, query, entity, instance.trait.id, target, eventType);
+      query.tracking!.refreshPair(ctx, query, entity, instance.trait.id, target, eventType);
     } else if (!trackingOnly) queueQueryRecheck(ctx, query.inputs!, entity);
   }
   if (!trackingOnly && instance.relationQueryIdentifiers !== undefined) {
@@ -959,7 +954,8 @@ export function reconcileTrackingQueries(
   }
   const gained = eventType === 'add' ? instance : loss;
   for (let i = 0; i < trackingQueries.length; i++) {
-    refreshTrackingMembership(ctx, trackingQueries[i], entity, gained);
+    const query = trackingQueries[i];
+    query.tracking!.refreshMembership(ctx, query, entity, gained);
   }
 }
 
@@ -1233,7 +1229,7 @@ export function bindTargetFilter(
         if (ctx.queryRoot !== undefined) queueQueryRecheck(ctx, inputs, source);
         else if (matchesQueryWithFilters(ctx, query, source)) addEntityToQuery(query, source);
         else removeEntityFromQuery(query, source);
-      } else refreshTrackingTarget(ctx, query, source, term, eventType);
+      } else query.tracking!.refreshTarget(ctx, query, source, term, eventType);
     }
   };
   return (target: Entity) => {

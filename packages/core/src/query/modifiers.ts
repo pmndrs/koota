@@ -5,6 +5,16 @@ import type { RelationPair } from '../relation/types';
 import { ensureLossTag, resolveTrait } from '../trait/trait';
 import type { ExtractModifierTraits, TagTrait, Trait, TraitInput } from '../trait/types';
 import { $modifier, isModifier, isStableParameter, isWorldTerm, sameParams } from './query';
+import {
+  consumeTrackingBatch,
+  createTrackingReader,
+  endUnreadStamps,
+  markTrackingReader,
+  matchesTrackingQuery,
+  refreshTrackingMembership,
+  refreshTrackingPair,
+  refreshTrackingTarget,
+} from './tracking';
 import type {
   GlobalModifier,
   IndexModifier,
@@ -21,6 +31,7 @@ import type {
   SelectionModifier,
   ArchetypeHandle,
   ArchetypeModifier,
+  Tracking,
   TrackingModifierFactory,
   ValuePredicate,
   WhereModifier,
@@ -34,7 +45,8 @@ function internModifier<TType extends string>(
   cache: ModifierCache,
   type: TType,
   id: number,
-  inputs: ModifierInput[]
+  inputs: ModifierInput[],
+  tracking: Tracking | null
 ): Modifier<Trait[], TType> {
   const shared = cache.get(inputs[0] as object);
   if (shared !== undefined) {
@@ -43,7 +55,7 @@ function internModifier<TType extends string>(
       if (sameParams(modifier.inputs!, inputs)) return modifier as Modifier<Trait[], TType>;
     }
   }
-  return createSharedModifier(cache, type, id, inputs);
+  return createSharedModifier(cache, type, id, inputs, tracking);
 }
 
 /** Shares the new modifier when its inputs are the same objects on every call. */
@@ -51,11 +63,12 @@ function createSharedModifier<TType extends string>(
   cache: ModifierCache,
   type: TType,
   id: number,
-  inputs: ModifierInput[]
+  inputs: ModifierInput[],
+  tracking: Tracking | null
 ): Modifier<Trait[], TType> {
   // Copy first, since creating the modifier resolves the inputs in place.
   const key = inputs.length !== 0 && inputs.every(isStableParameter) ? inputs.slice() : null;
-  const modifier = createModifier(type, id, inputs);
+  const modifier = createModifier(type, id, inputs, tracking);
   if (key !== null) {
     modifier.inputs = key;
     modifier[$stable] = true;
@@ -74,7 +87,8 @@ function createSharedModifier<TType extends string>(
 function createModifier<TType extends string>(
   type: TType,
   id: number,
-  inputs: ModifierInput[]
+  inputs: ModifierInput[],
+  tracking: Tracking | null
 ): Modifier<Trait[], TType> {
   let pairs: RelationPair[] | null = null;
   let modifiers: Modifier[] | null = null;
@@ -127,6 +141,7 @@ function createModifier<TType extends string>(
     pairs,
     modifiers,
     inputs: null,
+    tracking,
   };
 }
 
@@ -148,8 +163,18 @@ function createTracking<Kind extends 'added' | 'changed' | 'removed'>(kind: Kind
   const id = createTrackingId();
   const type = `${kind}-${id}` as const;
   const cache: ModifierCache = new WeakMap();
+  const tracking: Tracking = {
+    createReader: createTrackingReader,
+    matches: matchesTrackingQuery,
+    consume: consumeTrackingBatch,
+    mark: markTrackingReader,
+    refreshMembership: refreshTrackingMembership,
+    refreshPair: refreshTrackingPair,
+    refreshTarget: refreshTrackingTarget,
+    endUnreadStamps,
+  };
   return (...inputs: ModifierInput[]) =>
-    internModifier(cache, type, id, inputs) as Modifier<any, typeof type>;
+    internModifier(cache, type, id, inputs, tracking) as Modifier<any, typeof type>;
 }
 
 export function createAdded(): TrackingModifierFactory<'added'> {
@@ -188,13 +213,13 @@ const notCache: ModifierCache = new WeakMap();
 export const Not = <T extends (TraitInput | RelationPair | GlobalModifier)[] = TraitInput[]>(
   ...inputs: T
 ): Modifier<ExtractModifierTraits<T>, 'not'> => {
-  return internModifier(notCache, 'not', 1, inputs) as Modifier<ExtractModifierTraits<T>, 'not'>;
+  return internModifier(notCache, 'not', 1, inputs, null) as Modifier<ExtractModifierTraits<T>, 'not'>;
 };
 
 const orCache: ModifierCache = new WeakMap();
 
 export const Or = <T extends OrParameter[]>(...params: T): OrModifier<T> => {
-  return internModifier(orCache, 'or', 2, params) as unknown as OrModifier<T>;
+  return internModifier(orCache, 'or', 2, params, null) as unknown as OrModifier<T>;
 };
 
 let nextValueId = 0;
@@ -221,6 +246,7 @@ function createWhere(trait: Trait, predicate: ValuePredicate): WhereModifier {
     pairs: null,
     modifiers: null,
     inputs: [trait, predicate],
+    tracking: null,
   };
   (trait[$internal].valueModifiers ??= new WeakMap()).set(predicate, modifier);
   return modifier;
@@ -275,6 +301,7 @@ function createGlobal(traits: Trait[]): GlobalModifier {
     pairs: null,
     modifiers: null,
     inputs: traits,
+    tracking: null,
     read: undefined,
   };
 }
@@ -298,6 +325,7 @@ function selectionModifier<T extends SelectionModifier['type']>(
     pairs: null,
     modifiers: null,
     inputs: null,
+    tracking: null,
   };
 }
 
@@ -388,6 +416,7 @@ function createRead(terms: ReadTerm[]): ReadModifier {
     pairs: null,
     modifiers: null,
     inputs: terms,
+    tracking: null,
   };
   // A Read of nothing has no term to be found under and is not shared.
   if (terms.length === 0) return modifier;

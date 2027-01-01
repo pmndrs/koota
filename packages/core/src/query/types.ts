@@ -28,6 +28,16 @@ import type {
 } from '../view/types';
 import type { WorldContext } from '../world/types';
 import type { $modifier, $parameters, $query } from './query';
+import type {
+  consumeTrackingBatch,
+  createTrackingReader,
+  endUnreadStamps,
+  markTrackingReader,
+  matchesTrackingQuery,
+  refreshTrackingMembership,
+  refreshTrackingPair,
+  refreshTrackingTarget,
+} from './tracking';
 
 /** A tracking reader returned by createAdded or createChanged. */
 export type TrackingModifierFactory<Type extends 'added' | 'changed'> = {
@@ -207,6 +217,23 @@ export type Modifier<TTrait extends Trait[] = Trait[], TType extends string = st
   inputs: readonly unknown[] | null;
   /** True when it is shared, so every call with its inputs returns this object. */
   [$stable]: boolean;
+  /** Set on an Added, a Changed and a Removed, which give it to their queries. */
+  tracking: Tracking | null;
+};
+
+/**
+ * What core calls of tracking. The modifiers carry it to their queries, so a program that creates
+ * no Added, Changed or Removed bundles none of that code.
+ */
+export type Tracking = {
+  createReader: typeof createTrackingReader;
+  matches: typeof matchesTrackingQuery;
+  consume: typeof consumeTrackingBatch;
+  mark: typeof markTrackingReader;
+  refreshMembership: typeof refreshTrackingMembership;
+  refreshPair: typeof refreshTrackingPair;
+  refreshTarget: typeof refreshTrackingTarget;
+  endUnreadStamps: typeof endUnreadStamps;
 };
 
 /** Reads one borrowed trait value. The predicate must be pure and must not retain the value. */
@@ -351,6 +378,8 @@ export type QueryInstance<T extends QueryParameter[] = QueryParameter[]> = {
   } | null;
   /** What a tracking query remembers as a reader of stamps. Null for a plain query. */
   reader: TrackingReader | null;
+  /** Given by the tracking modifiers of the query. Null for a plain query. */
+  tracking: Tracking | null;
   /** Position in the world's list of queries that spawn and destroy visit, or -1 when not listed. */
   notIndex: number;
   /** Inline tree entries to prune when a concrete relation target destroys this query. */
