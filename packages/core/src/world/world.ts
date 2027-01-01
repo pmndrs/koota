@@ -34,7 +34,7 @@ import { subscribeTransition } from '../machine/hooks';
 import type { Machine, TransitionSubscriber } from '../machine/types';
 import { dropQuerySubscriptions, subscribeEnter, subscribeExit } from '../query/hooks';
 import { clearQueryResults } from '../query/membership';
-import { holdsInTables } from '../query/archetypes';
+import { holdsInTables, renewQueryLookups } from '../query/archetypes';
 import { relocateQueries } from '../query/sources';
 import { createQueryStore } from '../query/store';
 import { IsExcluded } from '../query/terms';
@@ -228,6 +228,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     createQueryStore,
     holdsInTables,
     relocateQueries,
+    renewQueryLookups,
     entitySpawnSubscriptions: new Set(),
     entityDestroySubscriptions: new Set(),
     traitRegisterSubscriptions: new Set(),

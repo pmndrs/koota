@@ -269,7 +269,7 @@ function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
           queries.splice(queries.indexOf(query), 1);
           if (queries.length !== 0) return;
           instance.valueQueries = null;
-          syncTraitQuiet(instance);
+          syncTraitQuiet(ctx, instance);
         });
       }
     }
@@ -498,7 +498,7 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
     if (query.listed && !query.isTracking && query.listSlots[i] !== -1) instance.keptQueryCount--;
     leaveList(getQueryList(query, instance), query, i, instance, false);
     endUnreadStamps(instance);
-    syncTraitQuiet(instance);
+    syncTraitQuiet(ctx, instance);
   }
   const filters = query.filters?.pairs ?? [];
   for (let k = 0; k < filters.length; k++) {
