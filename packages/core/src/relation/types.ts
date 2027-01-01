@@ -16,6 +16,12 @@ import type {
 } from '../storage/types';
 import type { Trait, TraitInit } from '../trait/types';
 import type { MutableOrderedView } from '../view/types';
+import type {
+  addPairToArchetypes,
+  canBatchRemovePair,
+  preparePairBatch,
+  removePairFromArchetypes,
+} from './pair-batch';
 import type { $orderedTargetsTrait, $relation, $relationPair } from './relation';
 
 export type RelationTarget = Entity | '*';
@@ -128,6 +134,12 @@ export type Relation<T extends Trait = Trait, Exclusive extends boolean = boolea
     scopedIdentifiers: Identifier[] | undefined;
     /** Undefined without a store. Compiled when a world first registers the relation. */
     records: PairRecordAccessors | undefined;
+    // What a query calls to change the pair of whole archetypes at once. The definition carries
+    // it, so a program that declares no relation bundles none of that code.
+    prepareBatch: typeof preparePairBatch;
+    addToArchetypes: typeof addPairToArchetypes;
+    canBatchRemove: typeof canBatchRemovePair;
+    removeFromArchetypes: typeof removePairFromArchetypes;
   };
 } & RelationCall<T, Exclusive>;
 
