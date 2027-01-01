@@ -37,7 +37,7 @@ export const compileWith =
           minify: false,
           lib: { entry: join(root, 'systems.ts'), formats: ['iife'], name: 'app' },
           rolldownOptions: {
-            external: ['koota', 'koota/compiler'],
+            external: ['koota'],
             output: { globals: { koota: 'Koota', 'koota/compiler': 'Compiler' } },
           },
         },
