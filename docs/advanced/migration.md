@@ -202,6 +202,9 @@ children.splice(index, 1)
 children.add(child)
 children.insert(child, 0)
 children.remove(child)
+
+children.moveTo(child, 2)
+children.at(0)
 ```
 
 ## Types
