@@ -4,7 +4,7 @@ import { compileRow, type RowRecord } from '../archetype/row-writer';
 import { failDefer } from '../command/buffer';
 import { compileFunction } from '../compile-function';
 import { $identifier } from '../identifier/identifier';
-import { canClaimIdentifier, findIdentifierOwners, takeIdentifier } from '../identifier/ownership';
+import { findIdentifierOwners } from '../identifier/ownership';
 import type { Identifier } from '../identifier/types';
 import { $internal } from '../internal';
 import { commitRelationPair } from '../relation/pairs';
@@ -206,8 +206,7 @@ function compileParts(
   let told = 0;
   if (parts.length !== 0) {
     Object.assign(bound, { parts, discardParts, prepareInitialState });
-    Object.assign(bound, { preparePairRecord, commitRelationPair });
-    Object.assign(bound, { findIdentifierOwners, canClaimIdentifier, takeIdentifier });
+    Object.assign(bound, { preparePairRecord, commitRelationPair, findIdentifierOwners });
   }
   parts.forEach(({ instance, slot, scopeSlot, traitsBefore }, i) => {
     const part = `part${i}`;
@@ -228,12 +227,14 @@ function compileParts(
       if (instance.context.add !== noop) {
         prepare.push(`prepareInitialState(ctx, entity, ${part}, ${value});`);
       }
-      // The definition of a machine hands over what the source calls of it.
+      // The definition of a machine or an identifier hands over what the source calls of it.
       bound.commitInitialState = instance.context.machine!.commitInitial;
       commit.push(`commitInitialState(ctx, entity, ${part}, ctx.writeBatch);`);
     } else {
       const parent = scopeSlot === -1 ? undefined : sourceAt(scopeSlot);
       const scope = parent === undefined ? 'undefined' : `(${parent} && ${parent}.target)`;
+      const { canClaim, take } = instance.context.identifier![$internal];
+      Object.assign(bound, { canClaimIdentifier: canClaim, takeIdentifier: take });
       check.push(
         `var owners${i} = findIdentifierOwners(${part}.identifier, ${scope});`,
         `if (!canClaimIdentifier(ctx, entity, ${value}, owners${i} && owners${i}.get(${value}.target))) ${value} = undefined;`

@@ -5,11 +5,6 @@ import { assertEntityAllocated, isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { emit, emitSubscribers, hasSubscribers } from '../hook/hook';
-import {
-  moveScopedIdentifiers,
-  releaseConflictingRootKeys,
-  validateScopeMove,
-} from '../identifier/scope';
 import { $internal } from '../internal';
 import {
   reconcileBatch,
@@ -172,11 +167,12 @@ export function setScopedRelationPair(
   const previous = getExclusiveTarget(ctx, relation, entity);
   if (previous === target) return true;
   // A default can run user code, but its changes wait for this command, so the checked keys hold.
-  if (!validateScopeMove(ctx, relation, entity, target)) return false;
+  const scoping = relation[$internal].scoping!;
+  if (!scoping.validateMove(ctx, relation, entity, target)) return false;
   if (target !== undefined) initPairRecord(entity, instance, 0, params);
   const present = hasTraitMembership(ctx, entity, trait);
   commitScopedRelationTarget(ctx, instance, entity, previous, target);
-  moveScopedIdentifiers(ctx, relation, entity, target);
+  scoping.move(ctx, relation, entity, target);
   // Membership comes with the first edge and leaves with the last.
   let kept = present;
   if (target === undefined) {
@@ -283,12 +279,8 @@ function emitVerifiedPairRemoval(
   if (target !== '*') {
     if (typeof target !== 'number' || !hasRelationToTarget(ctx, relation, entity, target)) return;
   }
-  if (
-    relation[$internal].scopedIdentifiers !== undefined &&
-    !validateScopeMove(ctx, relation, entity, undefined)
-  ) {
-    return;
-  }
+  const scoping = relation[$internal].scoping;
+  if (scoping !== undefined && !scoping.validateMove(ctx, relation, entity, undefined)) return;
   if (target === '*') emitPairRemovals(instance, entity);
   else emitSubscribers(instance.removeHook, entity, target);
 }
@@ -339,8 +331,9 @@ export function cleanupRelationTarget(
 ): void {
   const relation = instance.trait[$internal].relation!;
   emit(instance.removeHook, entity, target);
-  if (relation[$internal].scopedIdentifiers !== undefined) /* @cold */ {
-    releaseConflictingRootKeys(ctx, relation, entity);
+  const scoping = relation[$internal].scoping;
+  if (scoping !== undefined) /* @cold */ {
+    scoping.releaseConflicts(ctx, relation, entity);
     setScopedRelationPair(ctx, entity, relation, undefined, undefined, undefined);
     return;
   }

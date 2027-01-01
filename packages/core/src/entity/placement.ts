@@ -1,6 +1,5 @@
 import { holdPlacedTrait, placeWithTraits } from '../archetype/move';
 import { holdReconcile } from '../command/batch';
-import { takeIdentifier } from '../identifier/ownership';
 import type { IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { getWatchers } from '../query/archetypes';
@@ -154,7 +153,7 @@ export function discardPart(eid: number, instance: TraitInstance) {
 function commitPart(
   ctx: WorldContext,
   entity: Entity,
-  { instance, slot, scopeSlot }: SpawnPart,
+  { instance, slot, scopeSlot, take }: SpawnPart,
   configs: ConfigurableTrait[]
 ) {
   const config = configs[slot] as RelationPair | IdentifierPair | undefined;
@@ -170,7 +169,7 @@ function commitPart(
     context.machine!.commitInitial(ctx, entity, instance, batch);
   } else if (config !== undefined) {
     const scope = getScope(configs, scopeSlot);
-    takeIdentifier(ctx, entity, instance, config as IdentifierPair, scope, batch);
+    take!(ctx, entity, instance, config as IdentifierPair, scope, batch);
   }
 }
 

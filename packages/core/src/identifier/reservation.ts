@@ -21,6 +21,8 @@ import type { IdentifierIndex, IdentifierKey, IdentifierPair } from './types';
  *
  * A scoped key is reserved under the parent this scope has given the entity so far, or else
  * under the parent it has now. Removals and destroys still in the log are not seen.
+ *
+ * The two entry points only name each pair to its definition, which holds the work.
  */
 export function reserveIdentifiers(ctx: WorldContext, entity: Entity, traits: ConfigurableTrait[]) {
   // Parents first, since a key can precede the parent it is scoped by.
@@ -28,14 +30,14 @@ export function reserveIdentifiers(ctx: WorldContext, entity: Entity, traits: Co
   for (let i = 0; i < traits.length; i++) {
     const pair = traits[i];
     if (typeof pair === 'function' || Array.isArray(pair)) continue;
-    if (isRelationPair(pair)) rememberPendingScope(ctx, entity, pair);
+    if (isRelationPair(pair)) pair.relation[$internal].scoping?.remember(ctx, entity, pair);
     else keys = true;
   }
   if (!keys) return;
   for (let i = 0; i < traits.length; i++) {
     const pair = traits[i];
     if (typeof pair === 'function' || Array.isArray(pair)) continue;
-    if (isIdentifierPair(pair)) reserveKey(ctx, entity, pair);
+    if (isIdentifierPair(pair)) pair.identifier[$internal].reserve(ctx, entity, pair);
   }
 }
 
@@ -45,11 +47,11 @@ export function reserveIdentifier(
   entity: Entity,
   pair: RelationPair | IdentifierPair
 ) {
-  if (isRelationPair(pair)) rememberPendingScope(ctx, entity, pair);
-  else if (isIdentifierPair(pair)) reserveKey(ctx, entity, pair);
+  if (isRelationPair(pair)) pair.relation[$internal].scoping?.remember(ctx, entity, pair);
+  else if (isIdentifierPair(pair)) pair.identifier[$internal].reserve(ctx, entity, pair);
 }
 
-function reserveKey(ctx: WorldContext, entity: Entity, pair: IdentifierPair) {
+export function reserveKey(ctx: WorldContext, entity: Entity, pair: IdentifierPair) {
   const { exclusive, scope: relation, trait } = pair.identifier[$internal];
   if (!exclusive) return;
   const scope = relation === undefined ? undefined : findPendingScope(ctx, relation, entity);
@@ -71,9 +73,9 @@ function reserveKey(ctx: WorldContext, entity: Entity, pair: IdentifierPair) {
 }
 
 /** The parent a deferred spawn or add gives an entity decides where its later keys are reserved. */
-function rememberPendingScope(ctx: WorldContext, entity: Entity, pair: RelationPair) {
+export function rememberPendingScope(ctx: WorldContext, entity: Entity, pair: RelationPair) {
   const relation = pair.relation[$internal];
-  if (relation.scopedIdentifiers === undefined || typeof pair.target !== 'number') return;
+  if (typeof pair.target !== 'number') return;
   (ctx.pendingScopes[relation.trait.id] ??= new Map()).set(entity, pair.target);
   runAtRest(ctx, clearReservations);
 }

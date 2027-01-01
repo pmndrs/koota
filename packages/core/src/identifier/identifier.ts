@@ -2,7 +2,19 @@ import { $internal } from '../internal';
 import { createTraitDefinition, pairTraitAccessors } from '../trait/trait';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
-import { isIdentifierQuiet, releaseIdentifier } from './ownership';
+import { lookupAllIdentifierScopes } from './lookup';
+import {
+  addIdentifierPair,
+  canClaimIdentifier,
+  emitIdentifierRemoval,
+  isIdentifierQuiet,
+  releaseIdentifier,
+  releaseIdentifierTrait,
+  removeDyingIdentifier,
+  takeIdentifier,
+} from './ownership';
+import { rememberPendingScope, reserveKey } from './reservation';
+import { moveScopedIdentifiers, releaseConflictingRootKeys, validateScopeMove } from './scope';
 import type { Identifier, IdentifierKey, IdentifierOptions, IdentifierPair } from './types';
 
 export const $identifier = Symbol('identifier');
@@ -61,6 +73,14 @@ export function defineIdentifier<K extends IdentifierKey>(
         sharedMask: backing[$internal].sharedMask,
         exclusive: options?.exclusive ?? true,
         scope,
+        add: addIdentifierPair,
+        take: takeIdentifier,
+        canClaim: canClaimIdentifier,
+        remove: releaseIdentifierTrait,
+        emitRemoval: emitIdentifierRemoval,
+        removeDying: removeDyingIdentifier,
+        reserve: reserveKey,
+        lookupScopes: lookupAllIdentifierScopes,
       },
     }
   ) as Identifier<K>;
@@ -77,7 +97,15 @@ export function defineIdentifier<K extends IdentifierKey>(
 
 export function attachScope(value: Identifier) {
   const scope = value[$internal].scope;
-  if (scope !== undefined) (scope[$internal].scopedIdentifiers ??= []).push(value);
+  if (scope === undefined) return;
+  const relation = scope[$internal];
+  (relation.scopedIdentifiers ??= []).push(value);
+  relation.scoping ??= {
+    validateMove: validateScopeMove,
+    move: moveScopedIdentifiers,
+    releaseConflicts: releaseConflictingRootKeys,
+    remember: rememberPendingScope,
+  };
 }
 
 export /* @inline @pure */ function isIdentifier(value: unknown): value is Identifier {

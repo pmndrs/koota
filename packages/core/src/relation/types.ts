@@ -1,5 +1,5 @@
 import type { Entity } from '../entity/types';
-import type { Identifier } from '../identifier/types';
+import type { Identifier, IdentifierScoping } from '../identifier/types';
 import type { $internal, $stable } from '../internal';
 import type { DefinitionMeta } from '../meta';
 import type { Query, QueryParameter } from '../query/types';
@@ -132,6 +132,8 @@ export type Relation<T extends Trait = Trait, Exclusive extends boolean = boolea
      */
     ordersSources: boolean;
     scopedIdentifiers: Identifier[] | undefined;
+    /** Set with the first identifier this relation scopes. */
+    scoping: IdentifierScoping | undefined;
     /** Undefined without a store. Compiled when a world first registers the relation. */
     records: PairRecordAccessors | undefined;
     // What a query calls to change the pair of whole archetypes at once. The definition carries

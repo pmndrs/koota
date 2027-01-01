@@ -1,7 +1,8 @@
 import { resolveTraitPlacement } from '../archetype/trait-placement';
 import type { PlacementCheck, TraitPlacement } from '../archetype/types';
 import { assertsEnabled } from '../build-flags';
-import { canClaimIdentifier, findIdentifierOwners } from '../identifier/ownership';
+import { findIdentifierOwners } from '../identifier/ownership';
+import type { takeIdentifier } from '../identifier/ownership';
 import type { IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { createRelationTargetError, isLiveRelationTarget } from '../relation/targets';
@@ -46,6 +47,8 @@ export type SpawnPart = {
   scopeSlot: number;
   /** How many plain traits subscribers hear of before the part. */
   traitsBefore: number;
+  /** What takes the key of a part that is one. Its identifier gives it. */
+  take: typeof takeIdentifier | undefined;
 };
 
 /** The plans of one world. A later plan replaces the one in the slot its hash picks. */
@@ -229,7 +232,8 @@ function createKeyCheck(ctx: WorldContext, parts: SpawnPart[]): PlacementCheck |
       const { instance, slot, scopeSlot } = keys[i];
       const pair = configs[slot] as IdentifierPair;
       const owners = findIdentifierOwners(instance.identifier!, getScope(configs, scopeSlot));
-      if (canClaimIdentifier(ctx, entity, pair, owners?.get(pair.target))) continue;
+      const { canClaim } = instance.context.identifier![$internal];
+      if (canClaim(ctx, entity, pair, owners?.get(pair.target))) continue;
       (configs as unknown[])[slot] = undefined;
     }
   };
@@ -261,6 +265,7 @@ function planParts(ctx: WorldContext, named: Trait[], partIndices: number[]): Sp
       position: parts.filter((part) => part.instance === instance).length,
       scopeSlot: -1,
       traitsBefore: index - i,
+      take: instance.context.identifier?.[$internal].take,
     });
   });
   // The edge to a parent is committed before the keys it scopes.

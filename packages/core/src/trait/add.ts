@@ -19,7 +19,6 @@ import { assertEntityAllocated } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import { sharedPageOwners } from '../entity/page-allocator';
 import type { Entity } from '../entity/types';
-import { addIdentifierPair } from '../identifier/ownership';
 import { reserveIdentifiers, reserveIdentifier } from '../identifier/reservation';
 import type { IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
@@ -159,7 +158,7 @@ export function applyAddOne(ctx: WorldContext, entity: Entity, config: Configura
     params = config[1];
   } else {
     if (isRelationPair(config)) addRelationPair(ctx, entity, config, undefined);
-    else addIdentifierPair(ctx, entity, config, undefined);
+    else config.identifier[$internal].add(ctx, entity, config, undefined);
     return;
   }
   // One instance load serves the membership check, registration and the add.
@@ -433,7 +432,7 @@ function addBatchPair(
       }
     }
   }
-  addIdentifierPair(ctx, entity, pair, batch);
+  pair.identifier[$internal].add(ctx, entity, pair, batch);
 }
 
 /** Set the value where the trait or pair is present and add it with the value where it is absent. */

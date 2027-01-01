@@ -21,7 +21,6 @@ import { sharedPageOwners } from '../entity/page-allocator';
 import type { Entity } from '../entity/types';
 import { emit } from '../hook/hook';
 import { hasIdentifier } from '../identifier/lookup';
-import { emitIdentifierRemoval, releaseIdentifierTrait } from '../identifier/ownership';
 import type { Identifier, IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { reconcileBatch } from '../query/reconciliation';
@@ -267,7 +266,7 @@ function emitNamedRemoval(
     if (isRelationPair(trait)) emitPairRemoval(ctx, entity, trait);
     else if (hasIdentifier(ctx, entity, trait)) {
       const instance = getTraitInstance(ctx.traitInstances, trait.identifier[$internal].trait);
-      if (instance !== undefined) emitIdentifierRemoval(instance, entity);
+      if (instance !== undefined) trait.identifier[$internal].emitRemoval(instance, entity);
     }
     return;
   }
@@ -290,7 +289,7 @@ function releaseNamedTrait(
     if (isRelationPair(trait)) releaseRelationPair(ctx, entity, trait, batch);
     else if (hasIdentifier(ctx, entity, trait)) {
       const instance = getTraitInstance(ctx.traitInstances, trait.identifier[$internal].trait);
-      if (instance !== undefined) releaseIdentifierTrait(ctx, entity, instance, batch);
+      if (instance !== undefined) trait.identifier[$internal].remove(ctx, entity, instance, batch);
     }
     return;
   }
@@ -309,9 +308,9 @@ function emitTraitRemoval(ctx: WorldContext, entity: Entity, instance: TraitInst
 
 /** Notify exactly one held trait, including the key or targets of a pair. */
 export function emitHeldRemoval(entity: Entity, instance: TraitInstance) {
-  const kind = instance.trait[$internal].kind;
-  if (kind === 'identifier') emitIdentifierRemoval(instance, entity);
-  else if (kind === 'relation') emitPairRemovals(instance, entity);
+  const context = instance.trait[$internal];
+  if (context.kind === 'identifier') context.identifier![$internal].emitRemoval(instance, entity);
+  else if (context.kind === 'relation') emitPairRemovals(instance, entity);
   else emit(instance.removeHook, entity);
 }
 
@@ -328,8 +327,9 @@ function releaseSpecialTrait(
   const trait = instance.trait;
   const traitCtx = trait[$internal];
   if (traitCtx.kind === 'machine') traitCtx.machine!.remove(ctx, entity, trait, batch);
-  else if (traitCtx.kind === 'identifier') releaseIdentifierTrait(ctx, entity, instance, batch);
-  else releaseRelationTargets(ctx, entity, trait, traitCtx.relation!, batch);
+  else if (traitCtx.kind === 'identifier') {
+    traitCtx.identifier![$internal].remove(ctx, entity, instance, batch);
+  } else releaseRelationTargets(ctx, entity, trait, traitCtx.relation!, batch);
 }
 
 /**

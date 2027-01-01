@@ -5,7 +5,6 @@ import { assertsEnabled } from '../build-flags';
 import { runHeldHooks } from '../command/batch';
 import { deferCommand, runRootCommand } from '../command/buffer';
 import { DESTROY_ENTITY } from '../command/ops';
-import { removeDyingIdentifier } from '../identifier/ownership';
 import { $internal } from '../internal';
 import { getWatchers } from '../query/archetypes';
 import { evictEntityFromQuery } from '../query/membership';
@@ -360,8 +359,9 @@ function removeDyingTraits(ctx: WorldContext, entity: Entity, dying: TraitInstan
       // The state precedes the marker. Each has its own position in the exit order.
       if (instance.machine === undefined) context.machine!.removeDying(ctx, entity, instance);
     } else {
-      if (context.kind === 'identifier') removeDyingIdentifier(ctx, entity, instance);
-      else removeDyingPairs(ctx, entity, instance);
+      if (context.kind === 'identifier') {
+        context.identifier![$internal].removeDying(ctx, entity, instance);
+      } else removeDyingPairs(ctx, entity, instance);
       continue;
     }
     if (

@@ -5,7 +5,6 @@ import { isEntityAlive } from '../entity/entity-index';
 import { getEntityId } from '../entity/handle';
 import { sharedPageOwners } from '../entity/page-allocator';
 import type { Entity } from '../entity/types';
-import { reserveIdentifier } from '../identifier/reservation';
 import { $internal } from '../internal';
 import { EMPTY_MASK_PAGE } from '../trait/mask-table';
 import { clearMembershipBit, dropEntityMembership, setMembershipBit } from '../trait/membership';
@@ -104,7 +103,7 @@ export function applyRemovePair(
 function addEntityPair(ctx: WorldContext, entity: Entity, relation: Relation<Trait>, target: Entity) {
   const relationCtx = relation[$internal];
   if (ctx.deferDepth !== 0) {
-    if (relationCtx.scopedIdentifiers !== undefined) reserveIdentifier(ctx, entity, relation(target));
+    relationCtx.scoping?.remember(ctx, entity, relation(target));
     deferCommand(ctx, ADD_PAIR, entity, relation, target);
     return;
   }
