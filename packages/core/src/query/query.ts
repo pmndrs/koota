@@ -66,10 +66,11 @@ export const $parameters = Symbol.for('parameters');
 export const $query = Symbol.for('queryRef');
 
 const MODIFIER_FACTOR = 100000;
-const RELATION_FACTOR = 10000000;
-const RELATION_OFFSET = 5000000;
-// Offset for target-query relation pairs so they don't collide with concrete target encodings.
-const RELATION_QUERY_OFFSET = 9000000;
+// A pair's key is negative, which no key of a trait or a modifier is. Each relation has a span of
+// keys of its own. The first are for targets, one for every handle read as an unsigned number,
+// where the handle no entity has stands for any target. Those after them are for target queries.
+const RELATION_SPAN = 2 ** 34;
+const TARGET_QUERY_OFFSET = 2 ** 32;
 
 // Reuse the numeric buffer to avoid allocating one per call.
 const sortBuf = new Float64Array(1024);
@@ -96,12 +97,12 @@ function hashModifierPair(pair: RelationPair, cursor: number): number {
 
   if (pair.targetQuery) {
     const subHash = hashTargetTerms(pair.targetQuery, cursor);
-    return relationId * RELATION_FACTOR + ensureQueryHashId(subHash) + RELATION_QUERY_OFFSET;
+    return -(relationId * RELATION_SPAN + TARGET_QUERY_OFFSET + ensureQueryHashId(subHash)) - 1;
   }
 
   const target = pair.target;
   const targetId = typeof target === 'number' ? target : -1;
-  return relationId * RELATION_FACTOR + targetId + RELATION_OFFSET;
+  return -(relationId * RELATION_SPAN + (targetId >>> 0)) - 1;
 }
 
 /** Keep each Or together when sorting query terms. Only the ordered key preserves projection order. */
@@ -162,13 +163,13 @@ export const createQueryHash = (
         // The recursive call only reads the filter array.
         const subHash = hashTargetTerms(param.targetQuery, cursor);
         sortBuf[cursor++] =
-          relationId * RELATION_FACTOR + ensureQueryHashId(subHash) + RELATION_QUERY_OFFSET;
+          -(relationId * RELATION_SPAN + TARGET_QUERY_OFFSET + ensureQueryHashId(subHash)) - 1;
         continue;
       }
 
       const target = param.target;
       const targetId = typeof target === 'number' ? target : -1;
-      sortBuf[cursor++] = relationId * RELATION_FACTOR + targetId + RELATION_OFFSET;
+      sortBuf[cursor++] = -(relationId * RELATION_SPAN + (targetId >>> 0)) - 1;
       continue;
     }
 
