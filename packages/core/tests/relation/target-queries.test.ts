@@ -109,7 +109,7 @@ describe('queries that name a relation target', () => {
     world.query(ChildOf(first), Position).add(Hidden);
     expect([placed, bare, other].map((entity) => entity.has(Hidden))).toEqual([true, false, false]);
 
-    world.query(ChildOf(first), Position).destroyAll();
+    world.query(ChildOf(first), Position).destroy('all');
     expect([placed, bare, other].map((entity) => entity.isAlive())).toEqual([false, true, true]);
   });
 

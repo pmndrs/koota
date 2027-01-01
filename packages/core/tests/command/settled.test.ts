@@ -24,7 +24,7 @@ it('settles once after nested removals and reads the remaining target', () => {
 
 it('settles after the entire destruction cascade', () => {
   const world = createWorld();
-  const ChildOf = relation({ autoDestroy: 'source' });
+  const ChildOf = relation({ autoDestroy: 'orphan' });
   const parent = world.spawn();
   const child = world.spawn(ChildOf(parent));
   const grandchild = world.spawn(ChildOf(child));
@@ -186,7 +186,7 @@ it('runs a callback that is waiting when its subscription ends', () => {
   const stop = entity.onChange(A, world.whenSettled(calls));
 
   world.defer(() => {
-    entity.changed(A);
+    entity.markChanged(A);
     stop();
     expect(calls).not.toHaveBeenCalled();
   });

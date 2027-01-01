@@ -55,5 +55,5 @@ export function buildNeighborGrid(world: World, radius: number) {
 
   grid.cells = cells;
   grid.radius = radius;
-  world.changed(NeighborGrid);
+  world.markChanged(NeighborGrid);
 }

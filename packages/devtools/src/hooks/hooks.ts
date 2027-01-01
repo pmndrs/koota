@@ -102,7 +102,7 @@ export function readHooked(world: World): Hooked[] {
       hooks: [
         { name: 'onEntitySpawn', count: ctx.entitySpawnSubscriptions.size },
         { name: 'onEntityDestroy', count: ctx.entityDestroySubscriptions.size },
-        { name: 'onTraitRegistered', count: ctx.traitRegisteredSubscriptions.size },
+        { name: 'onTraitRegister', count: ctx.traitRegisterSubscriptions.size },
       ].filter(isUsed),
     },
     ...readTraits(world)

@@ -120,7 +120,7 @@ Callback walks such as `each` already do this for you. See [changing the world i
 > [!NOTE]
 > `spawn`, `add`, `remove`, `upsert`, `destroy` and machine `enter` apply in call order when the outermost scope ends. Bulk query commands resolve their matches when they run. A command whose entity was destroyed earlier is dropped. If a command throws, the rest still apply and the first error is rethrown.
 
-A deferred `spawn` returns a reserved handle. Use it to build relationships or queue more commands. Until the spawn runs, the handle has no traits, `world.has(entity)` and `entity.isAlive()` return `false`, and queries and `world.entities` omit it. Pass initial values to `spawn` or use `upsert` because `set` and `changed` act immediately on existing traits.
+A deferred `spawn` returns a reserved handle. Use it to build relationships or queue more commands. Until the spawn runs, the handle has no traits, `world.has(entity)` and `entity.isAlive()` return `false`, and queries and `world.entities` omit it. Pass initial values to `spawn` or use `upsert` because `set` and `markChanged` act immediately on existing traits.
 
 ```js
 const parent = world.defer(() => {
@@ -212,8 +212,8 @@ world.id
 world.traits
 
 // Called for each trait the world registers from now on
-world.onTraitRegistered((trait) => {})
+world.onTraitRegister((trait) => {})
 ```
 
 > [!NOTE]
-> `world.traits` includes the backing traits of relations and identifiers. Reading one with `get` returns `undefined`. Read relation data with `entity.get(Link(target))` and identifier keys with `entity.targetFor(Name)`.
+> `world.traits` includes the backing traits of relations and identifiers. Reading one with `get` returns the key for an identifier and `undefined` for a relation, whose data is read with `entity.get(Link(target))`.

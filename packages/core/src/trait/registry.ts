@@ -128,10 +128,10 @@ export function registerTrait(ctx: WorldContext, trait: Trait): TraitInstance {
 
   traitCtx.onRegister?.(ctx, data);
 
-  if (ctx.traitRegisteredSubscriptions.size > 0) {
+  if (ctx.traitRegisterSubscriptions.size > 0) {
     beginDefer(ctx);
     try {
-      for (const sub of ctx.traitRegisteredSubscriptions) sub(trait);
+      for (const sub of ctx.traitRegisterSubscriptions) sub(trait);
     } finally {
       endDefer(ctx);
     }

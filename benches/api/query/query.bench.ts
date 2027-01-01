@@ -197,7 +197,7 @@ group(`query maintenance ${COUNT} @query @maintenance`, () => {
     world.destroy();
   });
 
-  bench('destroyAll on a query in 4 worlds', function* () {
+  bench("destroy('all') on a query in 4 worlds", function* () {
     warmTraits();
     const Expired = trait();
     // Each call gets fresh worlds, each with one entity that is not expired. Four of them keep
@@ -215,7 +215,7 @@ group(`query maintenance ${COUNT} @query @maintenance`, () => {
         scenes = Array.from({ length: 4 }, build);
       },
       step: () => {
-        for (let i = 0; i < scenes.length; i++) scenes[i].expired.destroyAll();
+        for (let i = 0; i < scenes.length; i++) scenes[i].expired.destroy('all');
       },
       after: () => {
         for (const scene of scenes) scene.world.destroy();

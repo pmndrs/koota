@@ -1,5 +1,5 @@
-import { useHas, useTarget } from '../src';
-import { createWorld, identifier, relation, trait, type Entity } from '@koota/core';
+import { useTarget } from '../src';
+import { createWorld, relation, trait, type Entity } from '@koota/core';
 import { render } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
@@ -23,28 +23,11 @@ describe('useTarget', () => {
     world = createWorld();
   });
 
-  it('follows identifier assignment, replacement and removal', () => {
-    const Name = identifier();
-    const subject = world.spawn(Name('alpha'));
-    expectTypeOf(() => useTarget(() => subject, Name).current).returns.toEqualTypeOf<
-      string | undefined
-    >();
-    expectTypeOf(() => useTarget(() => subject, relation()).current).returns.toEqualTypeOf<
-      Entity | undefined
-    >();
-    expectTypeOf(() => useHas(() => subject, Name('beta')).current).returns.toBeBoolean();
-    const { getByTestId } = renderSubject({ target: subject, relation: Name });
-    expect(getByTestId('value').textContent).toBe('alpha');
-    world.add(subject, Name('beta'));
-    flushSync();
-    expect(getByTestId('value').textContent).toBe('beta');
-    world.remove(subject, Name);
-    flushSync();
-    expect(getByTestId('value').textContent).toBe('undefined');
-  });
-
   it('reactively returns the target for an entity relation', () => {
     const Parent = relation({ exclusive: true });
+    expectTypeOf(() => useTarget(() => subject, Parent).current).returns.toEqualTypeOf<
+      Entity | undefined
+    >();
     const subject = world.spawn(Marker);
     const targetA = world.spawn(Marker);
     const targetB = world.spawn(Marker);

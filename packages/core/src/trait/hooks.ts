@@ -463,7 +463,7 @@ function resolveHookCallback(
   };
 }
 
-/** Backs onTraitRegistered. Reports every trait a world registers from now on. */
-export function subscribeTraitRegistered(ctx: WorldContext, callback: (trait: Trait) => void) {
-  return subscribeSet(ctx.traitRegisteredSubscriptions, callback);
+/** Backs onTraitRegister. Reports every trait a world registers from now on. */
+export function subscribeTraitRegister(ctx: WorldContext, callback: (trait: Trait) => void) {
+  return subscribeSet(ctx.traitRegisterSubscriptions, callback);
 }

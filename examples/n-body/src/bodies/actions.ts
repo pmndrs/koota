@@ -45,6 +45,6 @@ export const bodyActions = createActions((world) => {
   return {
     initialize: () => setCount(BODY_COUNT),
     setCount,
-    clear: () => world.query(Mass).destroyAll(),
+    clear: () => world.query(Mass).destroy('all'),
   };
 });

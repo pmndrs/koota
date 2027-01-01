@@ -77,17 +77,16 @@ export type ArchetypeHandle = {
 /**
  * Live view over the entities matching a query. It reflects later changes and holds no list of
  * its own. Walk it with each, count it with length, or call toArray for a list you own.
- * Deferred add, remove, destroy and destroyAll commands resolve matches once when each command
+ * Deferred add, remove and destroy commands resolve matches once when each command
  * runs.
  */
 export interface QueryView<T extends QueryParameter[] = QueryParameter[]> extends EntityView<T> {
   /**
-   * Destroys up to count entities in the query, respecting defer scopes. Which ones is not
-   * promised. They are the cheapest to destroy, taken from the end.
+   * Destroys every entity in the query with 'all', or up to count of them, respecting defer
+   * scopes. Which ones a count takes is not promised. They are the cheapest to destroy, taken
+   * from the end.
    */
-  destroy(count: number): void;
-  /** Destroys the entities in the query, respecting defer scopes. */
-  destroyAll(): void;
+  destroy(count: number | 'all'): void;
   /**
    * Adds the traits to every entity in the query, respecting defer scopes. A value is given to
    * each entity that gains its trait, and an entity that already holds the trait keeps its own.

@@ -106,7 +106,7 @@ const atRisk = world.query(ChildOf(LowHealth))
 > - The predicate must be pure. It returns a boolean and reads only the value it is given and fixed inputs.
 > - `Where` takes a trait with data, not a tag, relation or identifier.
 > - It cannot go inside `Not` or a tracking modifier, so negate the predicate instead.
-> - Writes that `each` detects update the matches when the walk finishes, not row by row. A write to a column from `tables()` or a nested mutation updates nothing until you call `entity.changed(Trait)`.
+> - Writes that `each` detects update the matches when the walk finishes, not row by row. A write to a column from `tables()` or a nested mutation updates nothing until you call `entity.markChanged(Trait)`.
 
 ## Global
 

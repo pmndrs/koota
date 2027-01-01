@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createWorld, relation, trait, type Entity } from '../../src';
 import { members } from '../utils/members';
 
-describe('destroyAll', () => {
+describe("destroy('all')", () => {
   it('destroys only the matches and updates overlapping views without disturbing an open iterator', () => {
     const world = createWorld();
     const Expired = trait();
@@ -17,7 +17,7 @@ describe('destroyAll', () => {
     const second = world.spawn(Visible);
     const iterator = visible[Symbol.iterator]();
 
-    expired.destroyAll();
+    expired.destroy('all');
 
     expect(matches.every((entity) => !world.has(entity))).toBe(true);
     expect(expired).toHaveLength(0);
@@ -29,7 +29,7 @@ describe('destroyAll', () => {
   it('resolves matches in view order at execution and cascades to dependents', () => {
     const world = createWorld();
     const Rank = trait({ value: 0 });
-    const ChildOf = relation({ autoDestroy: 'source' });
+    const ChildOf = relation({ autoDestroy: 'orphan' });
     const second = world.spawn(Rank({ value: 2 }));
     const first = world.spawn(Rank({ value: 1 }));
     const child = world.spawn(ChildOf(first));
@@ -43,7 +43,7 @@ describe('destroyAll', () => {
 
     world.defer(() => {
       added.add(Rank);
-      ranked.destroyAll();
+      ranked.destroy('all');
       expect(removed).toEqual([]);
     });
 
@@ -60,7 +60,7 @@ describe('destroyAll', () => {
     const burning = world.query(Burning);
     for (let i = 0; i < 4; i++) world.spawn(Enemy, Burning);
 
-    world.query(Enemy).destroyAll();
+    world.query(Enemy).destroy('all');
     const spawned = Array.from({ length: 4 }, () => world.spawn(Enemy));
 
     expect(spawned.some((entity) => entity.has(Burning))).toBe(false);

@@ -69,7 +69,7 @@ entity.get(Position, position)
 
 ## Relations and identifiers
 
-An entity can point at other entities with [relations](../advanced/relations.md) and carry keys with [identifiers](../advanced/identifiers.md). Both are read with `targetFor` and `targetsFor`.
+An entity can point at other entities with [relations](../advanced/relations.md) and carry keys with [identifiers](../advanced/identifiers.md). Targets are read with `targetFor` and `targetsFor`, and a key with `get`.
 
 ```js
 // The first target of a relation, or undefined
@@ -79,7 +79,7 @@ const parent = entity.targetFor(ChildOf)
 const items = entity.targetsFor(Contains)
 
 // The key of an identifier, or undefined
-const name = entity.targetFor(Name)
+const name = entity.get(Name)
 ```
 
 ## Lifetime
@@ -129,7 +129,7 @@ world.has(entity, Position)
 world.get(entity, Position)
 world.set(entity, Position, { x: 10, y: 10 })
 world.upsert(entity, Position, { x: 10 })
-world.changed(entity, Position)
+world.markChanged(entity, Position)
 world.targetFor(entity, Contains)
 world.targetsFor(entity, Contains)
 world.destroy(entity)

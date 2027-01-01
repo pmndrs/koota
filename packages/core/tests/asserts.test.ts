@@ -26,7 +26,7 @@ describe('Assertions', () => {
       () => entity.has(Link(target)),
       () => entity.targetFor(Link),
       () => entity.targetsFor(Link),
-      () => entity.targetFor(Name),
+      () => entity.get(Name),
     ];
     entity.destroy();
 
@@ -61,7 +61,7 @@ describe('Assertions', () => {
     const entity = world.spawn();
     const callback = vi.fn();
     world.onChange(Position, callback);
-    expect(() => entity.changed(Position)).toThrow(/\[TRAIT_PRESENT\]/);
+    expect(() => entity.markChanged(Position)).toThrow(/\[TRAIT_PRESENT\]/);
     expect(callback).not.toHaveBeenCalled();
     expect(entity.get(Position)).toBeUndefined();
     expect(entity.has(Position)).toBe(false);

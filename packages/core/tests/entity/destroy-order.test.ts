@@ -117,7 +117,7 @@ describe.each([
     world.destroy();
   });
 
-  it.each(['source', 'target'] as const)(
+  it.each(['orphan', 'target'] as const)(
     'visits %s cascades in relation definition order and siblings newest first',
     (autoDestroy) => {
       const A = relation({ autoDestroy });
@@ -129,7 +129,7 @@ describe.each([
         const left = world.spawn();
         const right = world.spawn();
         const newer = world.spawn();
-        if (autoDestroy === 'source') {
+        if (autoDestroy === 'orphan') {
           world.add(left, A(parent));
           world.add(right, B(parent));
           world.add(newer, A(parent));
@@ -140,7 +140,7 @@ describe.each([
         world.onEntityDestroy((entity) => order.push(entity));
         world.destroy(parent);
         expect(order).toEqual(
-          autoDestroy === 'source' ? [newer, left, right, parent] : [parent, newer, left, right]
+          autoDestroy === 'orphan' ? [newer, left, right, parent] : [parent, newer, left, right]
         );
         world.destroy();
       }

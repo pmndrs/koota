@@ -59,20 +59,14 @@ function createRelation<S extends RelationStore = Record<string, never>>(
   ) as unknown as Trait<RelationRecord<S>>;
   const traitCtx = relationTrait[$internal];
 
-  let autoDestroy: 'source' | 'target' | false = false;
-  if (definition?.autoDestroy === 'orphan' || definition?.autoDestroy === 'source') {
-    autoDestroy = 'source';
-  } else if (definition?.autoDestroy === 'target') {
-    autoDestroy = 'target';
-  }
-
+  const autoDestroy = definition?.autoDestroy ?? false;
   const relationCtx = {
     trait: relationTrait,
     exclusive: definition?.exclusive ?? false,
     sharedTargets: undefined,
     sharedTargetPageCount: 0,
     autoDestroy,
-    ordersSources: autoDestroy === 'source',
+    ordersSources: autoDestroy === 'orphan',
     scopedIdentifiers: undefined,
     records: undefined,
   };

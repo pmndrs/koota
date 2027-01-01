@@ -29,6 +29,7 @@ it('has the systems of a dev server tell what their code does to traits', async 
       export const enemyActions = createActions((world) => ({
         spawn: (target) => world.spawn(Shield({ amount: 5 }), Targeting(target)),
         calm: (enemy) => enemy.remove(Targeting('*')),
+        crack: (enemy) => enemy.markChanged(Shield),
       }))
     `,
     'systems.ts': `
@@ -106,6 +107,7 @@ it('has the systems of a dev server tell what their code does to traits', async 
     expect(tell(systems.fill)()).toEqual({ calls: [enemyActions, [enemyActions, 'spawn']] });
     expect(tell(enemyActions).spawn()).toMatchObject({ adds: [Shield, Targeting] });
     expect(tell(enemyActions).calm()).toMatchObject({ removes: [Targeting] });
+    expect(tell(enemyActions).crack()).toMatchObject({ sets: [Shield] });
     // A module loads whatever becomes of its functions.
     expect(await runner.import('/odd.ts')).toHaveProperty('toggle');
   } finally {

@@ -43,13 +43,12 @@ export /* @inline */ function setTrait(
   ctx: WorldContext,
   entity: Entity,
   trait: Trait | RelationPair,
-  value: any,
-  triggerChanged?: boolean
+  value: any
 ) {
   if (typeof trait !== 'function') {
-    return setRelationPairRecord(ctx, entity, trait, value, triggerChanged);
+    return setRelationPairRecord(ctx, entity, trait, value);
   }
-  return setTraitRecord(ctx, entity, trait, value, triggerChanged);
+  return setTraitRecord(ctx, entity, trait, value);
 }
 
 export /* @inline */ function getTrait(
@@ -88,8 +87,7 @@ export /* @inline */ function setTraitRecord(
   ctx: WorldContext,
   entity: Entity,
   trait: Trait,
-  value: any,
-  triggerChanged?: boolean
+  value: any
 ) {
   /* @cold */ if (assertsEnabled) assertSetTrait(ctx, entity, trait);
   const data = getTraitInstance(ctx.traitInstances, trait)!;
@@ -99,7 +97,7 @@ export /* @inline */ function setTraitRecord(
   }
   data.set(ctx, eid, data.store, value);
   data.version++;
-  if (triggerChanged !== false && data.watched) {
+  if (data.watched) {
     notifyChangeSubscribers(ctx, entity, data, undefined);
   }
 }

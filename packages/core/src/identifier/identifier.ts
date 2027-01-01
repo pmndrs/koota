@@ -1,6 +1,6 @@
 import { $internal } from '../internal';
 import { createTraitDefinition, pairTraitAccessors } from '../trait/trait';
-import type { TraitInstance } from '../trait/types';
+import type { Trait, TraitInstance } from '../trait/types';
 import type { WorldContext } from '../world/types';
 import { isIdentifierQuiet, releaseIdentifier } from './ownership';
 import type { Identifier, IdentifierKey, IdentifierOptions, IdentifierPair } from './types';
@@ -42,7 +42,12 @@ export function defineIdentifier<K extends IdentifierKey>(
   if (scope !== undefined && !scope[$internal].exclusive) {
     throw new Error('Koota: [IDENTIFIER_SCOPE] A scoping relation must be exclusive.');
   }
-  const backing = createTraitDefinition({}, 'identifier', pairTraitAccessors);
+  const backing: Trait = createTraitDefinition({}, 'identifier', {
+    ...pairTraitAccessors,
+    // An identifier shares the id of its backing trait, so get reads the key as the trait's value.
+    get: (ctx, eid) =>
+      ctx.traitInstances[backing.id]!.identifier!.targets[eid >>> 10]?.[eid & 1023] as never,
+  });
   const Identifier = Object.assign(
     (target: K): IdentifierPair<K> => {
       if (typeof target !== 'string' && (typeof target !== 'number' || !Number.isFinite(target))) {

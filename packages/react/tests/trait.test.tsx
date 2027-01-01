@@ -225,7 +225,7 @@ describe('useTrait', () => {
     expect(position).toBeUndefined();
   });
 
-  it('re-renders when entity.changed() is called on an AoS trait', async () => {
+  it('re-renders when entity.markChanged() is called on an AoS trait', async () => {
     class Counter {
       value = 0;
       increment() {
@@ -240,7 +240,7 @@ describe('useTrait', () => {
     let renderCount = 0;
     let counter: Counter | undefined;
 
-    // Should re-render when the entity.changed() is called on an AoS trait
+    // Should re-render when the entity.markChanged() is called on an AoS trait
     function Test() {
       renderCount++;
       counter = useTrait(entity, CounterTrait);
@@ -260,10 +260,10 @@ describe('useTrait', () => {
     const initialRenderCount = renderCount;
     expect(counter?.value).toBe(0);
 
-    // Increment the counter and call entity.changed() to trigger a re-render
+    // Increment the counter and call entity.markChanged() to trigger a re-render
     await act(async () => {
       counter?.increment();
-      world.changed(entity, CounterTrait);
+      world.markChanged(entity, CounterTrait);
     });
 
     expect(counter?.value).toBe(1);
@@ -388,7 +388,7 @@ describe('useTrait', () => {
       const value = useTrait(entity, Atomic);
       useLayoutEffect(() => {
         world.get(entity, Atomic)!.position.x = 10;
-        world.changed(entity, Atomic);
+        world.markChanged(entity, Atomic);
       }, []);
       return <span>{value?.position.x}</span>;
     }

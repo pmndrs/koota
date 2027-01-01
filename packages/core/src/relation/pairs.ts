@@ -499,11 +499,10 @@ export function setRelationPairRecord(
   ctx: WorldContext,
   entity: Entity,
   pair: RelationPair,
-  value: any,
-  triggerChanged?: boolean
+  value: any
 ) {
   if (assertsEnabled) {
-    setRelationPairRecordWithAsserts(ctx, entity, pair, value, triggerChanged);
+    setRelationPairRecordWithAsserts(ctx, entity, pair, value);
   } else {
     const relation = pair.relation as Relation<Trait>;
     const target = pair.target;
@@ -512,7 +511,7 @@ export function setRelationPairRecord(
       value = value(getPairRecord(ctx, entity, relation, target));
     }
     setPairRecord(ctx, entity, relation, target, value);
-    if (triggerChanged !== false) notifyPairChanged(ctx, entity, relation[$internal].trait, target);
+    notifyPairChanged(ctx, entity, relation[$internal].trait, target);
   }
 }
 
@@ -520,8 +519,7 @@ export function setRelationPairRecordWithAsserts(
   ctx: WorldContext,
   entity: Entity,
   pair: RelationPair,
-  value: any,
-  triggerChanged?: boolean
+  value: any
 ) {
   assertEntityAllocated(ctx, entity);
   const relation = pair.relation as Relation<Trait>;
@@ -549,7 +547,7 @@ export function setRelationPairRecordWithAsserts(
   }
 
   setPairRecordAt(ctx, entity, relation, targetIndex, value);
-  if (triggerChanged !== false) notifyPairChanged(ctx, entity, relation[$internal].trait, target);
+  notifyPairChanged(ctx, entity, relation[$internal].trait, target);
 }
 
 export /* @inline */ function assertRelationTarget(

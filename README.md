@@ -150,7 +150,7 @@ import { useActions } from 'koota/react'
 
 const actions = createActions((world) => ({
   spawnShip: (position) => world.spawn(Position(position), Velocity),
-  destroyAllShips: () => world.query(Position, Velocity).destroyAll(),
+  destroyAllShips: () => world.query(Position, Velocity).destroy('all'),
 }))
 
 function DoomButton() {
@@ -194,7 +194,7 @@ useEffect(() => {
 
   const actions = createActions((world) => ({
     spawnShip: (position) => world.spawn(Position(position), Velocity),
-    destroyAllShips: () => world.query(Position, Velocity).destroyAll(),
+    destroyAllShips: () => world.query(Position, Velocity).destroy('all'),
   }))
 
   const { spawnShip, destroyAllShips } = useActions(actions)
@@ -362,10 +362,10 @@ A relation without a store has no record, so `get` returns `undefined` for its p
 
 Relations can automatically destroy related entities when their counterpart is destroyed using the `autoDestroy` option.
 
-**Destroy orphans.** When a target is destroyed, destroy all sources pointing to it. This is commonly used for hierarchies when you want to clean up any detached graphs. It can be enabled with the `'orphan'` or `'source'` option.
+**Destroy orphans.** When a target is destroyed, destroy all sources pointing to it. This is commonly used for hierarchies when you want to clean up any detached graphs. It can be enabled with the `'orphan'` option.
 
 ```js
-const ChildOf = relation({ autoDestroy: 'orphan' }) // Or 'source'
+const ChildOf = relation({ autoDestroy: 'orphan' })
 
 const parent = world.spawn()
 const child = world.spawn(ChildOf(parent))
@@ -633,7 +633,7 @@ const WireId = identifier<number>()
 
 const player = world.spawn(Name('kris'), WireId(123), Position)
 world.lookup(Name('kris')) // player, or undefined if absent
-player.targetFor(Name) // 'kris'
+player.get(Name) // 'kris'
 player.has(WireId(123)) // true
 
 player.add(WireId(456)) // Replaces the key
@@ -964,7 +964,7 @@ Koota allows you to subscribe to add, remove, and change events for specific tra
 
 - `onAdd` triggers when `entity.add()` is called after the initial value has been set on the trait.
 - `onRemove` triggers when `entity.remove()` is called or the entity is destroyed, but before any data has been removed.
-- `onChange` triggers after a trait is added (including spawn), written with `entity.set()` or `entity.upsert()`, or flagged with `entity.changed()`. It also reports writes detected by `.each()`.
+- `onChange` triggers after a trait is added (including spawn), written with `entity.set()` or `entity.upsert()`, or marked with `entity.markChanged()`. It also reports writes detected by `.each()`.
 
 Subscriptions only report future events. `Changed` queries also include current matches on their first run.
 
@@ -1213,7 +1213,7 @@ for (const { table } of world.query(Position, Velocity).select(Position).tables(
 
 ### Batch operations
 
-Use `add`, `remove` or `destroyAll` to change every match in one call, or `destroy` to take a number of them.
+Use `add`, `remove` or `destroy` to change the matches in one call. `destroy` takes `'all'` or a number of them.
 
 ```js
 // Add missing traits. Enemies that already have Health keep their current value
@@ -1223,7 +1223,7 @@ world.query(IsEnemy).add(Health({ current: 50 }), IsHostile)
 world.query(IsBurning).remove(IsBurning)
 
 // Removal hooks and relation cascades still run
-world.query(IsDead).destroyAll()
+world.query(IsDead).destroy('all')
 
 // Destroy 100 of the particles. Which ones is not promised
 world.query(IsParticle).destroy(100)
@@ -1584,8 +1584,8 @@ const unsub = world.onExit([Position, Velocity], (entity) => {})
 const unsub = world.onEntitySpawn((entity) => {})
 const unsub = world.onEntityDestroy((entity) => {})
 
-// Or trait registratoin if you are doing tooling
-const unsub = world.onTraitRegistered((trait) => {})
+// Or trait registration if you are doing tooling
+const unsub = world.onTraitRegister((trait) => {})
 
 // An array of all entities alive in the world, including non-queryable entities
 // This is a copy so editing it won't do anything!
@@ -1637,6 +1637,9 @@ const position = entity.get(Position)
 // Fills a record you own instead of allocating one, such as one from record(Position)
 // Return the record, or undefined if the entity does not have the trait
 entity.get(Position, position)
+// Gets the entity's key for an identifier
+// Return string | number | undefined
+const name = entity.get(Name)
 
 // Sets the trait and triggers a change event
 // With assertions enabled, throws if the entity does not have the trait
@@ -1667,10 +1670,6 @@ const id = entity.id()
 // Return number
 const generation = entity.generation()
 
-// Get the entity's key for an identifier
-// Return string | number | undefined
-const name = entity.targetFor(Name)
-
 // Destroys the entity making its number no longer valid
 entity.destroy()
 ```
@@ -1692,7 +1691,7 @@ world.has(entity, Position)
 world.get(entity, Position)
 world.set(entity, Position, { x: 10, y: 10 })
 world.upsert(entity, Position, { x: 10 })
-world.changed(entity, Position)
+world.markChanged(entity, Position)
 world.targetFor(entity, Contains)
 world.targetsFor(entity, Contains)
 world.destroy(entity)
@@ -1980,7 +1979,7 @@ const cells = grid.get(Cells)
 const width = 64
 cells.resize(width * width)
 cells.columns.heat[5 * width + 3] = 1 // Cell (3, 5)
-grid.changed(Cells) // Notify subscribers after writing
+grid.markChanged(Cells) // Notify subscribers after writing
 ```
 
 A query for `Cells` visits grids. Use an entity per cell when cells need their own traits, relations or events.

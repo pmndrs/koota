@@ -104,7 +104,7 @@ it('reads a record again through its entity inside a walk', async () => {
   world.destroy();
 });
 
-it('retains immediate set notifications, including unchanged values and silent writes', async () => {
+it('retains immediate set notifications, including unchanged values', async () => {
   const source = `
     import {trait,system} from 'koota'
     export const P=trait({x:1,y:9}).setStorage('table'), V=trait({x:2})
@@ -112,7 +112,7 @@ it('retains immediate set notifications, including unchanged values and silent w
       world.query(P,V).forEach((e,i)=>{
         e.set(P,{x:e.get(P).x + e.get(V).x + i})
         e.set(P,{x:e.get(P).x})
-        e.set(P,{x:0},false)
+        e.set(P,{x:0})
       })
       world.query(P).forEach(e=>e.set(P,{x:e.get(P).x+1}))
     })
@@ -125,7 +125,7 @@ it('retains immediate set notifications, including unchanged values and silent w
     const events: unknown[] = [];
     world.onChange(app.P, (e) => events.push(e.get(app.P)));
     app.move(world);
-    expect(events).toEqual([3, 3, 4, 4, 1, 1].map((x) => ({ x, y: 9 })));
+    expect(events).toEqual([3, 3, 0, 4, 4, 0, 1, 1].map((x) => ({ x, y: 9 })));
     expect(first.get(app.P)).toEqual(second.get(app.P));
     world.destroy();
   }

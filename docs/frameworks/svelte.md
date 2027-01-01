@@ -40,7 +40,7 @@ Use actions to safely modify Koota from inside of Svelte in either effects or ev
 
   const actions = createActions((world) => ({
     spawnShip: (position) => world.spawn(Position(position), Velocity),
-    destroyAllShips: () => world.query(Position, Velocity).destroyAll(),
+    destroyAllShips: () => world.query(Position, Velocity).destroy('all'),
   }))
 
   const { spawnShip, destroyAllShips } = useActions(actions)
@@ -155,6 +155,7 @@ The target is always a getter. The trait or relation pair can be passed directly
 > [!NOTE]
 >
 > - Tags and relations without a store have no record, so the result is always `undefined`. Use `useTag` or `useHas` to observe presence.
+> - For an [identifier](../advanced/identifiers.md), `useTrait(() => entity, Name).current` is the key.
 > - For an [ordered relation](../advanced/relations.md#ordered-relations), `useTrait(() => parent, OrderedChildren).current` is a `readonly Entity[]` in relation order.
 
 A nullish target is useful when combining `useTrait` with `useQueryFirst`.
@@ -267,7 +268,7 @@ Unlike `useTrait`, the target getter must return an entity or world. It cannot r
 
 ## `useTarget`
 
-Observes a relation or identifier on an entity or world. `current` is the first target entity for a relation or the key for an identifier. It is `undefined` when there is none or the source is nullish.
+Observes a relation on an entity or world. `current` is its first target entity, or `undefined` when there is none or the source is nullish.
 
 ```xml
 <script>
@@ -282,10 +283,6 @@ Observes a relation or identifier on an entity or world. `current` is the first 
 {:else}
   <div>No parent</div>
 {/if}
-```
-
-```ts
-const name = useTarget(() => entity, Name) // current is string | undefined
 ```
 
 ## `useTargets`

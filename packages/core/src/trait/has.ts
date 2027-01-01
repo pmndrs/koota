@@ -5,20 +5,15 @@ import { compileFunction } from '../compile-function';
 import { assertEntityAllocated } from '../entity/entity-index';
 import { ENTITY_ID_MASK, getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
-import { isIdentifier, isIdentifierPair } from '../identifier/identifier';
-import { getIdentifierTarget, hasIdentifier } from '../identifier/lookup';
+import { isIdentifierPair } from '../identifier/identifier';
+import { hasIdentifier } from '../identifier/lookup';
 import type { Identifier, IdentifierPair } from '../identifier/types';
 import { $held, $internal, $movedSparse } from '../internal';
 import { resolveTargetQuery } from '../query/query';
 import { ensureQueryInstance } from '../query/registry';
 import { holdsEntity } from '../query/sources';
-import {
-  getFirstRelationTarget,
-  getRelationTargets,
-  hasRelationPair,
-  hasRelationTargetInSet,
-} from '../relation/targets';
-import type { Relation, RelationPair } from '../relation/types';
+import { hasRelationPair, hasRelationTargetInSet } from '../relation/targets';
+import type { RelationPair } from '../relation/types';
 import type { EntityAccess } from '../storage/types';
 import type { WorldContext } from '../world/types';
 import { hasTraitMembership } from './membership';
@@ -88,29 +83,6 @@ export function createTraitCheck(trait: Trait): (entity: Entity) => boolean {
       return held[readArchetypeId(rows, entity & ${ENTITY_ID_MASK})] === true;
     };`
   )(trait, $held, $movedSparse, readArchetypeId, sharedRows, hasSparseTrait);
-}
-
-/** The key an identifier gives the entity, or the first target of a relation. */
-export /* @inline */ function getTraitTarget(
-  ctx: WorldContext,
-  entity: Entity,
-  relation: Relation<any> | Identifier
-) {
-  if (isIdentifier(relation)) return getIdentifierTarget(ctx, entity, relation);
-  return getFirstRelationTarget(ctx, relation, entity);
-}
-
-/** Every target of a relation, or the one key of an identifier as a list. */
-export /* @inline */ function getTraitTargets(
-  ctx: WorldContext,
-  entity: Entity,
-  relation: Relation<any> | Identifier
-) {
-  if (isIdentifier(relation)) {
-    const target = getIdentifierTarget(ctx, entity, relation);
-    return target === undefined ? [] : [target];
-  }
-  return getRelationTargets(ctx, relation, entity);
 }
 
 /**

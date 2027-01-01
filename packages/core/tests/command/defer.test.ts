@@ -71,7 +71,7 @@ describe('deferred structural changes', () => {
     world.destroy();
   });
 
-  it.each(['set', 'upsert', 'changed'] as const)(
+  it.each(['set', 'upsert', 'markChanged'] as const)(
     'defers Changed query callback edits until every %s notification completes',
     (operation) => {
       const world = createWorld();
@@ -91,12 +91,12 @@ describe('deferred structural changes', () => {
       });
       entity.onChange(Position, () => {
         events.push('change');
-        expect(entity.get(Position)?.x).toBe(operation === 'changed' ? 0 : 7);
+        expect(entity.get(Position)?.x).toBe(operation === 'markChanged' ? 0 : 7);
       });
       world.query(First(Position));
       world.query(Second(Position));
 
-      if (operation === 'changed') entity.changed(Position);
+      if (operation === 'markChanged') entity.markChanged(Position);
       else entity[operation](Position, { x: 7 });
 
       expect(events).toEqual(['first', 'second', 'change']);

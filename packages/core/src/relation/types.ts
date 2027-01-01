@@ -118,7 +118,7 @@ export type Relation<T extends Trait = Trait, Exclusive extends boolean = boolea
     /** Forward target pages of worlds that share entity ids. */
     sharedTargets: RelationTargetPages | undefined;
     sharedTargetPageCount: number;
-    autoDestroy: 'source' | 'target' | false;
+    autoDestroy: 'orphan' | 'target' | false;
     /**
      * Whether the order of the sources of a target shows. A cascade destroys the newest first and an
      * ordered trait collects them as they came. Worlds then list them from the first pair. Those of
@@ -148,7 +148,7 @@ export type RelationRecord<S extends RelationStore> = S extends readonly [infer 
 
 export type RelationDefinition<S extends RelationStore> = {
   exclusive?: boolean;
-  autoDestroy?: 'orphan' | 'source' | 'target';
+  autoDestroy?: 'orphan' | 'target';
   store?: S & (S extends readonly [infer R] ? readonly [CheckTuples<R>] : CheckTuples<S>);
 };
 

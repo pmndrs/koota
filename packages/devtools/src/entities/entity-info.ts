@@ -20,7 +20,7 @@ function getEntityName(world: World, entity: Entity): string | undefined {
   for (const trait of world.traits) {
     const { identifier } = trait[$internal];
     if (identifier === undefined || trait.id > first) continue;
-    const key: IdentifierKey | undefined = world.targetFor(entity, identifier);
+    const key: IdentifierKey | undefined = world.get(entity, identifier);
     if (typeof key !== 'string' || key === '') continue;
     name = key;
     first = trait.id;

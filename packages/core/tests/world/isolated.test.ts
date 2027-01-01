@@ -108,7 +108,7 @@ describe('World-first entities', () => {
     expect(world.targetFor(child, ChildOf)).toBe(parent);
     expect(world.targetsFor(child, ChildOf)).toEqual([parent]);
     expect(world.has(child, ChildOf(parent))).toBe(true);
-    expect(world.targetFor(parent, Name)).toBe('root');
+    expect(world.get(parent, Name)).toBe('root');
     expect(world.query(ChildOf(parent)).toArray()).toEqual([child]);
 
     world.destroy(parent);
@@ -132,7 +132,7 @@ describe('World-first entities', () => {
     expect(onWorld).toHaveBeenCalledTimes(2);
 
     unsubscribe();
-    world.changed(watched, Position);
+    world.markChanged(watched, Position);
     expect(onEntity).toHaveBeenCalledTimes(1);
     expect(onWorld).toHaveBeenCalledTimes(3);
   });

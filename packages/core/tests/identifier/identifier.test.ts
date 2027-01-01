@@ -38,10 +38,9 @@ describe('Identifiers', () => {
     expect(world.lookup(WireId(123))).toBe(player);
     expect(player.has(Name('kris'))).toBe(true);
     expect(player.has(WireId(123))).toBe(true);
-    expect(player.targetFor(Name)).toBe('kris');
-    expect(player.targetsFor(WireId)).toEqual([123]);
-    expectTypeOf(player.targetFor(Name)).toEqualTypeOf<string | undefined>();
-    expectTypeOf(player.targetFor(WireId)).toEqualTypeOf<number | undefined>();
+    expect(player.get(Name)).toBe('kris');
+    expectTypeOf(player.get(Name)).toEqualTypeOf<string | undefined>();
+    expectTypeOf(player.get(WireId)).toEqualTypeOf<number | undefined>();
     expectTypeOf(world.lookup(WireId(123))).toEqualTypeOf<Entity | undefined>();
     world.query(Name('kris'), WireId(123), Position, Self).each((position, entity) => {
       expectTypeOf(position).toEqualTypeOf<{ x: number }>();
@@ -149,14 +148,14 @@ describe('Identifiers', () => {
     player.onRemove(WireId(1), () => {
       expect(world.lookup(WireId(1))).toBeUndefined();
       expect(world.lookup(WireId(2))).toBe(player);
-      expect(player.targetFor(WireId)).toBe(2);
+      expect(player.get(WireId)).toBe(2);
     });
     player.add(WireId(2));
     expect(removed.mock.calls).toEqual([[player, 1]]);
     expect(added.mock.calls).toEqual([[player, 2]]);
     expect(changed.mock.calls).toEqual([[player, 2]]);
     expect(world.lookup(Name('kris'))).toBe(player);
-    expect(world.spawn(WireId(1)).targetFor(WireId)).toBe(1);
+    expect(world.spawn(WireId(1)).get(WireId)).toBe(1);
   });
 
   it('refuses collisions without changing mappings, queries or events', () => {
@@ -173,7 +172,7 @@ describe('Identifiers', () => {
     expect(() => unassigned.add(WireId(1))).toThrow(/IDENTIFIER_TAKEN/);
     expect(world.lookup(WireId(1))).toBe(owner);
     expect(world.lookup(WireId(2))).toBe(challenger);
-    expect(challenger.targetFor(WireId)).toBe(2);
+    expect(challenger.get(WireId)).toBe(2);
     expect(unassigned.has(WireId)).toBe(false);
     expect(world.query(definition).toArray()).toEqual([challenger]);
     expect(changed).not.toHaveBeenCalled();
@@ -185,8 +184,7 @@ describe('Identifiers', () => {
     player.remove(WireId(2));
     expect(world.query(definition).toArray()).toEqual([player]);
     player.remove(WireId(1));
-    expect(player.targetFor(WireId)).toBeUndefined();
-    expect(player.targetsFor(WireId)).toEqual([]);
+    expect(player.get(WireId)).toBeUndefined();
     expect(world.lookup(Name('kris'))).toBe(player);
     player.add(WireId(1));
     player.destroy();
@@ -449,11 +447,10 @@ describe('Identifiers', () => {
       expect(members(world.query(DisplayName('kris')))).toEqual(members([first, second]));
       const matches = world.lookupAll(DisplayName('kris'));
       expectTypeOf(matches).toEqualTypeOf<Entity[]>();
-      expectTypeOf(second.targetFor(DisplayName)).toEqualTypeOf<string | undefined>();
+      expectTypeOf(second.get(DisplayName)).toEqualTypeOf<string | undefined>();
       expect(matches).toEqual([first, second]);
       expect(world.lookup(DisplayName('kris'))).toBe(first);
       expect(second.has(DisplayName('kris'))).toBe(true);
-      expect(second.targetsFor(DisplayName)).toEqual(['kris']);
 
       const changed = vi.fn();
       second.onChange(DisplayName, changed);
@@ -461,7 +458,7 @@ describe('Identifiers', () => {
       expect(changed).not.toHaveBeenCalled();
       second.add(DisplayName('sam'));
       expect(changed.mock.calls).toEqual([[second, 'sam']]);
-      expect(second.targetFor(DisplayName)).toBe('sam');
+      expect(second.get(DisplayName)).toBe('sam');
       expect(world.lookupAll(DisplayName('kris'))).toEqual([first]);
       expect(world.lookupAll(DisplayName('sam'))).toEqual([second]);
       expect(matches).toEqual([first, second]);

@@ -248,7 +248,7 @@ const cells = grid.get(Cells)
 const width = 64
 cells.resize(width * width)
 cells.columns.heat[5 * width + 3] = 1 // Cell (3, 5)
-grid.changed(Cells) // Notify subscribers after writing
+grid.markChanged(Cells) // Notify subscribers after writing
 ```
 
 A query for `Cells` visits grids. Use an entity per cell when cells need their own traits, relations or events.
@@ -277,7 +277,7 @@ const grid = world.spawn(Cells)
 const cells = grid.get(Cells)!
 cells.resize(64 * 64)
 clear(cells)
-grid.changed(Cells)
+grid.markChanged(Cells)
 ```
 
 ## Storage

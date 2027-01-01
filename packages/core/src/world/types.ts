@@ -191,7 +191,7 @@ export type WorldContext = {
   relocateQueries: typeof relocateQueries;
   entitySpawnSubscriptions: Set<(entity: Entity) => void>;
   entityDestroySubscriptions: Set<(entity: Entity) => void>;
-  traitRegisteredSubscriptions: Set<(trait: Trait) => void>;
+  traitRegisterSubscriptions: Set<(trait: Trait) => void>;
 };
 
 /** A trait event subscription. With an entity first it only fires for that entity. */
@@ -234,6 +234,8 @@ export type World = {
     entity: Entity,
     trait: T
   ): TraitRecord<ExtractSchema<T>> | undefined;
+  /** Reads the entity's key. */
+  get<K extends IdentifierKey>(entity: Entity, identifier: Identifier<K>): K | undefined;
   /** Fills out in place and returns it, without allocating. */
   get<T extends Trait | RelationPair, O extends TraitOut<T>>(
     entity: Entity,
@@ -241,19 +243,18 @@ export type World = {
     out: O
   ): O | undefined;
   get<T extends Trait>(trait: T): TraitRecord<ExtractSchema<T>> | undefined;
+  get<K extends IdentifierKey>(identifier: Identifier<K>): K | undefined;
   get<T extends Trait, O extends TraitOut<T>>(trait: T, out: O): O | undefined;
   set<T extends Trait | RelationPair>(
     entity: Entity,
     trait: T,
-    value: TraitValue<ExtractSchema<T>> | SetTraitCallback<T>,
-    flagChanged?: boolean
+    value: TraitValue<ExtractSchema<T>> | SetTraitCallback<T>
   ): void;
   set<T extends Trait>(trait: T, value: TraitValue<ExtractSchema<T>> | SetTraitCallback<T>): void;
-  changed(entity: Entity, trait: Trait): void;
-  changed(trait: Trait): void;
-  targetFor<K extends IdentifierKey>(entity: Entity, identifier: Identifier<K>): K | undefined;
+  /** Reports a change made in place, such as to an object a trait holds or a column. */
+  markChanged(entity: Entity, trait: Trait): void;
+  markChanged(trait: Trait): void;
   targetFor<T extends Trait>(entity: Entity, relation: Relation<T>): Entity | undefined;
-  targetsFor<K extends IdentifierKey>(entity: Entity, identifier: Identifier<K>): K[];
   targetsFor<T extends Trait>(entity: Entity, relation: Relation<T>): Entity[];
   destroy(entity: Entity): void;
   destroy(): void;
@@ -312,5 +313,5 @@ export type World = {
   ): QueryUnsubscriber;
   onEntitySpawn(callback: (entity: Entity) => void): QueryUnsubscriber;
   onEntityDestroy(callback: (entity: Entity) => void): QueryUnsubscriber;
-  onTraitRegistered(callback: (trait: Trait) => void): QueryUnsubscriber;
+  onTraitRegister(callback: (trait: Trait) => void): QueryUnsubscriber;
 };

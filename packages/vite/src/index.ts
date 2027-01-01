@@ -385,7 +385,7 @@ function transformHmr(
     const method = property(callee);
     if (!method) return;
     if (
-      /^on(Add|Remove|Change|Enter|Exit|Transition|EntitySpawn|EntityDestroy|TraitRegistered)$/.test(
+      /^on(Add|Remove|Change|Enter|Exit|Transition|EntitySpawn|EntityDestroy|TraitRegister)$/.test(
         method
       )
     ) {

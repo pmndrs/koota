@@ -43,25 +43,21 @@ export type EntityMethods = {
   remove: (...traits: (Trait | RelationPair | Identifier | IdentifierPair)[]) => void;
   has: (trait: Trait | RelationPair | Identifier | IdentifierPair) => boolean;
   destroy: () => void;
-  changed: (trait: Trait) => void;
+  /** Reports a change made in place, such as to an object a trait holds or a column. */
+  markChanged: (trait: Trait) => void;
   set: <T extends Trait | RelationPair>(
     trait: T,
-    value: TraitValue<ExtractSchema<T>> | SetTraitCallback<T>,
-    flagChanged?: boolean
+    value: TraitValue<ExtractSchema<T>> | SetTraitCallback<T>
   ) => void;
   get: {
     <T extends Trait | RelationPair>(trait: T): TraitRecord<ExtractSchema<T>> | undefined;
+    /** Reads the entity's key. */
+    <K extends IdentifierKey>(identifier: Identifier<K>): K | undefined;
     /** Fills out in place and returns it, without allocating. */
     <T extends Trait | RelationPair, O extends TraitOut<T>>(trait: T, out: O): O | undefined;
   };
-  targetFor: {
-    <K extends IdentifierKey>(identifier: Identifier<K>): K | undefined;
-    <T extends Trait>(relation: Relation<T>): Entity | undefined;
-  };
-  targetsFor: {
-    <K extends IdentifierKey>(identifier: Identifier<K>): K[];
-    <T extends Trait>(relation: Relation<T>): Entity[];
-  };
+  targetFor: <T extends Trait>(relation: Relation<T>) => Entity | undefined;
+  targetsFor: <T extends Trait>(relation: Relation<T>) => Entity[];
   onTransition: <S extends MachineStates>(
     machine: Machine<S>,
     callback: TransitionSubscriber<S[keyof S]>

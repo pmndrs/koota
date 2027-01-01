@@ -46,7 +46,7 @@ Use the view to walk matches one at a time or change them in a batch.
 | [Walk the matches](#walking-a-query)                                           | `moving.each(move)`       |
 | [Add traits to every match](#adding-and-removing-traits-on-query-matches)      | `moving.add(IsActive)`    |
 | [Remove traits from every match](#adding-and-removing-traits-on-query-matches) | `moving.remove(IsActive)` |
-| [Destroy every match](#destroying-query-matches)                               | `moving.destroyAll()`     |
+| [Destroy every match](#destroying-query-matches)                               | `moving.destroy('all')`   |
 | [Destroy a number of matches](#destroying-query-matches)                       | `moving.destroy(100)`     |
 
 Read `moving.length` for the count or `moving.first` for the first entity. Use `moving.toArray()` to keep a copy of the current entity handles.
@@ -153,7 +153,7 @@ Use `each` for sparse traits and filters, `Where`, tracking queries or sorted re
 
 Writes bypass change detection. Use `count` even when an array has spare capacity.
 
-A table is data. To destroy entities, use [`destroy` or `destroyAll`](#destroying-query-matches) on the query.
+A table is data. To destroy entities, use [`destroy`](#destroying-query-matches) on the query.
 
 To pass columns to a helper, type them with `Columns` or `ReadonlyColumns`. A helper that only reads takes `ReadonlyColumns`, which accepts the columns of a plain term and of an `R` term alike.
 
@@ -199,10 +199,10 @@ Koota can move whole tables together when the change uses constant defaults and 
 
 ### Destroying query matches
 
-`destroyAll()` destroys every matching entity. Removal hooks run as usual, and relation cascades can destroy entities outside the view.
+`destroy('all')` destroys every matching entity. Removal hooks run as usual, and relation cascades can destroy entities outside the view.
 
 ```js
-world.query(IsDead).destroyAll()
+world.query(IsDead).destroy('all')
 ```
 
 `destroy(count)` destroys up to `count` of them. Which ones is not promised. Koota takes the cheapest, from the end of the query's tables. Pass a non-negative safe integer. Zero does nothing and a count past the matches destroys them all.

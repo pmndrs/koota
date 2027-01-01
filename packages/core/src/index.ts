@@ -31,9 +31,8 @@ export {
 } from './query/modifiers';
 export { $modifier, $query, query } from './query/query';
 export { IsExcluded } from './query/terms';
-export type { Columns, QueryLayout, ReadonlyColumns, PageStoresFromParameters } from './query/types';
+export type { Columns, ReadonlyColumns, PageStoresFromParameters } from './query/types';
 export type {
-  EventType,
   IsNotModifier,
   Modifier,
   Query,
@@ -95,7 +94,6 @@ export {
 } from './storage/numeric';
 export type {
   ConfigurableTrait,
-  ExtractIsTag,
   ExtractSchema,
   Cursor,
   IsTag,

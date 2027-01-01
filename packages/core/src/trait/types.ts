@@ -267,9 +267,7 @@ export type ExtractStore<T extends Trait> = T extends {
 }
   ? Store
   : never;
-export type ExtractIsTag<T extends Trait> = T extends { [$internal]: { type: 'tag' } } ? true : false;
-
-export type IsTag<T extends Trait> = ExtractIsTag<T>;
+export type IsTag<T extends Trait> = T extends { [$internal]: { type: 'tag' } } ? true : false;
 
 export interface TraitInstance<T extends Trait = Trait, S extends Schema = ExtractSchema<T>> {
   /** Revision for possible writes and membership changes, even without change events. */

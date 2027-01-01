@@ -155,7 +155,7 @@ describe('World', () => {
     const Position = trait({ x: 0 });
     const world = createWorld();
     const exits: Entity[] = [];
-    world.onTraitRegistered((registered) => {
+    world.onTraitRegister((registered) => {
       if (registered === Position) world.onExit([Position], (entity) => exits.push(entity));
     });
     const positions = world.query(Position);

@@ -27,7 +27,7 @@ export const ridingActions = createActions((world) => {
     const riderPosition = rider.get(Position)!;
     riderPosition.copy(targetPosition);
     riderPosition.y += (targetSize.y + riderSize.y) / 2;
-    rider.changed(Position);
+    rider.markChanged(Position);
 
     const velocity = target.get(Velocity)?.clone() ?? new Vector3();
     velocity.y = rider.get(CharacterController)?.jumpSpeed ?? 0;

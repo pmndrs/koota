@@ -28,7 +28,7 @@ export function readLinkedEntities(world: World, entity: Entity, trait: Trait): 
 export function readKey(world: World, entity: Entity, trait: Trait): IdentifierKey | undefined {
   const { identifier } = trait[$internal];
   if (identifier === undefined || !world.has(entity)) return undefined;
-  return world.targetFor(entity, identifier);
+  return world.get(entity, identifier);
 }
 
 /** The key an identifier gives the entity, or the state its machine is in. */

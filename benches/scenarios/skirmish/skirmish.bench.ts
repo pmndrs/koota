@@ -155,7 +155,7 @@ const fight = system((world, state: State) => {
       Transform({ position: [position.$0, position.$1, position.$2] })
     );
   });
-  world.query(IsDying).destroyAll();
+  world.query(IsDying).destroy('all');
 });
 
 const expire = system((world, state: State) => {

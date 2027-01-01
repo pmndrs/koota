@@ -151,7 +151,7 @@ describe('Entity', () => {
     expect(changed).toBe(2);
   });
 
-  it.each(['get', 'has', 'set', 'add', 'remove', 'changed', 'destroy'] as const)(
+  it.each(['get', 'has', 'set', 'add', 'remove', 'markChanged', 'destroy'] as const)(
     'rejects %s on a recycled entity handle before affecting its replacement',
     (operation) => {
       const stale = world.spawn(Bar);
@@ -167,7 +167,7 @@ describe('Entity', () => {
         else if (operation === 'set') stale.set(Bar, { value: 10 });
         else if (operation === 'add') stale.add(Foo);
         else if (operation === 'remove') stale.remove(Bar);
-        else if (operation === 'changed') stale.changed(Bar);
+        else if (operation === 'markChanged') stale.markChanged(Bar);
         else stale.destroy();
       }).toThrow(/The entity does not exist/);
 

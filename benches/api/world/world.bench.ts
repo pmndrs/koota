@@ -121,7 +121,7 @@ group('world lifecycle @world', () => {
   bench('destroy 10 worlds of 32 entities', function* () {
     warmTraits();
     const Visible = trait();
-    const ChildOf = relation({ exclusive: true, autoDestroy: 'source' });
+    const ChildOf = relation({ exclusive: true, autoDestroy: 'orphan' });
     const build = () => {
       const world = createWorld();
       const parent = world.spawn(Position, Visible);

@@ -1,7 +1,6 @@
 import { assertsEnabled, warningsEnabled } from '../build-flags';
 import type { Subscriber } from '../hook/types';
-import { isIdentifier } from '../identifier/identifier';
-import { getIdentifierTarget, hasIdentifier } from '../identifier/lookup';
+import { hasIdentifier } from '../identifier/lookup';
 import type { Identifier, IdentifierPair } from '../identifier/types';
 import {
   $internal,
@@ -16,11 +15,12 @@ import { subscribeTransition } from '../machine/hooks';
 import type { Machine, TransitionSubscriber } from '../machine/types';
 import { isRelationPair } from '../relation/relation';
 import { firstTargetInPages, hasTargetInPages } from '../relation/target-pages';
+import { getRelationTargets } from '../relation/targets';
 import type { Relation, RelationPair } from '../relation/types';
 import { resolveSharedSetValue } from '../storage/entity-access';
 import type { EntityAccess } from '../storage/types';
 import { addManyTraits, addOneTrait, attachEntityTrait, upsertTrait } from '../trait/add';
-import { getTraitTargets, hasEntityRelationPair, hasSharedTrait } from '../trait/has';
+import { hasEntityRelationPair, hasSharedTrait } from '../trait/has';
 import {
   notifyChangeSubscribers,
   subscribeAdd,
@@ -60,13 +60,8 @@ function getWithWorld(
   return getTrait(getEntityContext(entity), entity, trait, out);
 }
 
-function setWithWorld(
-  entity: Entity,
-  trait: Trait | RelationPair,
-  value: unknown,
-  triggerChanged: boolean | undefined
-) {
-  setTrait(getEntityContext(entity), entity, trait, value, triggerChanged);
+function setWithWorld(entity: Entity, trait: Trait | RelationPair, value: unknown) {
+  setTrait(getEntityContext(entity), entity, trait, value);
 }
 
 /**
@@ -84,10 +79,6 @@ function removeManyEntityTraits(
   const ctx = sharedPageOwners[getEntityId(entity) >>> 10];
   // A released page has no owner. Its world was destroyed, so nothing is left to remove.
   if (ctx !== null) removeManyTraits(ctx, entity, traits);
-}
-
-function targetForIdentifier(entity: Entity, identifier: Identifier) {
-  return getIdentifierTarget(getEntityContext(entity), entity, identifier);
 }
 
 /**
@@ -166,7 +157,7 @@ export function installEntityMethods() {
       if (ctx !== null) destroyEntity(ctx, this);
     },
 
-    changed(this: Entity, trait: Trait) {
+    markChanged(this: Entity, trait: Trait) {
       return setTraitChanged(getEntityContext(this), this, trait);
     },
 
@@ -187,7 +178,7 @@ export function installEntityMethods() {
       return getWithWorld(this, trait, out);
     },
 
-    set(this: Entity, trait: Trait | RelationPair, value: any, triggerChanged?: boolean) {
+    set(this: Entity, trait: Trait | RelationPair, value: any) {
       // A trait's record is written by entity id alone, to storage every world with entity
       // methods shares. The world is only found for the trait's revision and for whoever observes
       // its changes.
@@ -208,13 +199,13 @@ export function installEntityMethods() {
           if (moved !== undefined && !data.splits) moved(eid, next);
           else write(eid, next);
           data.version++;
-          if (triggerChanged !== false && data.watched) {
+          if (data.watched) {
             notifyChangeSubscribers(ctx!, this, data, undefined);
           }
           return;
         }
       }
-      setWithWorld(this, trait, value, triggerChanged);
+      setWithWorld(this, trait, value);
     },
 
     onTransition(this: Entity, machine: Machine, callback: TransitionSubscriber) {
@@ -233,12 +224,11 @@ export function installEntityMethods() {
       return subscribeChange(getEntityContext(this), this, input, callback);
     },
 
-    targetsFor(this: Entity, relation: Relation<any> | Identifier) {
-      return getTraitTargets(getEntityContext(this), this, relation);
+    targetsFor(this: Entity, relation: Relation<any>) {
+      return getRelationTargets(getEntityContext(this), relation, this);
     },
 
-    targetFor(this: Entity, relation: Relation<any> | Identifier) {
-      if (isIdentifier(relation)) return targetForIdentifier(this, relation);
+    targetFor(this: Entity, relation: Relation<any>) {
       if (assertsEnabled) assertEntityAllocated(getEntityContext(this), this);
       const { sharedTargets, exclusive } = relation[$internal];
       return firstTargetInPages(sharedTargets, this, exclusive);

@@ -100,7 +100,7 @@ export const graphActions = createActions((world) => {
       options: Partial<{ leads: 'down' | 'right'; gap: number; rankGap: number; margin: number }>,
       moved: Map<string, { x: number; y: number }>
     ) => world.spawn(Graph(options), MovedPlaces(moved), Room, View, IsFitted, Revision),
-    close: () => world.query(Graph).destroyAll(),
+    close: () => world.query(Graph).destroy('all'),
 
     /** Brings the graph to these nodes and links. Those it has already stay where they are. */
     draw: (nodes: readonly NodeDraft[], links: readonly LinkDraft[]) => {
@@ -223,7 +223,7 @@ export const graphActions = createActions((world) => {
       world.remove(graph, IsFitted);
       const { width, height } = world.get(node, Node)!;
       const slot = world.get(node, Slot)!;
-      world.get(graph, MovedPlaces)!.set(world.targetFor(node, NodeId)!, {
+      world.get(graph, MovedPlaces)!.set(world.get(node, NodeId)!, {
         x: place.x + (width - slot.width) / 2,
         y: place.y - (height - slot.height) / 2,
       });

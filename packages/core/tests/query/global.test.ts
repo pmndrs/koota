@@ -237,7 +237,7 @@ describe('Global', () => {
       expect(clock.tables()).toEqual([]);
       expect(entered).not.toHaveBeenCalled();
 
-      clock.destroyAll();
+      clock.destroy('all');
       expect(entity.isAlive()).toBe(true);
       const visit = vi.fn();
       clock.select(Position).each(visit);

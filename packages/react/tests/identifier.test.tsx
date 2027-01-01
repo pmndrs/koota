@@ -9,7 +9,7 @@ import {
 import { cleanup, renderHook } from '@testing-library/react';
 import { act, useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
-import { useHas, useQuery, useTarget } from '../src';
+import { useHas, useQuery, useTrait } from '../src';
 import { withWorld } from './with-world';
 
 describe('identifier hooks', () => {
@@ -29,8 +29,8 @@ describe('identifier hooks', () => {
     const entity = world.spawn();
     const { result, rerender } = renderHook(
       () => ({
-        name: useTarget(entity, Name),
-        wireId: useTarget(entity, WireId),
+        name: useTrait(entity, Name),
+        wireId: useTrait(entity, WireId),
         present: useHas(entity, WireId),
         exact: useHas(entity, WireId(123)),
       }),
@@ -70,7 +70,7 @@ describe('identifier hooks', () => {
     const second = world.spawn(Name('sam'), Alias('s'));
     const { result, rerender } = renderHook(
       ({ target, type }: { target: Entity | null | undefined; type: Identifier<string> }) => ({
-        value: useTarget(target, type),
+        value: useTrait(target, type),
         present: useHas(target, type),
       }),
       {
@@ -102,7 +102,7 @@ describe('identifier hooks', () => {
     const { result } = renderHook(
       () => ({
         entities: useQuery(DisplayName('kris')),
-        name: useTarget(second, DisplayName),
+        name: useTrait(second, DisplayName),
         matches: useHas(second, DisplayName('kris')),
       }),
       {
@@ -149,7 +149,7 @@ describe('identifier hooks', () => {
     world.add(WireId(123));
     const { result } = renderHook(
       () => ({
-        value: useTarget(world, WireId),
+        value: useTrait(world, WireId),
         present: useHas(world, WireId),
         exact: useHas(world, WireId(123)),
       }),
@@ -168,7 +168,7 @@ describe('identifier hooks', () => {
     const entity = world.spawn(WireId(123));
     const { result } = renderHook(
       () => {
-        const value = useTarget(entity, WireId);
+        const value = useTrait(entity, WireId);
         const exact = useHas(entity, WireId(123));
         useLayoutEffect(() => world.add(entity, WireId(456)), []);
         return { value, exact };
@@ -183,7 +183,7 @@ describe('identifier hooks', () => {
     world.onRemove(entity, WireId(123), () => world.add(entity, WireId(789)));
     const { result } = renderHook(
       () => ({
-        value: useTarget(entity, WireId),
+        value: useTrait(entity, WireId),
         present: useHas(entity, WireId),
         replaced: useHas(entity, WireId(456)),
         current: useHas(entity, WireId(789)),

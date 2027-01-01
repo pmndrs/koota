@@ -110,7 +110,7 @@ describe('Or branches', () => {
     const entity = world.spawn(U, Parent(target));
     const definition = query(Or(Changed(U, Parent(target)), V));
     expect(world.query(definition).toArray()).toEqual([entity]);
-    entity.changed(U);
+    entity.markChanged(U);
     expect(world.query(definition)).toHaveLength(0);
     entity.set(Parent(target), { order: 1 });
     expect(world.query(definition).toArray()).toEqual([entity]);
@@ -143,9 +143,9 @@ describe('Or branches', () => {
 
     expect(new Set(world.query(definition))).toEqual(new Set([persistent, tracked]));
     expect(world.query(definition).toArray()).toEqual([persistent]);
-    tracked.changed(A);
+    tracked.markChanged(A);
     expect(world.query(definition).toArray()).toEqual([persistent]);
-    tracked.changed(B);
+    tracked.markChanged(B);
     expect(new Set(world.query(definition))).toEqual(new Set([persistent, tracked]));
     expect(world.query(Or(V, Changed(B)), Or(U, Changed(A))).toArray()).toEqual([persistent]);
   });

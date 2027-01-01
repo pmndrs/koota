@@ -86,7 +86,7 @@ export const terrainActions = createActions((world) => {
         if (position.y >= top) return;
 
         position.y = top;
-        body.changed(Position);
+        body.markChanged(Position);
       });
     },
   };

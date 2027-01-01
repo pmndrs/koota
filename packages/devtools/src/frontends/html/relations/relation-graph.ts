@@ -121,8 +121,7 @@ export function RelationGraph({ relations, names, picked }: RelationGraphProps):
   };
 
   const pickNode = (node: Entity, anchor: Element) => {
-    const { id, entity } =
-      getGraph().nodes.find(({ id }) => id === devtools.targetFor(node, NodeId)) ?? {};
+    const { id, entity } = getGraph().nodes.find(({ id }) => id === devtools.get(node, NodeId)) ?? {};
     if (id === undefined) return;
     // There is room to show an entity itself, where a list over the graph asks first.
     if (isSplit && entity) return leaveFor(() => openEntity(entity));

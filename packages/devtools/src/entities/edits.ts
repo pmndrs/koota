@@ -61,7 +61,7 @@ export function isKeyTakenUnder(
   const { scopedIdentifiers = [] } = relation[$internal];
   if (scopedIdentifiers.length === 0 || !world.has(entity)) return false;
   return scopedIdentifiers.some((identifier) => {
-    const key = identifier[$internal].exclusive && world.targetFor(entity, identifier);
+    const key = identifier[$internal].exclusive && world.get(entity, identifier);
     if (key === false || key === undefined) return false;
     const owner = world.lookup(target, identifier(key));
     return owner !== undefined && owner !== entity;
@@ -91,7 +91,7 @@ export function isKeyTaken(world: World, entity: Entity, trait: Trait, key: Iden
 /** Gives an entity another key of an identifier it has, unless that is empty or taken. */
 export function writeKey(world: World, entity: Entity, trait: Trait, key: IdentifierKey) {
   const identifier = trait[$internal].identifier!;
-  if (key === '' || !world.has(entity) || world.targetFor(entity, identifier) === undefined) return;
+  if (key === '' || !world.has(entity) || world.get(entity, identifier) === undefined) return;
   if (!isKeyTaken(world, entity, trait, key)) world.add(entity, identifier(key));
 }
 
