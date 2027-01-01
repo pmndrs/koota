@@ -74,6 +74,7 @@ function createRelation<S extends RelationStore = Record<string, never>>(
     autoDestroy,
     ordersSources: autoDestroy === 'orphan',
     scopedIdentifiers: undefined,
+    scoping: undefined,
     records: undefined,
     prepareBatch: preparePairBatch,
     addToArchetypes: addPairToArchetypes,

@@ -6,6 +6,17 @@ import type { Relation } from '../relation/types';
 import type { SharedMaskSlot } from '../trait/mask-table';
 import type { TagTrait } from '../trait/types';
 import { $identifier, $identifierPair } from './identifier';
+import type { lookupAllIdentifierScopes } from './lookup';
+import type {
+  addIdentifierPair,
+  canClaimIdentifier,
+  emitIdentifierRemoval,
+  releaseIdentifierTrait,
+  removeDyingIdentifier,
+  takeIdentifier,
+} from './ownership';
+import type { rememberPendingScope, reserveKey } from './reservation';
+import type { moveScopedIdentifiers, releaseConflictingRootKeys, validateScopeMove } from './scope';
 
 export type IdentifierKey = string | number;
 
@@ -26,6 +37,16 @@ export type Identifier<K extends IdentifierKey = any> = {
     readonly sharedMask: SharedMaskSlot;
     readonly exclusive: boolean;
     readonly scope: Relation | undefined;
+    // What core calls of the identifier domain. The definition carries it, so a program that
+    // declares no identifier bundles none of that code.
+    readonly add: typeof addIdentifierPair;
+    readonly take: typeof takeIdentifier;
+    readonly canClaim: typeof canClaimIdentifier;
+    readonly remove: typeof releaseIdentifierTrait;
+    readonly emitRemoval: typeof emitIdentifierRemoval;
+    readonly removeDying: typeof removeDyingIdentifier;
+    readonly reserve: typeof reserveKey;
+    readonly lookupScopes: typeof lookupAllIdentifierScopes;
   };
   (key: K): IdentifierPair<K>;
 };
@@ -35,6 +56,14 @@ export type IdentifierPair<K extends IdentifierKey = any> = {
   readonly [$identifierPair]: true;
   readonly identifier: Identifier<K>;
   readonly target: K;
+};
+
+/** What a relation calls of the identifiers it scopes. Their definitions give it to the relation. */
+export type IdentifierScoping = {
+  validateMove: typeof validateScopeMove;
+  move: typeof moveScopedIdentifiers;
+  releaseConflicts: typeof releaseConflictingRootKeys;
+  remember: typeof rememberPendingScope;
 };
 
 /** The owners of a shared key, with the copy that lookups share until an owner comes or goes. */

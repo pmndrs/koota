@@ -7,7 +7,6 @@ import { getEntityId } from '../entity/handle';
 import { createSlotPage, setPage } from '../entity/page-table';
 import type { Entity } from '../entity/types';
 import { isIdentifierPair } from '../identifier/identifier';
-import { lookupAllIdentifierScopes } from '../identifier/lookup';
 import type { IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
 import { isRelationPair } from '../relation/relation';
@@ -393,7 +392,8 @@ function seedQuery(
   let candidateCount: number;
   if (query.identifierFilters !== undefined) {
     // A key bounds the candidates. The matcher checks every remaining term.
-    candidates = lookupAllIdentifierScopes(ctx, query.identifierFilters[0]);
+    const pair = query.identifierFilters[0];
+    candidates = pair.identifier[$internal].lookupScopes(ctx, pair);
     candidateCount = candidates.length;
   } else if (targetCandidates !== undefined && !query.isTracking) {
     candidates = targetCandidates;
