@@ -3,6 +3,7 @@ import { holdEmit } from '../command/batch';
 import { beginDefer, endDefer } from '../command/buffer';
 import type { WriteBatch } from '../command/types';
 import { isEntityAllocated } from '../entity/entity-index';
+import { flagEntity } from '../entity/flags';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import {
@@ -24,7 +25,7 @@ import { ensureQueryInstance } from '../query/registry';
 import { holdsEntity } from '../query/sources';
 import { batchQueryUpdates } from '../query/updates';
 import { isRelationPair } from '../relation/relation';
-import { flagTarget, getRelationSources } from '../relation/targets';
+import { getRelationSources } from '../relation/targets';
 import type { QueryRelationPair, Relation } from '../relation/types';
 import type { WorldContext } from '../world/types';
 import { holdsTrait, readStampPage, watchWrites, writePageStamp, writeStamp } from './membership';
@@ -38,7 +39,7 @@ import type { RelationFilterHooks, Stamps, Trait, TraitHookInput, TraitInstance 
  */
 export function clearEntitySubscriptions(ctx: WorldContext, entity: Entity) {
   const id = getEntityId(entity);
-  ctx.targetFlags[id >>> 10]![id & 1023] &= ~8;
+  ctx.entityFlags[id >>> 10]![id & 1023] &= ~8;
   for (const instance of ctx.entitySubscribedInstances) {
     unsubscribeEntity(instance.addHook, entity);
     unsubscribeEntity(instance.removeHook, entity);
@@ -156,7 +157,7 @@ function dropUnfollowedChanges(
   if (instances.length > 31) return count;
   let own = 0;
   for (let j = 0; j < instances.length; j++) if (hearsOwnWrites(instances[j])) own |= 1 << j;
-  const flags = ctx.targetFlags;
+  const flags = ctx.entityFlags;
   let page: Uint8Array | undefined;
   let pageId = -1;
   let kept = 0;
@@ -369,7 +370,7 @@ function subscribeTrait(
   const instance = getTraitInstance(ctx.traitInstances, trait)!;
   if (entity !== undefined) {
     ctx.entitySubscribedInstances.add(instance);
-    flagTarget(ctx, getEntityId(entity), 8);
+    flagEntity(ctx, getEntityId(entity), 8);
   }
   // Leaving a machine notifies through its marker, so an observed state needs it to exist.
   if (event === 'removeHook' && trait[$internal].kind === 'machine') {

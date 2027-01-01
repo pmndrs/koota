@@ -1,5 +1,6 @@
 import { assertsEnabled } from '../build-flags';
 import { holdReconcile } from '../command/batch';
+import { hasOwnSubscribers } from '../entity/flags';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { emit } from '../hook/hook';
@@ -7,7 +8,7 @@ import { $internal } from '../internal';
 import { getWatchers } from '../query/archetypes';
 import { reconcileMove, reconcileTraitQueries, tellWatchers } from '../query/reconciliation';
 import { markTrackingReader } from '../query/tracking';
-import { getStoredRelationTargets, hasOwnSubscribers } from '../relation/targets';
+import { getStoredRelationTargets } from '../relation/targets';
 import { emitTraitAdded, holdTraitAdded } from '../trait/hooks';
 import { createMaskPage, EMPTY_MASK_PAGE } from '../trait/mask-table';
 import {

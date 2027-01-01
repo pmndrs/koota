@@ -4,6 +4,7 @@ import {
   createEntityNotAliveError,
   isEntityAlive,
 } from '../entity/entity-index';
+import { flagEntity } from '../entity/flags';
 import { getEntityId } from '../entity/handle';
 import { createSlotPage, growPageTable, setPage } from '../entity/page-table';
 import type { Entity } from '../entity/types';
@@ -69,30 +70,6 @@ export /* @inline @pure */ function readRelationSources(
 
 /** Exported so the build can expand the functions that hand it out into other modules. */
 export const EMPTY_ENTITY_ARRAY: readonly Entity[] = Object.freeze([]) as readonly Entity[];
-
-/**
- * Sets a bit of an id's target flags. Bit 1 marks an id that a relation has pointed at. Destroy
- * releases sources only for an id that carries it, so an entity nothing ever pointed at skips that
- * work. It stays with the id, so a later entity on it only pays a check that finds nothing. Bit 4
- * marks an entity whose queries as a target have subscribers. They go when it is destroyed, so
- * it is destroyed on its own and not among the rows nobody is told about. Bit 8 marks an entity
- * that has had a subscriber of its own, on a trait or a machine, and is cleared with them when it
- * is destroyed.
- */
-export function flagTarget(ctx: WorldContext, id: number, bit: 1 | 4 | 8) {
-  const flags =
-    ctx.targetFlags[id >>> 10] ?? setPage(ctx.targetFlags, id >>> 10, new Uint8Array(1024));
-  flags[id & 1023] |= bit;
-}
-
-/**
- * Whether an entity can have subscribers of its own. A spawn or destroy of one that cannot tells
- * only who follows its traits on every entity, whatever follows them on another.
- */
-export /* @inline @pure */ function hasOwnSubscribers(ctx: WorldContext, id: number): boolean {
-  const flags = ctx.targetFlags[id >>> 10];
-  return flags !== undefined && (flags[id & 1023] & 8) !== 0;
-}
 
 /**
  * The sources of whatever entity has a target id. A relation that has not listed any yet lists them
@@ -163,7 +140,7 @@ export /* @inline */ function openRelationSources(
   const buckets = traitData.relationSourcesByTarget;
   if (buckets === undefined) {
     if (traitData.lastFlaggedId !== targetId) {
-      flagTarget(ctx, targetId, 1);
+      flagEntity(ctx, targetId, 1);
       traitData.lastFlaggedId = targetId;
     }
     return undefined;
@@ -174,7 +151,7 @@ export /* @inline */ function openRelationSources(
   if (bucket === undefined) {
     // A bucket outlives its entity, so the id keeps its flag too.
     bucket = page[targetId & 1023] = Object.assign([], { revision: 0 });
-    flagTarget(ctx, targetId, 1);
+    flagEntity(ctx, targetId, 1);
   }
   bucket.target = target;
   return bucket;

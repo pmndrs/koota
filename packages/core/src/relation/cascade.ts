@@ -67,7 +67,7 @@ export const AWAITING_BIT = 2;
  */
 function isAwaitingDestroy(ctx: WorldContext, entity: Entity): boolean {
   const id = getEntityId(entity);
-  const flags = ctx.targetFlags[id >>> 10];
+  const flags = ctx.entityFlags[id >>> 10];
   return flags !== undefined && (flags[id & 1023] & AWAITING_BIT) !== 0;
 }
 

@@ -20,7 +20,6 @@ import { dropTargetQueries } from '../query/registry';
 import { batchQueryUpdates } from '../query/updates';
 import { AWAITING_BIT, queueOwnedTargets, releaseDependents } from '../relation/cascade';
 import { removeDyingPairs } from '../relation/pairs';
-import { hasOwnSubscribers } from '../relation/targets';
 import { noop } from '../storage/accessors';
 import { clearEntitySubscriptions } from '../trait/hooks';
 import {
@@ -40,6 +39,7 @@ import {
   freeEntityAt,
   isEntityAlive,
 } from './entity-index';
+import { hasOwnSubscribers } from './flags';
 import { getEntityId } from './handle';
 import type { Entity } from './types';
 
@@ -81,7 +81,7 @@ export function applyDestroyEntity(ctx: WorldContext, entity: Entity) {
   const eid = getEntityId(entity);
   const pageId = eid >>> 10;
   const offset = eid & 1023;
-  const flags = ctx.targetFlags[pageId];
+  const flags = ctx.entityFlags[pageId];
   if (
     (flags !== undefined && flags[offset] !== 0) ||
     ctx.entityDestroySubscriptions.size !== 0 ||
@@ -188,7 +188,7 @@ function destroyCascade(ctx: WorldContext, root: Entity) {
 
       // Only an id something has pointed at has sources to release. Sources that die with the
       // entity go first, so it waits on the stack under them.
-      const flags = ctx.targetFlags[eid >>> 10];
+      const flags = ctx.entityFlags[eid >>> 10];
       if (
         flags !== undefined &&
         flags[eid & 1023] !== 0 &&
@@ -233,7 +233,7 @@ function destroyCascade(ctx: WorldContext, root: Entity) {
     if (entityQueue.length !== 0) {
       for (let i = 0; i < entityQueue.length; i++) {
         const id = getEntityId(entityQueue[i]);
-        const flags = ctx.targetFlags[id >>> 10];
+        const flags = ctx.entityFlags[id >>> 10];
         if (flags !== undefined) flags[id & 1023] &= ~AWAITING_BIT;
       }
       entityQueue.length = 0;

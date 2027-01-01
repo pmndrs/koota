@@ -153,10 +153,9 @@ export type WorldContext = {
   /** Pending entities in this world's current destruction cascade. */
   destroyQueue: Entity[];
   /**
-   * Target, awaiting and subscribed bits paged by entity id. See relation/targets.ts,
-   * relation/cascade.ts and query/hooks.ts.
+   * Target, awaiting and subscribed bits paged by entity id. See entity/flags.ts.
    */
-  targetFlags: (Uint8Array | undefined)[];
+  entityFlags: (Uint8Array | undefined)[];
   /** The entity being destroyed cannot accept new scope children from an immediate spawn. */
   destroying: Entity | undefined;
   /** The entity that carries the world's own traits. Null once the world is destroyed. */

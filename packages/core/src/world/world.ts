@@ -209,7 +209,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     atChange: [],
     changeMark: 0,
     destroyQueue: [],
-    targetFlags: [],
+    entityFlags: [],
     destroying: undefined,
     worldEntity: null,
     destroyed: false,
@@ -682,7 +682,7 @@ function clearWorld(world: World, recreate: boolean) {
     ctx.archetypeHandles.length = 0;
     ctx.targetQueries.length = 0;
     dropPairNotes(ctx);
-    ctx.targetFlags.length = 0;
+    ctx.entityFlags.length = 0;
 
     // Every hook goes with what it was subscribed to, so the world is as a new one.
     ctx.entitySubscribedInstances.clear();

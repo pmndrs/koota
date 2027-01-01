@@ -71,10 +71,10 @@ export function destroyArchetypeEntities(
   first = 0
 ): boolean {
   if (ctx.entityDestroySubscriptions.size !== 0 || ctx.notQueries.length !== 0) return false;
-  const { targetFlags, targetQueries } = ctx;
+  const { entityFlags, targetQueries } = ctx;
   // A world where no entity was ever a target or had a subscriber of its own, and nothing loud
   // is kept by entity id, has no entity to ask.
-  const targeted = targetFlags.length !== 0 || targetQueries.length !== 0;
+  const targeted = entityFlags.length !== 0 || targetQueries.length !== 0;
   const loud = joinRemovalWords(ctx, 1) !== 0;
   const kept = ctx.removalWords.length !== 0;
   const start = table ?? 0;
@@ -90,7 +90,7 @@ export function destroyArchetypeEntities(
       const pageId = eid >>> 10;
       const offset = eid & 1023;
       if (
-        targetFlags[pageId]?.[offset] ||
+        entityFlags[pageId]?.[offset] ||
         targetQueries[pageId]?.[offset] !== undefined ||
         (loud && !holdsQuietMembership(ctx, ctx.removalWords, pageId, offset << 2))
       ) {
