@@ -50,7 +50,7 @@ const { entityId, generation } = unpackEntity(entity)
 
 ## Query results are live views
 
-`world.query` returned an array of the entities that matched at the time. It now returns a live view that follows the world, with no index access and no array methods besides `map` and `forEach`.
+`world.query` used to copy its matches into a new array on every call. It now returns a live view that reads straight from storage and follows the world. A view has no index access and no array methods besides `map` and `forEach`.
 
 ```js
 const enemies = world.query(IsEnemy)
@@ -73,7 +73,7 @@ const armed = enemies.toArray().filter((entity) => entity.has(Weapon))
 
 ## Walking a query
 
-`each` replaces `updateEach` and `readEach`. It passes trait values as arguments in place of one array. Add `Self` or `Index` to the terms to get the entity or its position.
+Koota now detects writes by itself, so one walk serves reading and writing. `each` replaces `updateEach` and `readEach`, and passes trait values as arguments in place of one array. Add `Self` or `Index` to the terms to get the entity or its position.
 
 ```js
 import { Index, Self } from 'koota'
@@ -94,7 +94,7 @@ world.query(Position, Velocity, Self, Index).each((position, velocity, entity, i
 
 ## Stores are tables
 
-A store was indexed by entity id. Traits now live in tables with a row for each entity, so `getStore` has no direct replacement. `tables()` hands out the columns of every table that matches a query.
+Koota moved to table based storage. Tables are now a basic concept and replace stores. A store was indexed by entity id, while a table has a row for each entity, so `getStore` has no direct replacement. `tables()` hands out the columns of every table that matches a query.
 
 ```js
 // 0.6
@@ -137,6 +137,8 @@ world.query(Health, Self).each((health, entity) => {
 
 ## Events and tracking
 
+Two ideas drive these changes. One hook or one query should be enough to keep something in sync, and Koota keeps nothing of a destroyed entity.
+
 - **`onChange` also runs when a trait is added**, including at spawn. It used to run only for later writes.
 - **The first read of `Changed` returns every current match.** It used to be empty.
 - **`Removed` starts at its first read, which is empty.** It used to report removals made before that.
@@ -153,7 +155,7 @@ world.onRemove(Mesh, (entity) => {
 
 ## Mistakes throw in development
 
-Koota now checks your calls while you develop. Two mistakes that 0.6 ignored throw an error with a code.
+A call that quietly does nothing hides a bug, so Koota now checks your calls while you develop. Two mistakes that 0.6 ignored throw an error with a code.
 
 ```js
 const entity = world.spawn()
@@ -171,11 +173,11 @@ The checks are off in production. See [assertions](asserts.md) for the full list
 
 ## Worlds
 
-`world.destroy()` is final. A destroyed world could be used again in 0.6, and now `spawn` throws. Call `world.reset()` to empty a world and keep using it.
+Destroying a world releases everything it holds, so `world.destroy()` is now final. A destroyed world could be used again in 0.6, and now `spawn` throws. Call `world.reset()` to empty a world and keep using it.
 
 ## Ordered relations
 
-The value of an ordered relation was an array. It is now a view with methods of its own.
+The value of an ordered relation was an array. It is now a view like a query's, so it can walk trait values in order with `select` and `each`.
 
 ```js
 const children = parent.get(OrderedChildren)
