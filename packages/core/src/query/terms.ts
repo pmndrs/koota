@@ -88,6 +88,7 @@ function addTrackingModifier(
 
   query.trackedTerms.push(...terms);
   query.isTracking = true;
+  query.tracking = modifier.tracking;
   return terms;
 }
 

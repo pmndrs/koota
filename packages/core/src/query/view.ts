@@ -74,7 +74,6 @@ import {
   takesEvery,
 } from './target-sources';
 import { IsExcluded } from './terms';
-import { consumeTrackingBatch } from './tracking';
 import { getQueryTables, readWholeTables } from './tables';
 import type {
   InlineQueryNode,
@@ -635,13 +634,13 @@ function runQueryInstance<T extends QueryParameter[]>(
   query: QueryInstance,
   params: T
 ): QueryView<T> {
-  if (query.isTracking) consumeTrackingBatch(query);
+  if (query.isTracking) query.tracking!.consume(query);
   return ensureLiveView(ctx, query, bindKeptParameters(ctx, query, params, ctx.system));
 }
 
 function runQueryFirst(query: QueryInstance): Entity | undefined {
   // Reading one entity still consumes the entire tracking batch.
-  if (query.isTracking) consumeTrackingBatch(query);
+  if (query.isTracking) query.tracking!.consume(query);
   const nodes = query.nodes;
   // Rows give up their first entity without being gathered, by their order or by their marks.
   if (nodes !== null) {

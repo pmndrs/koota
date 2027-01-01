@@ -37,12 +37,6 @@ import {
 } from './reconciliation';
 import { findQuerySource, readQueryEntities, stampMembership } from './sources';
 import { compileQueryTerms } from './terms';
-import {
-  consumeTrackingBatch,
-  createTrackingReader,
-  endUnreadStamps,
-  matchesTrackingQuery,
-} from './tracking';
 import type {
   InlineQueryKey,
   InlineQueryNode,
@@ -83,6 +77,7 @@ export function registerQuery<T extends QueryParameter[]>(
     isTracking: false,
     filters: null,
     reader: null,
+    tracking: null,
     notIndex: -1,
     inlineNodes: null,
     anchored: false,
@@ -154,7 +149,7 @@ export function watchQuery(ctx: WorldContext, query: QueryInstance) {
     ensureQueryInputs(query);
     const { dense, aliveCount } = ctx.entityIndex;
     for (let i = 0; i < aliveCount; i++) {
-      if (matchesTrackingQuery(ctx, query, dense[i])) query.entities.add(dense[i]);
+      if (query.tracking!.matches(ctx, query, dense[i])) query.entities.add(dense[i]);
     }
     // A write to a trait it reads the changes of reaches it when it happens.
     const cleanup = (query.cleanup ??= []);
@@ -345,7 +340,7 @@ function registerQueryDependencies(ctx: WorldContext, query: QueryInstance) {
 
     if (pair.resolvedTargetQuery) {
       const targetQuery = ensureQueryInstance(ctx, pair.resolvedTargetQuery);
-      if (targetQuery.isTracking) consumeTrackingBatch(targetQuery);
+      if (targetQuery.isTracking) targetQuery.tracking!.consume(targetQuery);
       // A target query may keep no list, so the filter keeps the targets that match for itself.
       const matches = pair.targetQueryMatches!;
       const { dense, length } = readQueryEntities(targetQuery);
@@ -409,7 +404,7 @@ function seedQuery(
   }
 
   if (query.trackedTerms.length > 0) {
-    createTrackingReader(ctx, query, candidates, candidateCount);
+    query.tracking!.createReader(ctx, query, candidates, candidateCount);
   } else {
     for (let i = 0; i < candidateCount; i++) {
       const entity = candidates[i];
@@ -497,7 +492,7 @@ export function dropQuery(ctx: WorldContext, query: QueryInstance) {
     const instance = all[i];
     if (query.listed && !query.isTracking && query.listSlots[i] !== -1) instance.keptQueryCount--;
     leaveList(getQueryList(query, instance), query, i, instance, false);
-    endUnreadStamps(instance);
+    if (query.isTracking) query.tracking!.endUnreadStamps(instance);
     syncTraitQuiet(ctx, instance);
   }
   const filters = query.filters?.pairs ?? [];
