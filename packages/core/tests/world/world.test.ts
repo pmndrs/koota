@@ -8,6 +8,18 @@ describe('World', () => {
     expect(world.entities.length).toBe(1);
   });
 
+  it('starts with the traits it is created with, until a reset', () => {
+    const Time = trait({ delta: 0 });
+    const IsPaused = trait();
+    const world = createWorld(Time({ delta: 16 }), IsPaused);
+
+    expect(world.get(Time)).toEqual({ delta: 16 });
+    expect(world.has(IsPaused)).toBe(true);
+
+    world.reset();
+    expect(world.has(Time)).toBe(false);
+  });
+
   it.each(['reset', 'destroy'] as const)(
     'leaves an old query empty after %s even when new entities match it',
     (operation) => {

@@ -21,8 +21,7 @@ const IsPlayer = trait()
 const IsFrozen = trait()
 const ChildOf = relation({ autoDestroy: 'orphan' })
 
-const world = createWorld()
-world.add(Time) // A world trait, one value for the whole world
+const world = createWorld(Time) // A world trait, one value for the whole world
 
 const player = world.spawn(Position({ x: 10 }), Velocity, IsPlayer)
 const pet = world.spawn(Position, ChildOf(player))
@@ -123,7 +122,7 @@ actions(world).spawnPlayer()
 - Pass a record type to `trait<T>()` when a default is narrower than its field. For example, `trait<{ stages: { damage: number }[] | null }>({ stages: null })`.
 - Use `trait(schema)` for object schemas that implement Standard JSON Schema. Required inputs stay required. Defaults come from the output schema and must be primitives or fixed-length tuples. For typed columns, use `const fields = fromStandardSchema(schema)` and `trait({ ...fields, position: f32(fields.position) })`. Validate external data before writing it.
 - For a value with no sensible default, use `trait(required<T>())` and add it with its value. Never `trait(() => null! as T)`.
-- `world.destroy()` is final. `world.reset()` returns a world to how it was created and keeps the reference. It drops world traits and every hook, so run setup again. The React and Svelte hooks keep following the world, but an `on*` subscription made in an effect is dropped.
+- `world.destroy()` is final. `world.reset()` empties a world and keeps the reference. It drops every hook and every world trait, also those passed to `createWorld`, so run setup again. The React and Svelte hooks keep following the world, but an `on*` subscription made in an effect is dropped.
 
 **Queries**
 
