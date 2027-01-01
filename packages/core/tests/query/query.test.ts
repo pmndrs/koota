@@ -13,6 +13,7 @@ import {
   type Entity,
   type QueryParameter,
 } from '../../src';
+import { createWorld as createIsolatedWorld } from '../../src/isolated';
 import { members } from '../utils/members';
 
 const Position = trait({ x: 0, y: 0 });
@@ -254,6 +255,23 @@ describe('Query', () => {
     // The same holds when the filter itself takes several parameters.
     expect([...world.query(Position, ChildOf(IsPlayer, IsActive))]).toEqual([positioned]);
     expect([...world.query(Name, ChildOf(IsPlayer, IsActive))]).toEqual([named]);
+  });
+
+  it('keeps queries of different relations and targets distinct in a large world', () => {
+    const relations = Array.from({ length: 6 }, () => relation());
+    const large = createIsolatedWorld();
+    // A handle holds how often its id was reused, so reuse sets handles far apart.
+    let reused = large.spawn();
+    for (let i = 0; i < 3; i++) {
+      large.destroy(reused);
+      reused = large.spawn();
+    }
+    let later = reused;
+    for (let i = 0; i < 331_648; i++) later = large.spawn();
+    const source = large.spawn(relations[0](reused));
+
+    expect(large.query(query(relations[0](reused))).toArray()).toEqual([source]);
+    expect(large.query(query(relations[5](later))).toArray()).toEqual([]);
   });
 
   it('updates relation target filters when target query membership changes', () => {
