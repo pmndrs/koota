@@ -10,7 +10,18 @@ import { createInitializer } from '../storage/accessors';
 import { storeByEntity, trait } from '../trait/trait';
 import type { Trait, TraitInstance } from '../trait/types';
 import type { World, WorldContext } from '../world/types';
-import { applyEnter, getCurrentState, getMachineRevision } from './transitions';
+import { subscribeTransition } from './hooks';
+import {
+  addMachineTrait,
+  applyEnter,
+  commitInitialState,
+  emitMachineRemoval,
+  getCurrentState,
+  getMachineRevision,
+  removeDyingState,
+  removeMachineTrait,
+  selectMachineState,
+} from './transitions';
 import type { Machine, MachineContext, MachineOptions, MachineStates } from './types';
 
 export function machine<const S extends MachineStates>(options: MachineOptions<S>): Machine<S> {
@@ -69,6 +80,13 @@ export function defineMachine<const S extends MachineStates>(options: MachineOpt
     revision(world, entity) {
       return getMachineRevision(world[$internal], marker, getEntityId(entity));
     },
+    add: addMachineTrait,
+    remove: removeMachineTrait,
+    emitRemoval: emitMachineRemoval,
+    removeDying: removeDyingState,
+    select: selectMachineState,
+    commitInitial: commitInitialState,
+    subscribe: subscribeTransition,
   };
   const result = Object.assign(marker, {
     states,

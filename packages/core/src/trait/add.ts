@@ -23,7 +23,6 @@ import { addIdentifierPair } from '../identifier/ownership';
 import { reserveIdentifiers, reserveIdentifier } from '../identifier/reservation';
 import type { IdentifierPair } from '../identifier/types';
 import { $internal } from '../internal';
-import { addMachineTrait } from '../machine/transitions';
 import { reconcileBatch } from '../query/reconciliation';
 import { addRelationPair, setRelationPairRecord } from '../relation/pairs';
 import { isRelationPair } from '../relation/relation';
@@ -168,7 +167,7 @@ export function applyAddOne(ctx: WorldContext, entity: Entity, config: Configura
   let instance = getTraitInstance(ctx.traitInstances, trait);
   if (instance !== undefined && holdsTrait(ctx, eid, instance)) return;
   if (trait[$internal].kind === 'machine') {
-    addMachineTrait(ctx, entity, trait, params, [config], undefined);
+    trait[$internal].machine!.add(ctx, entity, trait, params, [config], undefined);
     return;
   }
   if (instance === undefined) instance = registerTrait(ctx, trait);
@@ -267,7 +266,7 @@ function applyAddBatch(
         if (trait === undefined) {
           addBatchPair(ctx, entity, config as RelationPair | IdentifierPair, traits, i, batch);
         } else if (!hasTraitMembership(ctx, entity, trait)) {
-          addMachineTrait(ctx, entity, trait, params, traits, batch);
+          trait[$internal].machine!.add(ctx, entity, trait, params, traits, batch);
         }
         continue;
       }

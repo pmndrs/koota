@@ -30,7 +30,6 @@ import type { Identifier, IdentifierPair } from '../identifier/types';
 import { compileFunction } from '../compile-function';
 import { createEntityReader } from '../storage/entity-reader';
 import { $entity, $instances, $internal, $movedRead, $movedWrite, $read, $write } from '../internal';
-import { subscribeTransition } from '../machine/hooks';
 import type { Machine, TransitionSubscriber } from '../machine/types';
 import { dropQuerySubscriptions, subscribeEnter, subscribeExit } from '../query/hooks';
 import { clearQueryResults } from '../query/membership';
@@ -530,8 +529,10 @@ const worldMethods: ThisType<World> = {
 
   onTransition(first: Entity | Machine, second: any, callback?: TransitionSubscriber) {
     const ctx = this[$internal];
-    if (typeof first === 'number') return subscribeTransition(ctx, second, callback!, first);
-    return subscribeTransition(ctx, first, second);
+    const machine: Machine = typeof first === 'number' ? second : first;
+    const { subscribe } = machine[$internal].machine!;
+    if (typeof first === 'number') return subscribe(ctx, machine, callback!, first);
+    return subscribe(ctx, machine, second);
   },
 
   onEntitySpawn(callback: (entity: Entity) => void): QueryUnsubscriber {
