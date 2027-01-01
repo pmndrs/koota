@@ -6,6 +6,8 @@ import type { Entity } from '../entity/types';
 import { requiresTrait } from '../query/sources';
 import { readArchetype } from '../query/tables';
 import { readAoS } from '../storage/accessors';
+import { bindFlatColumns, isFlatSchema } from '../storage/flat';
+import type { Schema } from '../storage/types';
 import { notifyTraitChanged } from '../trait/hooks';
 import { isMovable, storageEpoch } from '../trait/trait';
 import type { TraitInstance } from '../trait/types';
@@ -16,8 +18,9 @@ import type { Lookup, LookupView } from './types';
  * A view's get finds one entity by its handle and hands over what each hands its callback for
  * the selected traits: a cursor for a schema trait and the stored value for any other. An
  * entity's row names its archetype and its place there, which the lookup finds once for every
- * selected table trait. A trait stored by entity id is found at the entity's id. A selected Row
- * is that same place and a selected Archetype its handle.
+ * selected table trait. A trait stored by entity id is found at the entity's id, in the world's
+ * flat columns when it keeps them. A selected Row is that same place and a selected Archetype its
+ * handle.
  *
  * There is no callback to end after and no walk to hold structural changes back. A cursor names
  * a row and writes in place, so it stands for its entity until the next lookup on the view or
@@ -34,10 +37,10 @@ import type { Lookup, LookupView } from './types';
  * binds its own function from it when the view is made. Reading a view's get is then a plain
  * load, and a call site that reads one view sees one function, which V8 can inline.
  *
- * A trait that changes storage retires the lookups that read it. The first call to a retired
- * lookup gives the view a new one and every call is handed on to it, so a function read off the
- * view earlier still works. A lookup's state is written once, when it is retired, which lets V8
- * take the test as settled until then.
+ * A trait that changes storage retires the lookups that read it, and so do flat columns that are
+ * replaced. The first call to a retired lookup gives the view a new one and every call is handed
+ * on to it, so a function read off the view earlier still works. A lookup's state is written
+ * once, when it is retired, which lets V8 take the test as settled until then.
  *
  * The lookup takes the entity to be in the view and to hold every selected trait. Development
  * builds check both.
@@ -66,7 +69,9 @@ export function createLookup(view: LookupView): Lookup {
   let key =
     places.map((place) => (place >= 0 ? '' : place === -1 ? 'row' : 'archetype')).join('|') + ':';
   const guaranteed: boolean[] = [];
+  const flats: boolean[] = [];
   const bound: unknown[] = [];
+  const state = { moved: false };
   for (let i = 0; i < traits.length; i++) {
     const trait = traits[i];
     const instance = instances[i];
@@ -76,26 +81,37 @@ export function createLookup(view: LookupView): Lookup {
     const required = !scope.isTracking && requiresTrait(scope.masks, instance);
     guaranteed.push(required);
     // Tuple offsets are compiled into the lookup and can change when a schema is replaced.
-    key += `${context.schemaId ?? trait.id}${table ? 't' : 's'}${reads[i] ? 'r' : ''}${required ? '' : '?'},`;
     const cursor = context.cursor;
+    // The lookup is told when the world replaces the columns or gives them up.
+    const flat =
+      table || cursor === undefined
+        ? undefined
+        : bindFlatColumns(ctx, trait.schema as Schema, stores[i] as object, state);
+    flats.push(flat !== undefined);
+    key += `${context.schemaId ?? trait.id}${table ? 't' : flat ? 'f' : 's'}${reads[i] ? 'r' : ''}${required ? '' : '?'},`;
+    const from = flat ? flat.columns : stores[i];
     bound.push(
       stores[i],
       instance,
       table ? instance.inArchetype : instance.masks,
       instance.bitflag,
       context.get,
-      cursor?.createLookup(reads[i] ? 'read' : 'plain', stores[i]),
+      cursor?.createLookup(reads[i] ? 'read' : 'plain', from, undefined, flat !== undefined),
       // A written trait that is watched hands out the cursor that tells of its writes.
       reads[i]
         ? undefined
-        : cursor?.createLookup('write', stores[i], (entity) =>
-            notifyTraitChanged(ctx, entity, instance)
-          )
+        : cursor?.createLookup(
+            'write',
+            from,
+            (entity) => notifyTraitChanged(ctx, entity, instance),
+            flat !== undefined
+          ),
+      flat?.first
     );
   }
 
-  view.lookupState = { moved: false };
-  return ensureLookupFactory(key, instances, reads, guaranteed, places)(
+  view.lookupState = state;
+  return ensureLookupFactory(key, instances, reads, guaranteed, places, flats)(
     ctx,
     ctx.archetypes.rows,
     view,
@@ -110,7 +126,7 @@ export function createLookup(view: LookupView): Lookup {
 
 /** Serves a call to a retired lookup. The first one gives the view its new lookup. */
 function renewLookup(view: LookupView, entity: Entity) {
-  if (view.lookupState === undefined) view.get = createLookup(view);
+  if (view.lookupState === undefined || view.lookupState.moved) view.get = createLookup(view);
   return view.get(entity);
 }
 
@@ -136,8 +152,9 @@ const factories = new Map<string, LookupFactory>();
 
 /**
  * Compiles the source of a lookup for a list of traits. Table traits share the archetype ta and
- * the row. Traits stored by entity id share the page pg and the offset off. Every check runs
- * before a cursor moves, so a lookup that throws leaves the last one as it was.
+ * the row. Traits stored by entity id share the page pg and the offset off, and one in flat
+ * columns has the place of the id in them. Every check runs before a cursor moves, so a lookup
+ * that throws leaves the last one as it was.
  *
  * The lookup of watched traits is a function of its own, so a call site that inlines get takes
  * in only the path nobody watches.
@@ -150,7 +167,8 @@ function ensureLookupFactory(
   instances: TraitInstance[],
   reads: boolean[],
   guaranteed: boolean[],
-  places: number[]
+  places: number[],
+  flats: boolean[]
 ): LookupFactory {
   let factory = factories.get(key);
   if (factory !== undefined) return factory;
@@ -177,17 +195,23 @@ function ensureLookupFactory(
   let tables = places.some((place) => place < 0);
   let sparse = false;
   let canMove = false;
+  const ids: string[] = [];
   for (let t = 0; t < instances.length; t++) {
     const context = instances[t].context;
-    canMove ||= isMovable(context) || context.schemaId !== undefined;
+    const flat = flats[t];
     const table = context.storage === 'table';
+    canMove ||= isMovable(context) || context.schemaId !== undefined;
+    // A world takes up flat columns with its first page of the trait and may give them up later.
+    canMove ||= !table && isFlatSchema(instances[t].trait.schema as Schema);
     if (table) tables = true;
-    else sparse = true;
+    // A check of a flat trait reads the page of its marks.
+    else if (!flat || (assertsEnabled && !guaranteed[t])) sparse = true;
+    if (flat) ids.push(`id${t}`);
     // The store, the instance, what tells whether an entity has the trait, the accessor of a
-    // value kept another way and the two cursors.
-    names.push(`s${t}`, `i${t}`, `h${t}`, `f${t}`, `g${t}`, `c${t}`, `x${t}`);
-    const at = table ? 'ta' : 'pg';
-    const slot = table ? 'row' : 'off';
+    // value kept another way, the two cursors and the id flat columns start at.
+    names.push(`s${t}`, `i${t}`, `h${t}`, `f${t}`, `g${t}`, `c${t}`, `x${t}`, `b${t}`);
+    const at = table ? 'ta' : flat ? '' : 'pg';
+    const slot = table ? 'row' : flat ? `id${t}` : 'off';
     if (assertsEnabled && !guaranteed[t]) {
       checks.push(
         table
@@ -233,7 +257,7 @@ function ensureLookupFactory(
   const handedWatched = places.map(handOver(watchedValues));
   const kept = places.map((place) => place >= 0 && instances[place].context.cursor !== undefined);
   const single = places.length === 1;
-  const place = `${tables ? ', ta, row' : ''}${sparse ? ', pg, off' : ''}`;
+  const place = `${tables ? ', ta, row' : ''}${sparse ? ', pg, off' : ''}${ids.map((id) => `, ${id}`).join('')}`;
   const counts = written.map((t) => `i${t}.version++;`).join(' ');
   // Several values are handed over in one list for each path, which holds its cursors for good.
   const list = (values: string[]) =>
@@ -260,6 +284,7 @@ function ensureLookupFactory(
     ${canMove ? 'if (state.moved) return renew(view, entity);' : ''}
     ${assertsEnabled ? 'if (!view.has(entity)) throw memberError(entity);' : ''}
     ${sparse ? `var pg = ${page}, off = ${offset};` : ''}
+    ${ids.map((id) => `var ${id} = (entity & ${ENTITY_ID_MASK}) - b${id.slice(2)};`).join(' ')}
     ${tables ? compileRowLookup('rows', `entity & ${ENTITY_ID_MASK}`, 'ta', 'row') : ''}
     ${checks.join('\n    ')}
     ${told.length === 0 ? '' : `if (${told.map((t) => `i${t}.watched`).join(' || ')}) return watch(entity${place});`}

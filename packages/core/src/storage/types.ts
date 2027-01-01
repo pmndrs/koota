@@ -287,10 +287,19 @@ export type CursorCompiler = {
   createFixed(): object;
   /**
    * A cursor a read by entity hands out, which stays on its row until the next lookup. A write
-   * cursor calls tell with its entity after each write that changes a value.
+   * cursor calls tell with its entity after each write that changes a value. A flat lookup is
+   * given the column of each field where another is given the store.
    */
-  createLookup(kind: CursorKind | 'read', store: Store<any>, tell?: (entity: Entity) => void): object;
-  /** Source that moves a lookup cursor to the row the page and offset name. */
+  createLookup(
+    kind: CursorKind | 'read',
+    store: Store<any> | Record<string, NumericColumn>,
+    tell?: (entity: Entity) => void,
+    flat?: boolean
+  ): object;
+  /**
+   * Source that moves a lookup cursor to the row the page and offset name. A flat lookup has no
+   * page, and its offset is the place in the column.
+   */
   compileLookup(cursor: string, page: string, offset: string): LookupSource;
   /** Reads one borrowed schema record per entity, in the given order. */
   createReader(

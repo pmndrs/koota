@@ -104,6 +104,7 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
   let Fixed: (new () => object) | undefined;
   let Copy: (new () => object) | undefined;
   const Lookups: Partial<Record<CursorKind | 'read', new (...bound: unknown[]) => object>> = {};
+  const FlatLookups: typeof Lookups = {};
   let readCopy: CursorCompiler['readCopy'] | undefined;
   let reader: CursorCompiler['createReader'] | undefined;
   let tableReader: CursorCompiler['createTableReader'] | undefined;
@@ -124,22 +125,25 @@ export function createCursorCompiler(schema: Schema, table = false): CursorCompi
       }
       return new Fixed();
     },
-    createLookup(kind, store, tell) {
-      const Lookup = (Lookups[kind] ??= compileLookupClass(keys, strides, columns, prefix, kind));
+    createLookup(kind, store, tell, flat = false) {
+      const made = flat ? FlatLookups : Lookups;
+      const Lookup = (made[kind] ??= compileLookupClass(keys, strides, columns, prefix, kind, flat));
       const lists = store as Record<string, unknown>;
       return new Lookup(tell, ...keys.map((key) => lists[key]));
     },
     compileLookup(cursor, page, offset) {
       const init: string[] = [];
       const seek: string[] = [];
+      // Flat columns have no page, and the offset is the place in the column.
+      const paged = (owner: string) => (page === '' ? '' : `${owner}.${prefix}p = ${page}; `);
       // Only scalar fields read the place the cursor itself keeps.
       if (strides.some((stride) => stride === 0))
-        seek.push(`${cursor}.${prefix}p = ${page}; ${cursor}.${prefix}o = ${offset};`);
+        seek.push(`${paged(cursor)}${cursor}.${prefix}o = ${offset};`);
       keys.forEach((_, k) => {
         if (strides[k] === 0) return;
         const tuple = `${cursor}t${k}`;
         init.push(`var ${tuple} = ${cursor}.${prefix}t${k};`);
-        seek.push(`${tuple}.${prefix}p = ${page}; ${tuple}.${prefix}b = ${offset} * ${strides[k]};`);
+        seek.push(`${paged(tuple)}${tuple}.${prefix}b = ${offset} * ${strides[k]};`);
       });
       return { init: init.join(' '), seek: seek.join(' '), entity: `${cursor}.${prefix}e` };
     },
@@ -363,6 +367,10 @@ function compileCopyClass(keys: string[], strides: number[], prefix: string): ne
  * still found. A tuple field's columns are kept by its tuple cursor, which is told its place by
  * the same lookup.
  *
+ * A flat lookup is of a trait a world keeps in flat columns. It holds the column of each field
+ * and one place in them, so a read is one load less. Its columns are replaced when they grow, and
+ * whoever made the lookup makes another then. See storage/flat.
+ *
  * A write cursor tells of each write that changes a value, for the entity the lookup left on it.
  * A tuple written whole tells once.
  *
@@ -374,15 +382,18 @@ function compileLookupClass(
   strides: number[],
   columns: CursorColumn[],
   prefix: string,
-  kind: CursorKind | 'read'
+  kind: CursorKind | 'read',
+  flat: boolean
 ): new (...bound: unknown[]) => object {
   const tell = (owner: string) => `${owner}.${prefix}tell(${owner}.${prefix}e);`;
   const bound = new Map<string, unknown>();
-  const owner = JSON.stringify(['Lookup', keys, strides, columns, prefix]);
+  const owner = JSON.stringify(['Lookup', keys, strides, columns, prefix, flat]);
   const slots: string[] = [];
   const accessors = keys.map((key, k) => {
     const narrows = columns[k].narrows;
-    const column = (owner: string) => `${owner}.${prefix}${k}[${owner}.${prefix}p]`;
+    // A flat lookup holds the column of each field itself, and a paged one its pages.
+    const column = (owner: string) =>
+      flat ? `${owner}.${prefix}${k}` : `${owner}.${prefix}${k}[${owner}.${prefix}p]`;
     const stride = strides[k];
     let get = `return ${column('this')}[this.${prefix}o];`;
     let set =
@@ -395,7 +406,7 @@ function compileLookupClass(
         bound,
         kind === 'write' ? owner : columns[k].array,
         stride,
-        `this.${prefix}a[this.${prefix}p]`,
+        flat ? `this.${prefix}a` : `this.${prefix}a[this.${prefix}p]`,
         `this.${prefix}b`,
         prefix,
         kind,

@@ -27,6 +27,7 @@ import type { Archetype } from '../archetype/types';
 import { holdsRows, runAtChange, runAtRest } from '../command/buffer';
 import { $internal } from '../internal';
 import { noop } from '../storage/accessors';
+import { dropFlatColumns } from '../storage/flat';
 import { dropColumns } from '../storage/table';
 import type { TraitStorage } from '../storage/types';
 import type { WorldContext } from '../world/types';
@@ -247,6 +248,7 @@ function moveTrait(
     // The store worlds share by entity id stays for the trait's readers by entity, which a
     // trait keeps for good. It keeps no page of this world.
     if (from === trait[$internal].sharedStore) releaseStorePages(from, ctx.entityIndex.ownedPages);
+    dropFlatColumns(ctx, from);
     ctx.relocateQueries(ctx, []);
   }
   // A storage move changes table revisions, but only an app change can wake a review.

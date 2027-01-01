@@ -1,10 +1,12 @@
 import { bench, group } from '@pmndrs/labs';
-import { createWorld, Index, query, Read, record, trait, type Entity } from 'koota';
+import { createWorld, f64, Index, query, Read, record, trait, type Entity } from 'koota';
 import { COUNT } from '../../size';
 import { warmWalks } from '../../warm-walks';
 
 const Position = trait({ x: 0, y: 0 });
 const Link = trait({ to: 0 });
+// The same position stored by entity id, as a trait is that few entities hold.
+const Place = trait({ x: f64(0), y: f64(0) }).setStorage('sparse');
 
 /**
  * Each entity reads the position of another it links to, as a child reads its parent's. The rows
@@ -21,7 +23,11 @@ group(`read another entity in a walk ${COUNT} @query @query-walk @get`, () => {
     const entities: Entity[] = [];
     for (let i = 0; i < COUNT; i++) {
       entities.push(
-        world.spawn(Position({ x: i + 0.5, y: 0.25 }), Link({ to: (i * 7) & (COUNT - 1) }))
+        world.spawn(
+          Position({ x: i + 0.5, y: 0.25 }),
+          Place({ x: i + 0.5, y: 0.25 }),
+          Link({ to: (i * 7) & (COUNT - 1) })
+        )
       );
     }
     const nodes = query(Position, Link, Index);
@@ -80,6 +86,20 @@ group(`read another entity in a walk ${COUNT} @query @query-walk @get`, () => {
     const positions = world.query(nodes).select(Read(Position));
     const read = (_position: unknown, link: { to: number }, i: number) => {
       const other = positions.get(entities[link.to]);
+      seen[i] = other.x + other.y;
+    };
+    yield () => {
+      world.query(nodes).each(read);
+    };
+    return { snapshot: checksum() };
+  });
+
+  bench('view.get(entity) of a trait stored by entity id', { batch: true }, function* () {
+    warmWalks();
+    const { world, nodes, entities, seen, checksum } = setup();
+    const places = world.query(Read(Place));
+    const read = (_position: unknown, link: { to: number }, i: number) => {
+      const other = places.get(entities[link.to]);
       seen[i] = other.x + other.y;
     };
     yield () => {

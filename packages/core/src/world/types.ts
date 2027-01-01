@@ -40,6 +40,7 @@ import type {
   TraitValue,
 } from '../trait/types';
 import type { SpawnPlans } from '../entity/spawn-plan';
+import type { FlatStore } from '../storage/flat';
 import type { ViewBinding } from '../view/types';
 
 export type WorldContext = {
@@ -47,6 +48,8 @@ export type WorldContext = {
   archetypes: ArchetypeGraph;
   /** How new entities get what their spawns name, kept by the entity domain. */
   spawnPlans: SpawnPlans;
+  /** The flat columns the world keeps for stores by entity id. See storage/flat. */
+  flatStores: WeakMap<object, FlatStore>;
   entityIndex: ReturnType<typeof createEntityIndex>;
   /**
    * Tables used by this world, indexed by its trait instances' generation ids. Worlds with

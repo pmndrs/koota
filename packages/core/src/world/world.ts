@@ -30,6 +30,7 @@ import { lookupArgumentsScope, lookupScopedKey, lookupScopeStart } from '../iden
 import type { Identifier, IdentifierPair } from '../identifier/types';
 import { compileFunction } from '../compile-function';
 import { createEntityReader } from '../storage/entity-reader';
+import { dropFlatColumns } from '../storage/flat';
 import { $entity, $instances, $internal, $movedRead, $movedWrite, $read, $write } from '../internal';
 import { subscribeTransition } from '../machine/hooks';
 import type { Machine, TransitionSubscriber } from '../machine/types';
@@ -218,6 +219,7 @@ function createWorldContext(allocator: PageAllocator): WorldContext {
     scopeDepth: 0,
     writeBatch: createWriteBatch(),
     spawnPlans: createSpawnPlans(),
+    flatStores: new WeakMap(),
     settledQueue: [],
     settledCount: 0,
     settledPass: 0,
@@ -600,6 +602,7 @@ function clearWorld(world: World, recreate: boolean) {
     }
     ctx.entityIndex.aliveCount = ctx.entityIndex.allocatedCount = 0;
 
+    for (const trait of ctx.traits) dropFlatColumns(ctx, ctx.traitInstances[trait.id]!.store);
     // Clear shared pages before their ids can be leased by another world.
     releaseWorldTargetPages(ctx);
     const shared = ctx.entityIndex.allocator === sharedAllocator;

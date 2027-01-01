@@ -4,6 +4,7 @@ import { growPageTable, setPage } from '../entity/page-table';
 import type { TraitAccessors } from '../trait/types';
 import { createColumn } from './columns';
 import { createCursorCompiler } from './cursors';
+import { addFlatPage, isFlatSchema } from './flat';
 import { NumericField } from './numeric';
 import { getStride, isRequired } from './schema';
 import { createReleaseFunction, growSparsePage } from './stores';
@@ -160,6 +161,8 @@ function createSoAAddFunction(schema: Schema): AddAccessor {
     .map((key, slot) => `setPage(store.${key}, p, createColumn(schema.${key}, capacity, ${slot}));`)
     .join(' ');
   const writes = compileSoAWrites(schema);
+  // A world's flat columns hand out the page when they hold the trait.
+  const flat = isFlatSchema(schema) ? 'if (addFlatPage(ctx, schema, store, p)) return;' : '';
 
   // Outlining first writes keeps page allocation out of the generated initializer's inlining budget.
   return compileFunction(
@@ -167,11 +170,12 @@ function createSoAAddFunction(schema: Schema): AddAccessor {
     'createColumn',
     'growSparsePage',
     'setPage',
+    'addFlatPage',
     `
       ${bindDefaults(schema)}
       function ensurePage(ctx, store, p, o, page) {
         var capacity = ${capacity};
-        if (!page) { ${pages} }
+        if (!page) { ${flat} ${pages} }
         else growSparsePage(schema, store, p, capacity);
       }
       return function (ctx, index, store, value) {
@@ -183,7 +187,7 @@ function createSoAAddFunction(schema: Schema): AddAccessor {
         ${writes}
       };
       `
-  )(schema, createColumn, growSparsePage, setPage) as AddAccessor;
+  )(schema, createColumn, growSparsePage, setPage, addFlatPage) as AddAccessor;
 }
 
 /**

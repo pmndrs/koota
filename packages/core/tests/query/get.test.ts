@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { createChanged, createWorld, Or, Read, relation, trait } from '../../src';
+import {
+  createChanged,
+  createWorld,
+  type Entity,
+  f32,
+  i32,
+  Or,
+  Read,
+  relation,
+  trait,
+} from '../../src';
 
 describe('query get', () => {
   it('reads and writes the selected trait of an entity', () => {
@@ -124,6 +134,68 @@ describe('query get', () => {
     expect(entity.get(Color)).toEqual({ rgb: [1, 5, 3] });
     expect(heard).toBe(2);
     world.destroy();
+  });
+
+  it('reads and writes a trait stored by entity id while the world grows', () => {
+    const world = createWorld();
+    const Body = trait({ mass: f32(1), velocity: f32([0, 0]), hits: i32(0) }).setStorage('sparse');
+    const bodies = world.query(Body);
+    const spawned = [world.spawn(Body({ mass: 2, velocity: [3, 4] }))];
+    bodies.get(spawned[0]).hits = 7;
+
+    for (let i = 1; i < 5000; i++) {
+      spawned.push(world.spawn(Body({ mass: i, hits: i })));
+      if (i % 700 !== 0) continue;
+      // What was written before the world grew is still there, and so is what it just took.
+      const first = bodies.get(spawned[0]);
+      expect([first.mass, first.velocity.$0, first.velocity.$1, first.hits]).toEqual([2, 3, 4, 7]);
+      const last = bodies.get(spawned[i]);
+      expect([last.mass, last.hits]).toEqual([i, i]);
+      last.velocity.write([i, -i]);
+      expect(spawned[i].get(Body)).toEqual({ mass: i, velocity: [i, -i], hits: i });
+    }
+
+    // A walk and a read by entity see what the lookup wrote.
+    let sum = 0;
+    bodies.each((body) => (sum += body.velocity.$0));
+    expect(sum).toBe(3 + 700 + 1400 + 2100 + 2800 + 3500 + 4200 + 4900);
+    spawned[4900].set(Body, { hits: -1 });
+    expect(bodies.get(spawned[4900]).hits).toBe(-1);
+    world.destroy();
+  });
+
+  it('finds a trait by entity id that few entities hold far apart', () => {
+    const world = createWorld();
+    const Marked = trait({ rank: i32(0) }).setStorage('sparse');
+    const marked = world.query(Marked);
+    const entities = Array.from({ length: 9000 }, () => world.spawn());
+
+    entities[0].add(Marked({ rank: 1 }));
+    expect(marked.get(entities[0]).rank).toBe(1);
+    entities[8999].add(Marked({ rank: 2 }));
+    entities[4000].add(Marked({ rank: 3 }));
+    expect(marked.get(entities[8999]).rank).toBe(2);
+    expect(marked.get(entities[4000]).rank).toBe(3);
+    marked.get(entities[0]).rank = 4;
+    expect(entities[0].get(Marked)).toEqual({ rank: 4 });
+    world.destroy();
+  });
+
+  it('keeps the records of worlds that share entity ids apart', () => {
+    const Score = trait({ value: i32(0) }).setStorage('sparse');
+    const worlds = [createWorld(), createWorld()];
+    const views = worlds.map((world) => world.query(Score));
+    const spawned = worlds.map(() => [] as Entity[]);
+
+    for (let i = 0; i < 3000; i++) {
+      for (let w = 0; w < 2; w++) spawned[w].push(worlds[w].spawn(Score({ value: i * 2 + w })));
+    }
+    for (const i of [0, 1023, 1024, 2999]) {
+      for (let w = 0; w < 2; w++) expect(views[w].get(spawned[w][i]).value).toBe(i * 2 + w);
+    }
+    worlds[0].destroy();
+    expect(views[1].get(spawned[1][2999]).value).toBe(5999);
+    worlds[1].destroy();
   });
 
   it('finds entities through an ordered view and its selections', () => {
