@@ -7,7 +7,7 @@ import { requiresTrait } from '../query/sources';
 import { readArchetype } from '../query/tables';
 import { readAoS } from '../storage/accessors';
 import { notifyTraitChanged } from '../trait/hooks';
-import { isMovable, storageEpoch } from '../trait/trait';
+import { storageEpoch } from '../trait/trait';
 import type { TraitInstance } from '../trait/types';
 import { refreshViewBinding } from './binding';
 import type { Lookup, LookupView } from './types';
@@ -34,13 +34,13 @@ import type { Lookup, LookupView } from './types';
  * binds its own function from it when the view is made. Reading a view's get is then a plain
  * load, and a call site that reads one view sees one function, which V8 can inline.
  *
- * A trait that changes storage retires the lookups that read it. The first call to a retired
- * lookup gives the view a new one and every call is handed on to it, so a function read off the
- * view earlier still works. A lookup's state is written once, when it is retired, which lets V8
- * take the test as settled until then.
+ * A trait that changes storage gives each view that reads it a new lookup at once. A lookup
+ * makes no test of its own, and a view's get is never anything but a lookup, so a call site sees
+ * one kind of function however often it is renewed. Get is read off the view at each call, and a
+ * function kept from an earlier read is not told.
  *
- * The lookup takes the entity to be in the view and to hold every selected trait. Development
- * builds check both.
+ * The lookup takes itself to be the view's current one, and the entity to be in the view and to
+ * hold every selected trait. Development builds check all three.
  */
 export function createLookup(view: LookupView): Lookup {
   const { ctx, binding } = view;
@@ -94,13 +94,11 @@ export function createLookup(view: LookupView): Lookup {
     );
   }
 
-  view.lookupState = { moved: false };
   return ensureLookupFactory(key, instances, reads, guaranteed, places)(
     ctx,
     ctx.archetypes.rows,
     view,
-    view.lookupState,
-    renewLookup,
+    staleError,
     memberError,
     missingError,
     readArchetype,
@@ -108,10 +106,15 @@ export function createLookup(view: LookupView): Lookup {
   );
 }
 
-/** Serves a call to a retired lookup. The first one gives the view its new lookup. */
-function renewLookup(view: LookupView, entity: Entity) {
-  if (view.lookupState === undefined) view.get = createLookup(view);
-  return view.get(entity);
+/** Gives a view a new lookup, when what its lookup read is no longer where the world keeps it. */
+export function renewLookup(view: LookupView) {
+  view.get = createLookup(view);
+}
+
+function staleError(): Error {
+  return new Error(
+    "Koota: [VIEW_GET_STALE] This get is no longer its view's. Read get off the view at each call."
+  );
 }
 
 function unreadable(): never {
@@ -154,16 +157,7 @@ function ensureLookupFactory(
 ): LookupFactory {
   let factory = factories.get(key);
   if (factory !== undefined) return factory;
-  const names = [
-    'ctx',
-    'rows',
-    'view',
-    'state',
-    'renew',
-    'memberError',
-    'missingError',
-    'readArchetype',
-  ];
+  const names = ['ctx', 'rows', 'view', 'staleError', 'memberError', 'missingError', 'readArchetype'];
   const checks: string[] = [];
   const hoist: string[] = [];
   const written: number[] = [];
@@ -176,10 +170,8 @@ function ensureLookupFactory(
   // A row lookup gives both the archetype and the row.
   let tables = places.some((place) => place < 0);
   let sparse = false;
-  let canMove = false;
   for (let t = 0; t < instances.length; t++) {
     const context = instances[t].context;
-    canMove ||= isMovable(context) || context.schemaId !== undefined;
     const table = context.storage === 'table';
     if (table) tables = true;
     else sparse = true;
@@ -257,7 +249,7 @@ function ensureLookupFactory(
   }`
   }
   return function get(entity) {
-    ${canMove ? 'if (state.moved) return renew(view, entity);' : ''}
+    ${assertsEnabled ? 'if (view.get !== get) throw staleError();' : ''}
     ${assertsEnabled ? 'if (!view.has(entity)) throw memberError(entity);' : ''}
     ${sparse ? `var pg = ${page}, off = ${offset};` : ''}
     ${tables ? compileRowLookup('rows', `entity & ${ENTITY_ID_MASK}`, 'ta', 'row') : ''}

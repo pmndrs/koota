@@ -1,7 +1,8 @@
 import { getArchetype } from '../archetype/rows';
 import type { Archetype } from '../archetype/types';
 import type { TraitInstance } from '../trait/types';
-import type { LookupView, ViewBinding } from '../view/types';
+import { renewLookup } from '../view/lookup';
+import type { ViewBinding } from '../view/types';
 import type { WorldContext } from '../world/types';
 import type { QueryInstance } from './types';
 
@@ -62,14 +63,11 @@ export function releaseQueryTables(ctx: WorldContext, retired: Archetype[]) {
   }
 }
 
-/**
- * Retires the lookup of each selection that reads a trait whose store has changed. The first
- * call to a retired lookup gives its view a new one.
- */
-export function retireQueryLookups(ctx: WorldContext) {
+/** Gives each selection that reads a trait whose store has changed a new lookup. */
+export function renewQueryLookups(ctx: WorldContext) {
   for (const query of ctx.queriesHashMap.values()) {
     for (const binding of query.viewBindings) {
-      if (binding.view !== null && readsMovedStore(binding)) retireLookup(binding.view);
+      if (binding.view !== null && readsMovedStore(binding)) renewLookup(binding.view);
     }
     if (query.targetShapes === null) continue;
     // A target shape keeps a view of each selection for every target that was read.
@@ -78,7 +76,7 @@ export function retireQueryLookups(ctx: WorldContext) {
         if (binding.targetViews === null || !readsMovedStore(binding)) continue;
         for (const page of binding.targetViews) {
           if (page === undefined) continue;
-          for (const view of page) if (view !== undefined) retireLookup(view);
+          for (const view of page) if (view !== undefined) renewLookup(view);
         }
       }
     }
@@ -88,12 +86,6 @@ export function retireQueryLookups(ctx: WorldContext) {
 function readsMovedStore({ instances, stores }: ViewBinding): boolean {
   for (let i = 0; i < instances.length; i++) if (instances[i].store !== stores[i]) return true;
   return false;
-}
-
-function retireLookup(view: LookupView) {
-  if (view.lookupState === undefined) return;
-  view.lookupState.moved = true;
-  view.lookupState = undefined;
 }
 
 /** How many rows the archetypes have between them. */

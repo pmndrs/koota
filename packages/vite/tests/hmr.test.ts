@@ -743,15 +743,14 @@ describe('field migration', () => {
       const first = world.spawn(Position);
       const second = world.spawn(Position);
       const view = world.query(Position);
-      const { get } = view;
       load({ x: 0, xy: f32([0, 0]) });
       second.set(Position, { xy: [2, 3] });
       expect(view.get(second).xy.read()).toEqual([2, 3]);
-      get(second).xy.$0 = 7;
+      view.get(second).xy.$0 = 7;
       expect(first.get(Position).xy).toEqual([0, 0]);
       expect(second.get(Position).xy).toEqual([7, 3]);
       load({ x: 0 });
-      get(second).x = 9;
+      view.get(second).x = 9;
       expect(second.get(Position)).toEqual({ x: 9 });
       world.destroy();
     }

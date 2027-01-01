@@ -35,7 +35,6 @@ import type {
   EntitySource,
   IterationBuffers,
   Lookup,
-  LookupState,
   OrderedView,
   SortKeySelector,
   TargetedView,
@@ -106,7 +105,6 @@ class View implements QueryView<any> {
    * createLookup.
    */
   get: Lookup;
-  lookupState: LookupState | undefined;
   /** The tables last handed out, where a call has nothing to do while they stand. */
   kept: TableCache | null;
 
@@ -117,7 +115,6 @@ class View implements QueryView<any> {
     this.source = query.exposed;
     this.guard = query;
     this.query = query;
-    this.lookupState = undefined;
     this.kept = null;
     this.get = createLookup(this);
   }
