@@ -35,9 +35,9 @@ Some calls are always safe. `get` on a missing trait returns `undefined`, adding
 
 ## Turning assertions on and off
 
-By default, assertions are enabled unless `process.env.NODE_ENV` is `'production'`. A production build turns them off as the page loads, which leaves their code in the bundle. The [Vite plugin](../frameworks/vite.md) removes that code from a production build, about 3 kB gzipped.
+By default, assertions are enabled unless `process.env.NODE_ENV` is `'production'`. Bundlers normally replace this expression for you.
 
-To choose for yourself, or to remove the code without the plugin, define `__KOOTA_ASSERTS__` in your build. For example, in Vite:
+To choose for yourself, define `__KOOTA_ASSERTS__` in your build. For example, in Vite:
 
 ```ts
 import { defineConfig } from 'vite'
