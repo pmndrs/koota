@@ -158,6 +158,9 @@ function destroyWatched(
     ctx.destroying = undefined;
     releaseDyingRow(graph, entity);
     freeEntity(ctx.entityIndex, entity);
+    // A subscriber can start to follow the entity it was told of, as a target or by its id.
+    if (ctx.entitySubscribedInstances.size !== 0) clearEntitySubscriptions(ctx, entity);
+    forgetEntity(ctx, entity, instances, 0);
   }
   return true;
 }

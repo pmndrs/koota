@@ -255,6 +255,18 @@ describe('trait hooks', () => {
       expect(again).toHaveBeenCalledTimes(1);
     });
 
+    it('drops a subscriber added while the entity leaves a query', () => {
+      const entity = world.spawn(Position);
+      const cb = vi.fn();
+      world.onExit([Position], (leaving) => leaving.onChange(Position, cb));
+      entity.destroy();
+
+      const recycled = world.spawn(Position);
+      expect(recycled.id()).toBe(entity.id());
+      recycled.set(Position, { x: 1, y: 1 });
+      expect(cb).not.toHaveBeenCalled();
+    });
+
     it('keeps tracking for new subscribers when a stale unsubscribe runs after reset', () => {
       const stale = world.spawn(Position).onChange(Position, vi.fn());
       world.reset();
