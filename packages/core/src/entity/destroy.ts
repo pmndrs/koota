@@ -19,6 +19,7 @@ import {
 import { dropTargetQueries } from '../query/registry';
 import { batchQueryUpdates } from '../query/updates';
 import { AWAITING_BIT, queueOwnedTargets, releaseDependents } from '../relation/cascade';
+import { hasOwnSubscribers } from '../relation/targets';
 import { removeDyingPairs } from '../relation/pairs';
 import { noop } from '../storage/accessors';
 import { clearEntitySubscriptions } from '../trait/hooks';
@@ -53,7 +54,7 @@ export function discardReservedSpawns(ctx: WorldContext) {
 
 export function releaseUnpublishedEntity(ctx: WorldContext, entity: Entity) {
   releaseReservation(ctx.entityIndex, entity);
-  if (ctx.entitySubscribedInstances.size !== 0) clearEntitySubscriptions(ctx, entity);
+  if (hasOwnSubscribers(ctx, getEntityId(entity))) clearEntitySubscriptions(ctx, entity);
   const eid = getEntityId(entity);
   const queries = ctx.targetQueries[eid >>> 10]?.[eid & 1023];
   if (queries) dropTargetQueries(ctx, queries, entity);
@@ -85,7 +86,6 @@ export function applyDestroyEntity(ctx: WorldContext, entity: Entity) {
     (flags !== undefined && flags[offset] !== 0) ||
     ctx.entityDestroySubscriptions.size !== 0 ||
     ctx.notQueries.length !== 0 ||
-    ctx.entitySubscribedInstances.size !== 0 ||
     ctx.targetQueries[pageId]?.[offset] !== undefined
   ) {
     return destroyCascade(ctx, entity);
@@ -159,7 +159,7 @@ function destroyWatched(
     releaseDyingRow(graph, entity);
     freeEntity(ctx.entityIndex, entity);
     // A subscriber can start to follow the entity it was told of, as a target or by its id.
-    if (ctx.entitySubscribedInstances.size !== 0) clearEntitySubscriptions(ctx, entity);
+    if (hasOwnSubscribers(ctx, getEntityId(entity))) clearEntitySubscriptions(ctx, entity);
     forgetEntity(ctx, entity, instances, 0);
   }
   return true;
@@ -220,7 +220,7 @@ function destroyCascade(ctx: WorldContext, root: Entity) {
       releaseDyingRow(ctx.archetypes, entity);
       freeEntity(ctx.entityIndex, entity);
 
-      if (ctx.entitySubscribedInstances.size !== 0) clearEntitySubscriptions(ctx, entity);
+      if (hasOwnSubscribers(ctx, getEntityId(entity))) clearEntitySubscriptions(ctx, entity);
 
       forgetEntity(ctx, entity, dying, count);
       leaving = undefined;
@@ -324,7 +324,7 @@ function releaseDyingEntity(
   const traitless = ctx.notQueries;
   for (let i = 0; i < traitless.length; i++) evictEntityFromQuery(traitless[i], entity);
   freeEntity(ctx.entityIndex, entity);
-  if (ctx.entitySubscribedInstances.size !== 0) clearEntitySubscriptions(ctx, entity);
+  if (hasOwnSubscribers(ctx, getEntityId(entity))) clearEntitySubscriptions(ctx, entity);
   forgetEntity(ctx, entity, dying, count);
 }
 

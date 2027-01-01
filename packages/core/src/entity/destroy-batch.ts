@@ -70,16 +70,10 @@ export function destroyArchetypeEntities(
   table?: number,
   first = 0
 ): boolean {
-  if (
-    ctx.entityDestroySubscriptions.size !== 0 ||
-    ctx.notQueries.length !== 0 ||
-    ctx.entitySubscribedInstances.size !== 0
-  ) {
-    return false;
-  }
+  if (ctx.entityDestroySubscriptions.size !== 0 || ctx.notQueries.length !== 0) return false;
   const { targetFlags, targetQueries } = ctx;
-  // A world where no entity was ever a target and nothing loud is kept by entity id has no
-  // entity to ask.
+  // A world where no entity was ever a target or had a subscriber of its own, and nothing loud
+  // is kept by entity id, has no entity to ask.
   const targeted = targetFlags.length !== 0 || targetQueries.length !== 0;
   const loud = joinRemovalWords(ctx, 1) !== 0;
   const kept = ctx.removalWords.length !== 0;

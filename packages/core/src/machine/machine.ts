@@ -114,7 +114,7 @@ export function claimStates(machine: Machine) {
 
 /**
  * Whether nobody hears every transition. A state is only held with the marker, which answers for
- * both. A subscriber of one entity is found through the world's entity subscriptions.
+ * both. A subscriber of one entity is found by the flag that entity carries.
  */
 function isMachineQuiet(instance: TraitInstance): boolean {
   return instance.machine!.subscribers.size === 0;

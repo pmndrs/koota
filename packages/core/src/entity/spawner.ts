@@ -106,7 +106,7 @@ function isHeard(ctx: WorldContext, entity: Entity, plan: SpawnPlan) {
   return (
     !isArchetypeQuiet(plan.archetype) &&
     !stampPlacement(ctx, entity, plan) &&
-    !(plan.parts === undefined && holdWatchers(ctx, plan))
+    !(plan.parts === undefined && holdWatchers(ctx, entity, plan))
   );
 }
 

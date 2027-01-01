@@ -30,8 +30,9 @@ type Watched = Pick<Archetype, 'instances' | 'watcherSlots' | 'watchersAt'>;
  * The watched queries that an entity holding exactly these table traits is in, each once, as the
  * place of a trait in the list and the place of the query in that trait's list. The traits decide
  * them, so an entity that gains all of them at once or loses all of them at once tells these
- * queries and is matched against none. Null when something else follows one of the traits: a
- * hook, a tracker or a query that keeps a list. The answer holds until a listener comes or goes.
+ * queries and is matched against none. Null when something else follows one of the traits on
+ * every entity: a hook, a tracker or a query that keeps a list. A subscriber of one entity is not
+ * counted, since that entity carries a flag. The answer holds until a listener comes or goes.
  */
 export /* @inline */ function getWatchers(of: Watched, words: number[]): number[] | null {
   return of.watchersAt === listeners.revision ? of.watcherSlots : collectWatchers(of, words);
@@ -49,9 +50,9 @@ export function collectWatchers(of: Watched, words: number[]): number[] | null {
     if (
       instance.trackingQueries.length !== 0 ||
       instance.anchorRelations.length !== 0 ||
-      instance.addHook.count !== 0 ||
-      instance.removeHook.count !== 0 ||
-      instance.changeHook.count !== 0
+      instance.addHook.count !== instance.addHook.entityCount ||
+      instance.removeHook.count !== instance.removeHook.entityCount ||
+      instance.changeHook.count !== instance.changeHook.entityCount
     ) {
       return null;
     }

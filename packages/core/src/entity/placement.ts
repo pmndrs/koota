@@ -21,7 +21,7 @@ export function placeEntity(ctx: WorldContext, entity: Entity, configs: Configur
   const plan = getSpawnPlan(ctx, configs);
   if (plan.parts !== undefined) placeWithParts(ctx, entity, plan, configs);
   else if (placeWithTraits(ctx, entity, getEntityId(entity), plan, configs, undefined)) {
-    holdPlainSpawn(ctx, plan);
+    holdPlainSpawn(ctx, entity, plan);
   }
 }
 
@@ -30,8 +30,8 @@ export function placeEntity(ctx: WorldContext, entity: Entity, configs: Configur
  * follow them are told as a list, and otherwise each trait is held. Out of line, so a spawn
  * nobody follows stays small.
  */
-function holdPlainSpawn(ctx: WorldContext, plan: SpawnPlan) {
-  if (holdWatchers(ctx, plan)) return;
+function holdPlainSpawn(ctx: WorldContext, entity: Entity, plan: SpawnPlan) {
+  if (holdWatchers(ctx, entity, plan)) return;
   const instances = plan.instances;
   for (let i = 0; i < instances.length; i++) holdPlacedTrait(ctx, instances[i]);
 }
