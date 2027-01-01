@@ -1,12 +1,9 @@
 import { assertsEnabled } from '../build-flags';
-import { holdReconcile } from '../command/batch';
-import { hasOwnSubscribers } from '../entity/flags';
 import { getEntityId } from '../entity/handle';
 import type { Entity } from '../entity/types';
 import { emit } from '../hook/hook';
 import { $internal } from '../internal';
-import { getWatchers } from '../query/archetypes';
-import { reconcileMove, reconcileTraitQueries, tellWatchers } from '../query/reconciliation';
+import { reconcileMove, reconcileTraitQueries } from '../query/reconciliation';
 import { markTrackingReader } from '../query/tracking';
 import { getStoredRelationTargets } from '../relation/targets';
 import { emitTraitAdded, holdTraitAdded } from '../trait/hooks';
@@ -469,22 +466,6 @@ export function stampPlacement(
   const slots = trackingReaderSlots(archetype);
   if (slots === null) return false;
   stampPlacedTraits(ctx, entity, tabled, slots);
-  return true;
-}
-
-/**
- * Holds the telling of the queries that watch a placement, when its traits are all in the table
- * and those queries are all that follow them. The traits are then not held, since nothing is
- * matched against them. The caller knows the entity gains nothing else, as a state or a pair
- * would decide its queries too. An entity reserved in a scope can have subscribers of its own
- * before it is placed, and they are told by the hooks of each trait.
- */
-export function holdWatchers(ctx: WorldContext, entity: Entity, placement: TraitPlacement): boolean {
-  const { instances, archetype } = placement;
-  if (archetype.instances.length !== instances.length) return false;
-  const slots = getWatchers(placement, archetype.words);
-  if (slots === null || hasOwnSubscribers(ctx, getEntityId(entity))) return false;
-  if (slots.length !== 0) holdReconcile(ctx.writeBatch, tellWatchers, instances, slots, true);
   return true;
 }
 

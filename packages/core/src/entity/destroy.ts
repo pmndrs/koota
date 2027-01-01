@@ -70,12 +70,13 @@ export function destroyEntity(ctx: WorldContext, entity: Entity) {
 }
 
 /**
- * The destroy as a command. An entity that nobody follows releases its row and id here and any
- * other leaves by the cascade, which has to find it intact. So nothing is written before the last
- * question is asked. An unwatched tracking query also needs to forget the entity if it is in the
- * last batch. The steps are written in place where they can be, which keeps this function above
- * the 460 bytes TurboFan inlines. It then compiles on its own, with room to inline what it calls,
- * and does not depend on the size of the loop that destroys.
+ * The destroy as a command. An entity that nobody follows releases its row and id here. One that
+ * only watched queries follow tells them from a list. Any other leaves by the cascade, which has
+ * to find it intact, so nothing is written before the last question is asked. An unwatched
+ * tracking query also needs to forget the entity if it is in the last batch. The steps are
+ * written in place where they can be, which keeps this function above the 460 bytes TurboFan
+ * inlines. It then compiles on its own, with room to inline what it calls, and does not depend on
+ * the size of the loop that destroys.
  */
 export function applyDestroyEntity(ctx: WorldContext, entity: Entity) {
   const eid = getEntityId(entity);
@@ -124,10 +125,11 @@ export function applyDestroyEntity(ctx: WorldContext, entity: Entity) {
 }
 
 /**
- * Destroys an entity that only watched queries follow, which the caller has found to have no
- * other reason for the cascade, and says whether it did. When none of those queries holds an
- * entity of the archetype, nobody is told and the caller goes on. Otherwise the entity must hold
- * nothing by entity id, so its archetype names the queries it is in. They are told as the cascade
+ * Destroys an entity whose archetype somebody follows, once the caller has found no reason for
+ * the cascade in the entity itself, and says whether it did. When watched queries are all that
+ * follow the archetype and none of them holds its entities, nobody is told and the caller goes
+ * on. When something else follows it, or the entity holds a trait by entity id, the entity leaves
+ * by the cascade. Otherwise its archetype names the queries it is in. They are told as the cascade
  * tells them: the entity is in no query and its row can still be read. A subscriber that throws
  * leaves the entity destroyed.
  */

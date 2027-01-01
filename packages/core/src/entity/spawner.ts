@@ -1,5 +1,5 @@
 import { isArchetypeQuiet } from '../archetype/graph';
-import { holdPlacedTrait, holdWatchers, stampPlacement } from '../archetype/move';
+import { holdPlacedTrait, stampPlacement } from '../archetype/move';
 import { compileRow, type RowRecord } from '../archetype/row-writer';
 import { failDefer } from '../command/buffer';
 import { compileFunction } from '../compile-function';
@@ -15,7 +15,7 @@ import type { WorldContext } from '../world/types';
 import { releaseUnpublishedEntity } from './destroy';
 import { activateEntity, reserveEntity } from './entity-index';
 import { ENTITY_ID_MASK } from './handle';
-import { discardPart } from './placement';
+import { discardPart, holdWatchers } from './placement';
 import { isSpawnQuiet, publishPlaced } from './spawn';
 import { getSpawnPlan, type SpawnPart, type SpawnPlan } from './spawn-plan';
 import type { Entity } from './types';
@@ -101,7 +101,10 @@ export function compileSpawner(ctx: WorldContext, site: SpawnSite) {
   )(...Object.values(bound));
 }
 
-/** Whether anyone is to be told of the plain traits of an entity whose row is written. */
+/**
+ * Whether the plain traits of an entity whose row is written are still to be held. Stamps and a
+ * list of watched queries are seen to here, and leave nothing to hold when they are all there is.
+ */
 function isHeard(ctx: WorldContext, entity: Entity, plan: SpawnPlan) {
   return (
     !isArchetypeQuiet(plan.archetype) &&

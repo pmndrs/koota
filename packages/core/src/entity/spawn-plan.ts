@@ -28,6 +28,12 @@ export type SpawnPlan = TraitPlacement & {
   partIndices: number[];
   /** Undefined when the spawn names no key. */
   check: PlacementCheck | undefined;
+  /**
+   * The watched queries an entity spawned with it is in, as of the listener revision beside them.
+   * See getWatchers.
+   */
+  watcherSlots: number[] | null;
+  watchersAt: number;
 };
 
 /** A relation pair, an identifier key or a machine state. */

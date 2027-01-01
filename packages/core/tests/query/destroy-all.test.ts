@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createWorld, relation, trait, type Entity } from '../../src';
 import { members } from '../utils/members';
 
@@ -65,6 +65,23 @@ describe("destroy('all')", () => {
 
     expect(spawned.some((entity) => entity.has(Burning))).toBe(false);
     expect(burning).toHaveLength(0);
+    world.destroy();
+  });
+
+  it('drops the subscribers of a destroyed entity so a recycled id is clean', () => {
+    const world = createWorld();
+    const Enemy = trait();
+    const Burning = trait();
+    const followed = world.spawn(Enemy);
+    const heard = vi.fn();
+    followed.onAdd(Burning, heard);
+
+    world.query(Enemy).destroy('all');
+    const recycled = world.spawn(Enemy);
+    expect(recycled.id()).toBe(followed.id());
+    recycled.add(Burning);
+
+    expect(heard).not.toHaveBeenCalled();
     world.destroy();
   });
 });

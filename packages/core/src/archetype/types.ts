@@ -124,9 +124,6 @@ export type TraitPlacement = {
   archetype: Archetype;
   /** Other orders and lists with sparse traits use the individual trait writers. */
   write: RowWriter | undefined;
-  /** The watched queries an entity placed with them is in, as of the listener revision beside them. */
-  watcherSlots: number[] | null;
-  watchersAt: number;
 };
 
 /** The archetypes of one world. Their ids and the row of each entity are kept in its space. */

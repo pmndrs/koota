@@ -229,6 +229,18 @@ describe('trait hooks', () => {
       expect(cb).toHaveBeenCalledWith(followed);
     });
 
+    it('hears the traits of an entity spawned inside a walk', () => {
+      world.spawn(Position);
+      const cb = vi.fn();
+      let spawned: Entity | undefined;
+      world.query(Position).each(() => {
+        spawned = world.spawn(Position, Name);
+        spawned.onAdd(Name, cb);
+      });
+      expect(cb).toHaveBeenCalledTimes(1);
+      expect(cb).toHaveBeenCalledWith(spawned);
+    });
+
     it('fires alongside world subscribers and stops after unsubscribe', () => {
       const entity = world.spawn(Position);
       const worldCb = vi.fn();
