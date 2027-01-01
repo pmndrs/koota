@@ -75,10 +75,12 @@ let nextWorldId = 0;
  * Creates a world whose entities carry methods, so entity.get(Position) works without the world
  * at hand. Worlds created here share one id space, which is how a method finds the world that
  * owns its entity. That table holds a world until it is destroyed.
+ *
+ * The world starts with the traits it is given, as if they were added to it right after.
  */
-export function createWorld(): World {
+export function createWorld(...traits: ConfigurableTrait[]): World {
   installEntityMethods();
-  return createWorldWithAllocator(sharedAllocator);
+  return createWorldWithAllocator(sharedAllocator, traits);
 }
 
 /**
@@ -87,23 +89,25 @@ export function createWorld(): World {
  * world. A program must not mix these with worlds from createWorld, since an entity method
  * cannot tell the two apart and reaches whichever shared world holds that id.
  */
-export function createIsolatedWorld(): World {
-  return createWorldWithAllocator(createPageAllocator([]));
+export function createIsolatedWorld(...traits: ConfigurableTrait[]): World {
+  return createWorldWithAllocator(createPageAllocator([]), traits);
 }
 
 /** The allocator decides where entity ids come from, shared between worlds or owned by this one. */
-function createWorldWithAllocator(allocator: PageAllocator): World {
+function createWorldWithAllocator(allocator: PageAllocator, traits: ConfigurableTrait[]): World {
   const ctx = createWorldContext(allocator);
   const id = nextWorldId++;
   // Every world has the same properties in the same order, so all worlds share one hidden class.
-  return Object.create(worldMethods, {
+  const world: World = Object.create(worldMethods, {
     [$internal]: { value: ctx },
     [$entity]: { value: getDirectEntity(ctx), writable: true },
     [$instances]: { value: ctx.traitInstances },
     id: { value: id, enumerable: true },
     traits: { value: ctx.traits, enumerable: true },
     entities: { get: getEntities, enumerable: true },
-  }) as World;
+  });
+  world.add(...traits);
+  return world;
 }
 
 /** The code the Vite plugin puts in place of world.has(entity). It is no public API. */

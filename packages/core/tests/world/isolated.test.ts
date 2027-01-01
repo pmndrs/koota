@@ -61,8 +61,7 @@ describe('World-first entities', () => {
   });
 
   it('keeps the forms without an entity for the world itself', () => {
-    const world = createWorld();
-    world.add(Time);
+    const world = createWorld(Time);
     world.set(Time, { delta: 16 });
     expect(world.has(Time)).toBe(true);
     expect(world.get(Time)).toEqual({ delta: 16 });
@@ -72,6 +71,8 @@ describe('World-first entities', () => {
     world.remove(Time);
     expect(world.has(Time)).toBe(false);
     expect(world.has(entity, Time)).toBe(true);
+    world.add(Time);
+    expect(world.has(Time)).toBe(true);
   });
 
   it('destroys an entity without touching the world', () => {

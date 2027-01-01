@@ -1047,7 +1047,8 @@ For global data like time, these can be traits added to the world. **World trait
 
 ```js
 const Time = trait({ delta: 0, current: 0 })
-world.add(Time)
+// Or call world.add(Time) at any time
+const world = createWorld(Time)
 
 const time = world.get(Time)
 world.set(Time, { current: performance.now() })
@@ -1506,9 +1507,8 @@ This is where all data is stored. We have methods on entities but this is a bit 
 Worlds can have traits, which is our version of a singleton. Use these for global resources like a clock. Each world gets its own entity used for world traits. This entity is not queryable but will show up in the list of active entities making the only way to retrieve a world trait with its API.
 
 ```js
-const world = createWorld()
-// Add singleton traits separately
-world.add(Time, Config)
+// Takes any number of world traits to start with
+const world = createWorld(Time, Config)
 
 // Spawn an entity with any number of traits
 // If initialization fails, Koota discards the handle and its queued edits
@@ -1603,9 +1603,10 @@ world.defer(() => {
   for (const entity of world.query(IsDead)) entity.destroy()
 })
 
-// Resets the world as if it were just created, keeping the reference
+// Empties the world, keeping the reference
 // Every entity is destroyed first, so onRemove hooks run and can still read world traits
 // World traits and every hook are then dropped, so set them up again
+// That includes the traits passed to createWorld
 // Cannot run inside a walk, a hook or world.defer
 world.reset()
 
