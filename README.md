@@ -8,6 +8,8 @@ Koota is an ECS optimized for real-time apps, games, and XR experiences. Use as 
 npm i koota
 ```
 
+Upgrading from 0.6? See the [migration guide](docs/advanced/migration.md).
+
 The official AI agent skill can be installed from this repo. [Read more about skills here](https://agentskills.io/home).
 
 ```bash
