@@ -7,6 +7,8 @@ description: Koota is an ECS state library for TypeScript with React and Svelte 
 
 For version-specific API details, check the installed package's `node_modules/koota/README.md` and follow its links to the bundled docs. If Koota is not installed yet, see https://github.com/pmndrs/koota.
 
+Code written for Koota 0.6 uses older names such as `updateEach` and `createQuery`. The bundled `docs/advanced/migration.md` maps them to the current API.
+
 ## The shape of the API
 
 ```ts
