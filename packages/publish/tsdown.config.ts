@@ -36,5 +36,13 @@ export default defineConfig((options) => ({
     },
   },
   dts: { entry },
-  plugins: [inlineFunctions({ include: ['src/**/*.{js,ts,jsx,tsx}'], define: options.define })],
+  plugins: [
+    inlineFunctions({
+      include: ['src/**/*.{js,ts,jsx,tsx}'],
+      // The build of a benchmark fixes NODE_ENV, and the plugin measures with the same constant.
+      define: options.env?.NODE_ENV && {
+        'process.env.NODE_ENV': JSON.stringify(options.env.NODE_ENV),
+      },
+    }),
+  ],
 }));

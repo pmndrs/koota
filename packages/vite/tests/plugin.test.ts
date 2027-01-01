@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { build, createServer, type Plugin } from 'vite';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { koota } from '../src/index';
 
 describe('Vite transforms', () => {
@@ -235,37 +235,6 @@ describe('Vite transforms', () => {
       expect(env!.code).toMatch(/__KOOTA_OPTIMIZED__["']?\s*:\s*true/);
     } finally {
       await server.close();
-    }
-  });
-
-  it('turns the development checks into constants for a production build', async () => {
-    writeFileSync(
-      join(root, 'checks.ts'),
-      `export const asserts = typeof __KOOTA_ASSERTS__ === 'undefined' ? 'unset' : __KOOTA_ASSERTS__
-       export const warnings = typeof __KOOTA_WARNINGS__ === 'undefined' ? 'unset' : __KOOTA_WARNINGS__`
-    );
-    const read = async (options: { plugins?: Plugin[]; define?: Record<string, boolean> }) => {
-      const result = await build({
-        ...config,
-        ...options,
-        build: { write: false, lib: { entry: join(root, 'checks.ts'), formats: ['es'] } },
-      });
-      const [bundle] = [result].flat();
-      if (!('output' in bundle)) throw new Error('Expected a bundle');
-      const url = `data:text/javascript,${encodeURIComponent(bundle.output[0].code)}`;
-      const { asserts, warnings } = await import(/* @vite-ignore */ url);
-      return [asserts, warnings];
-    };
-    // Any other build leaves the flags to NODE_ENV as the page loads.
-    expect(await read({})).toEqual(['unset', 'unset']);
-    vi.stubEnv('NODE_ENV', 'production');
-    try {
-      expect(await read({})).toEqual([false, false]);
-      // A flag the app defines is kept.
-      expect(await read({ define: { __KOOTA_ASSERTS__: true } })).toEqual([true, false]);
-      expect(await read({ plugins: [] })).toEqual(['unset', 'unset']);
-    } finally {
-      vi.unstubAllEnvs();
     }
   });
 

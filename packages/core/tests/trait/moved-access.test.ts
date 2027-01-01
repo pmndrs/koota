@@ -11,11 +11,11 @@ import {
 // A production build reads and writes a trait by entity id alone, where the entity's world keeps
 // it. Development builds find the world first.
 vi.hoisted(() => {
-  vi.stubGlobal('__KOOTA_ASSERTS__', false);
+  vi.stubEnv('NODE_ENV', 'production');
 });
 
 afterAll(() => {
-  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe('access by entity with assertions disabled', () => {

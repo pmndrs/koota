@@ -88,6 +88,9 @@ function compile(root: string) {
   const result = spawnSync(
     join(repoDir, 'packages', 'publish', 'node_modules', '.bin', 'tsdown'),
     [
+      '--env.NODE_ENV',
+      asserts === 'on' ? 'development' : 'production',
+      // A checkout from before the checks followed NODE_ENV alone reads this.
       '--define.__KOOTA_ASSERTS__',
       asserts === 'on' ? 'true' : 'false',
       '--out-dir',

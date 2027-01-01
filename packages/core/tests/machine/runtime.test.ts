@@ -2,11 +2,11 @@ import { afterAll, expect, it, vi } from 'vitest';
 import { createWorld, machine, trait } from '../../src';
 
 vi.hoisted(() => {
-  vi.stubGlobal('__KOOTA_ASSERTS__', false);
+  vi.stubEnv('NODE_ENV', 'production');
 });
 
 afterAll(() => {
-  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 it.each(['enter', 'add', 'upsert'] as const)(

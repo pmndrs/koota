@@ -1733,15 +1733,13 @@ entity.get(Position)
 
 ### Assertions
 
-Development builds assert that the various API contracts hold such as entity lifetime, trait membership, relation consistency. They cost about 10% overhead on the various call paths, but are turned off in production builds by default.
+Development builds assert that the various API contracts hold such as entity lifetime, trait membership, relation consistency. They cost about 10% overhead on the various call paths, but are compiled out of production builds by default.
 
-Define `__KOOTA_ASSERTS__` as `true` to retain them in production, or `false` to remove them completely from the application bundle. The [Vite plugin](docs/frameworks/vite.md) defines it as `false` for a production build.
+They follow `process.env.NODE_ENV`, which bundlers replace with a constant, so a production build removes them from the bundle. See [assertions and warnings](docs/advanced/asserts.md) to load Koota with no bundler.
 
 ### Warnings
 
-Development builds warn about patterns that work but are slow, such as a tuple that mixes numbers with other values. They also warn when a second copy of koota takes over the entity methods. Warnings are separate from assertions and turned off in production builds by default.
-
-Define `__KOOTA_WARNINGS__` as `true` to retain them in production, or `false` to remove them completely from the application bundle. The Vite plugin does the same for them.
+Development builds warn about patterns that work but are slow, such as a tuple that mixes numbers with other values. They also warn when a second copy of koota takes over the entity methods. Warnings are separate from assertions and compiled out of production builds by default.
 
 ### Trait
 

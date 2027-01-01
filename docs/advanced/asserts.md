@@ -35,22 +35,15 @@ Some calls are always safe. `get` on a missing trait returns `undefined`, adding
 
 ## Turning assertions on and off
 
-By default, assertions are enabled unless `process.env.NODE_ENV` is `'production'`. A production build turns them off as the page loads, which leaves their code in the bundle. The [Vite plugin](../frameworks/vite.md) removes that code from a production build, about 3 kB gzipped.
+Assertions are on unless `process.env.NODE_ENV` is `'production'`. Bundlers replace that expression with a constant, so a production build removes the checks and their conditions from the bundle. In Node, set `NODE_ENV=production`.
 
-To choose for yourself, or to remove the code without the plugin, define `__KOOTA_ASSERTS__` in your build. For example, in Vite:
+Koota reads `process.env.NODE_ENV` as it loads. To load it in a browser with no bundler, define it first:
 
-```ts
-import { defineConfig } from 'vite'
-
-export default defineConfig(({ command }) => ({
-  define: {
-    // On for the dev server and off for builds
-    __KOOTA_ASSERTS__: command === 'serve',
-  },
-}))
+```html
+<script>
+  globalThis.process = { env: { NODE_ENV: 'production' } }
+</script>
 ```
-
-Use `true` to keep assertions in a production build. Use `false` to remove them and their conditions from the bundle entirely.
 
 > [!WARNING]
 > With assertions disabled, your code must get these calls right. An invalid call may read or write a recycled entity, write a trait the entity does not have, or leave relations inconsistent. Taken identifier keys and illegal machine transitions are still refused, but silently.
@@ -62,12 +55,4 @@ Koota warns when code works but takes a slow path, or when a setup is likely to 
 - **Mixed tuples:** a trait whose tuple mixes numbers with other values, such as an Euler with its rotation order, warns once when the trait is created. Every number written to it allocates. Move the other values to their own field to keep the tuple fast. See [tuples](../trait/introduction.md#tuples).
 - **More than one copy of koota:** entity methods are shared by a whole page or process. When a second copy of koota creates a world it takes them over, and entities of the first copy reach the wrong worlds. This comes from duplicate installs, mixing `import` and `require`, or resetting modules in tests. Load one copy, or create the worlds of one copy from [`koota/isolated`](../entity/introduction.md#isolated-worlds).
 
-Warnings follow `NODE_ENV` like assertions do, and have their own flag.
-
-```ts
-export default defineConfig(({ command }) => ({
-  define: {
-    __KOOTA_WARNINGS__: command === 'serve',
-  },
-}))
-```
+Warnings follow `NODE_ENV` as assertions do.
