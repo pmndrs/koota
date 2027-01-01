@@ -2,7 +2,8 @@ import { getArchetype } from '../archetype/rows';
 import type { Archetype } from '../archetype/types';
 import { listeners } from '../hook/hook';
 import type { TraitInstance } from '../trait/types';
-import type { LookupView, ViewBinding } from '../view/types';
+import { renewLookup } from '../view/lookup';
+import type { ViewBinding } from '../view/types';
 import type { WorldContext } from '../world/types';
 import type { QueryInstance } from './types';
 
@@ -112,22 +113,24 @@ export function releaseQueryTables(ctx: WorldContext, retired: Archetype[]) {
 }
 
 /**
- * Retires the lookup of each selection that reads a trait whose store has changed. The first
- * call to a retired lookup gives its view a new one.
+ * Gives a new lookup to each selection that reads a trait whose store has changed, or that
+ * writes the trait named, which has started or stopped being watched.
  */
-export function retireQueryLookups(ctx: WorldContext) {
+export function renewQueryLookups(ctx: WorldContext, written?: TraitInstance) {
+  const stale = (binding: ViewBinding) =>
+    written === undefined ? readsMovedStore(binding) : binding.written.includes(written);
   for (const query of ctx.queriesHashMap.values()) {
     for (const binding of query.viewBindings) {
-      if (binding.view !== null && readsMovedStore(binding)) retireLookup(binding.view);
+      if (binding.view !== null && stale(binding)) renewLookup(binding.view);
     }
     if (query.targetShapes === null) continue;
     // A target shape keeps a view of each selection for every target that was read.
     for (const shape of query.targetShapes) {
       for (const binding of shape.viewBindings) {
-        if (binding.targetViews === null || !readsMovedStore(binding)) continue;
+        if (binding.targetViews === null || !stale(binding)) continue;
         for (const page of binding.targetViews) {
           if (page === undefined) continue;
-          for (const view of page) if (view !== undefined) retireLookup(view);
+          for (const view of page) if (view !== undefined) renewLookup(view);
         }
       }
     }
@@ -137,12 +140,6 @@ export function retireQueryLookups(ctx: WorldContext) {
 function readsMovedStore({ instances, stores }: ViewBinding): boolean {
   for (let i = 0; i < instances.length; i++) if (instances[i].store !== stores[i]) return true;
   return false;
-}
-
-function retireLookup(view: LookupView) {
-  if (view.lookupState === undefined) return;
-  view.lookupState.moved = true;
-  view.lookupState = undefined;
 }
 
 /** How many rows the archetypes have between them. */

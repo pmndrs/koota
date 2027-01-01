@@ -12,7 +12,7 @@ import {
   $sparse,
   $write,
 } from '../internal';
-import { retireQueryLookups } from '../query/archetypes';
+import { renewQueryLookups } from '../query/archetypes';
 import { grantTableAccess } from '../storage/entity-access';
 import { fieldDefault, NumericField } from '../storage/numeric';
 import { createTableFactory, type TableFactory } from '../storage/owned-table';
@@ -238,7 +238,7 @@ function prepareTraitReplacement(
       ctx.archetypes.onLayoutChange?.();
       // Every table of the trait has new columns, so what was read of them no longer stands.
       ctx.archetypes.revision++;
-      retireQueryLookups(ctx);
+      renewQueryLookups(ctx);
     }
   };
 }

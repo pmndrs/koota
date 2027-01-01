@@ -22,7 +22,7 @@ export { readSource } from './sources.ts';
 
 /**
  * Compiles one module in place. A call is rewritten only where the code shows the result is the
- * same, and anything else stays as written. What it writes calls core through $compiler alone.
+ * same, and anything else stays as written. What it writes calls core through koota/compiler alone.
  *
  * Each optimization is a file of its own, named as its option. This file only sets their order.
  * The module is read from the top, so a function uses the definitions made above it and the ones

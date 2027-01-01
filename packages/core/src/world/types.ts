@@ -2,16 +2,14 @@ import type { ArchetypeGraph } from '../archetype/types';
 import type { ActionInstance } from '../actions/actions';
 import type { RestWork, WriteBatch } from '../command/types';
 import type { createEntityIndex } from '../entity/entity-index';
-import type { compileSpawner } from '../entity/spawner';
 import type { Entity } from '../entity/types';
 import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/types';
 import type { $entity, $instances, $internal } from '../internal';
 import type { DefinitionMeta } from '../meta';
 import type { Machine, MachineStates, TransitionSubscriber } from '../machine/types';
-import type { holdsInTables } from '../query/archetypes';
+import type { holdsInTables, renewQueryLookups } from '../query/archetypes';
 import type { relocateQueries } from '../query/sources';
 import type { createQueryStore } from '../query/store';
-import type { runTargetQuery, runTargetQueryFirst } from '../query/view';
 import type { settleWorld } from './settle';
 import type {
   InlineQueryNode,
@@ -179,15 +177,12 @@ export type WorldContext = {
   /** Applies the log and runs the callbacks that wait for it. Scopes of every domain end here. */
   settle: typeof settleWorld;
   createQueryStore: typeof createQueryStore;
-  /** Run a query the Vite plugin found that names a target known when it runs. */
-  runTargetQuery: typeof runTargetQuery;
-  runTargetQueryFirst: typeof runTargetQueryFirst;
-  /** Compiles a spawn the Vite plugin found, for this world. */
-  compileSpawner: typeof compileSpawner;
   /** Whether a query of the world that took whole tables names a trait. */
   holdsInTables: typeof holdsInTables;
   /** Has the world's queries follow a trait that changed storage. */
   relocateQueries: typeof relocateQueries;
+  /** Gives the world's views new lookups, after what they were made for has changed. */
+  renewQueryLookups: typeof renewQueryLookups;
   entitySpawnSubscriptions: Set<(entity: Entity) => void>;
   entityDestroySubscriptions: Set<(entity: Entity) => void>;
   traitRegisterSubscriptions: Set<(trait: Trait) => void>;

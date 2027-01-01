@@ -74,7 +74,12 @@ it('has the systems of a dev server tell what their code does to traits', async 
             : undefined,
       },
     ],
-    resolve: { alias: { koota: resolve(import.meta.dirname, '../../core/src/index.ts') } },
+    resolve: {
+      alias: {
+        'koota/compiler': resolve(import.meta.dirname, '../../core/src/compiler.ts'),
+        koota: resolve(import.meta.dirname, '../../core/src/index.ts'),
+      },
+    },
     server: { middlewareMode: true, ws: false },
     environments: {
       // Runs what a page would run.

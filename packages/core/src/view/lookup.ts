@@ -7,7 +7,7 @@ import { requiresTrait } from '../query/sources';
 import { readArchetype } from '../query/tables';
 import { readAoS } from '../storage/accessors';
 import { notifyTraitChanged } from '../trait/hooks';
-import { isMovable, storageEpoch } from '../trait/trait';
+import { storageEpoch } from '../trait/trait';
 import type { TraitInstance } from '../trait/types';
 import { refreshViewBinding } from './binding';
 import type { Lookup, LookupView } from './types';
@@ -26,21 +26,23 @@ import type { Lookup, LookupView } from './types';
  * A trait nobody watches is counted as written when its cursor is handed out, and its cursor has
  * setters small enough that V8 always inlines them. What orders by the trait is read after the
  * write. A watched trait gets a cursor that tells of each assignment that changes a field, at
- * once, as set does. Whether a trait is watched is asked at the lookup. A read trait gets a
- * cursor without setters and is never counted. A value that is no cursor is handed over as
+ * once, as set does. Both are handed out by the same source, so a call site that has seen a
+ * trait watched and unwatched still sees one kind of function. A read trait
+ * gets a cursor without setters and is never counted. A value that is no cursor is handed over as
  * stored, and a change made inside it is not seen.
  *
  * The source is compiled once for each list of traits and where they are stored, and each view
  * binds its own function from it when the view is made. Reading a view's get is then a plain
  * load, and a call site that reads one view sees one function, which V8 can inline.
  *
- * A trait that changes storage retires the lookups that read it. The first call to a retired
- * lookup gives the view a new one and every call is handed on to it, so a function read off the
- * view earlier still works. A lookup's state is written once, when it is retired, which lets V8
- * take the test as settled until then.
+ * A lookup is made for where its traits are stored and whether the written ones are watched, and
+ * makes no test of either. A trait that changes storage, or that starts or stops being watched,
+ * gives each view it concerns a new lookup at once. A view's get is never anything but a lookup,
+ * so a call site sees one kind of function however often it is renewed. Get is read off the view
+ * at each call, and a function kept from an earlier read is not told.
  *
- * The lookup takes the entity to be in the view and to hold every selected trait. Development
- * builds check both.
+ * The lookup takes itself to be the view's current one, and the entity to be in the view and to
+ * hold every selected trait. Development builds check all three.
  */
 export function createLookup(view: LookupView): Lookup {
   const { ctx, binding } = view;
@@ -76,6 +78,8 @@ export function createLookup(view: LookupView): Lookup {
     const required = !scope.isTracking && requiresTrait(scope.masks, instance);
     guaranteed.push(required);
     // Tuple offsets are compiled into the lookup and can change when a schema is replaced.
+    // A written trait that is watched hands out the cursor that tells of its writes.
+    const tells = !reads[i] && instance.watched;
     key += `${context.schemaId ?? trait.id}${table ? 't' : 's'}${reads[i] ? 'r' : ''}${required ? '' : '?'},`;
     const cursor = context.cursor;
     bound.push(
@@ -84,23 +88,19 @@ export function createLookup(view: LookupView): Lookup {
       table ? instance.inArchetype : instance.masks,
       instance.bitflag,
       context.get,
-      cursor?.createLookup(reads[i] ? 'read' : 'plain', stores[i]),
-      // A written trait that is watched hands out the cursor that tells of its writes.
-      reads[i]
-        ? undefined
-        : cursor?.createLookup('write', stores[i], (entity) =>
+      tells
+        ? cursor?.createLookup('write', stores[i], (entity) =>
             notifyTraitChanged(ctx, entity, instance)
           )
+        : cursor?.createLookup(reads[i] ? 'read' : 'plain', stores[i])
     );
   }
 
-  view.lookupState = { moved: false };
   return ensureLookupFactory(key, instances, reads, guaranteed, places)(
     ctx,
     ctx.archetypes.rows,
     view,
-    view.lookupState,
-    renewLookup,
+    staleError,
     memberError,
     missingError,
     readArchetype,
@@ -108,10 +108,15 @@ export function createLookup(view: LookupView): Lookup {
   );
 }
 
-/** Serves a call to a retired lookup. The first one gives the view its new lookup. */
-function renewLookup(view: LookupView, entity: Entity) {
-  if (view.lookupState === undefined) view.get = createLookup(view);
-  return view.get(entity);
+/** Gives a view a new lookup, when what its lookup was made for no longer holds. */
+export function renewLookup(view: LookupView) {
+  view.get = createLookup(view);
+}
+
+function staleError(): Error {
+  return new Error(
+    "Koota: [VIEW_GET_STALE] This get is no longer its view's. Read get off the view at each call."
+  );
 }
 
 function unreadable(): never {
@@ -139,9 +144,6 @@ const factories = new Map<string, LookupFactory>();
  * the row. Traits stored by entity id share the page pg and the offset off. Every check runs
  * before a cursor moves, so a lookup that throws leaves the last one as it was.
  *
- * The lookup of watched traits is a function of its own, so a call site that inlines get takes
- * in only the path nobody watches.
- *
  * The key line keeps every source distinct, since V8 hands identical sources one shared function
  * and feedback vector, and lookups of other traits would then be read as one.
  */
@@ -154,38 +156,24 @@ function ensureLookupFactory(
 ): LookupFactory {
   let factory = factories.get(key);
   if (factory !== undefined) return factory;
-  const names = [
-    'ctx',
-    'rows',
-    'view',
-    'state',
-    'renew',
-    'memberError',
-    'missingError',
-    'readArchetype',
-  ];
+  const names = ['ctx', 'rows', 'view', 'staleError', 'memberError', 'missingError', 'readArchetype'];
   const checks: string[] = [];
   const hoist: string[] = [];
   const written: number[] = [];
-  const told: number[] = [];
-  // The steps and the values handed over for the path nobody watches and for the watched one.
-  const plain: string[] = [];
-  const watched: string[] = [];
+  // The steps that move the cursors and the values handed over.
+  const steps: string[] = [];
   const values: string[] = [];
-  const watchedValues: string[] = [];
   // A row lookup gives both the archetype and the row.
   let tables = places.some((place) => place < 0);
   let sparse = false;
-  let canMove = false;
   for (let t = 0; t < instances.length; t++) {
     const context = instances[t].context;
-    canMove ||= isMovable(context) || context.schemaId !== undefined;
     const table = context.storage === 'table';
     if (table) tables = true;
     else sparse = true;
     // The store, the instance, what tells whether an entity has the trait, the accessor of a
-    // value kept another way and the two cursors.
-    names.push(`s${t}`, `i${t}`, `h${t}`, `f${t}`, `g${t}`, `c${t}`, `x${t}`);
+    // value kept another way and the cursor.
+    names.push(`s${t}`, `i${t}`, `h${t}`, `f${t}`, `g${t}`, `c${t}`);
     const at = table ? 'ta' : 'pg';
     const slot = table ? 'row' : 'off';
     if (assertsEnabled && !guaranteed[t]) {
@@ -204,68 +192,44 @@ function ensureLookupFactory(
           ? `s${t}[${at}][${slot}]`
           : `g${t}(ctx, entity & ${ENTITY_ID_MASK}, s${t})`;
       values.push(value);
-      watchedValues.push(value);
       continue;
     }
     const held = cursor.compileLookup(`c${t}`, at, slot);
     hoist.push(held.init);
-    plain.push(held.seek);
+    steps.push(held.seek);
+    // A cursor that tells of its writes names the entity they are for. One that does not is
+    // handed it too, so watched and unwatched traits share a source.
+    if (!reads[t]) steps.push(`${held.entity} = entity;`);
     values.push(`c${t}`);
-    if (reads[t]) {
-      // A read cursor serves both paths.
-      watched.push(held.seek);
-      watchedValues.push(`c${t}`);
-      continue;
-    }
-    told.push(t);
-    const telling = cursor.compileLookup(`x${t}`, at, slot);
-    hoist.push(telling.init);
-    watched.push(telling.seek, `${telling.entity} = entity;`);
-    watchedValues.push(`x${t}`);
   }
   // An entity's page and its offset there, read off the handle.
   const page = '(entity << 8) >>> 18';
   const offset = '(entity & 1023)';
   // What is handed over, in selection order. A cursor is held for good.
-  const handOver = (values: string[]) => (place: number) =>
-    place === -1 ? 'row' : place === -2 ? 'readArchetype(ctx, ta)' : values[place];
-  const handed = places.map(handOver(values));
-  const handedWatched = places.map(handOver(watchedValues));
+  const handed = places.map((place) =>
+    place === -1 ? 'row' : place === -2 ? 'readArchetype(ctx, ta)' : values[place]
+  );
   const kept = places.map((place) => place >= 0 && instances[place].context.cursor !== undefined);
   const single = places.length === 1;
-  const place = `${tables ? ', ta, row' : ''}${sparse ? ', pg, off' : ''}`;
   const counts = written.map((t) => `i${t}.version++;`).join(' ');
-  // Several values are handed over in one list for each path, which holds its cursors for good.
-  const list = (values: string[]) =>
-    `[${values.map((value, k) => (kept[k] ? value : 'undefined')).join(', ')}]`;
-  const hand = (out: string, values: string[]) =>
-    single
-      ? `return ${values[0]};`
-      : `${values.map((value, k) => (kept[k] ? '' : `${out}[${k}] = ${value};`)).join(' ')} return ${out};`;
+  // Several values are handed over in one list, which holds its cursors for good.
+  const list = `[${handed.map((value, k) => (kept[k] ? value : 'undefined')).join(', ')}]`;
+  const hand = single
+    ? `return ${handed[0]};`
+    : `${handed.map((value, k) => (kept[k] ? '' : `out[${k}] = ${value};`)).join(' ')} return out;`;
   const body = `
   // ${key}
   ${hoist.join('\n  ')}
-  ${single ? '' : `var out = ${list(handed)};`}
-  ${single || told.length === 0 ? '' : `var outWatched = ${list(handedWatched)};`}
-  ${
-    told.length === 0
-      ? ''
-      : `function watch(entity${place}) {
-    ${watched.join('\n    ')}
-    ${counts}
-    ${hand('outWatched', handedWatched)}
-  }`
-  }
+  ${single ? '' : `var out = ${list};`}
   return function get(entity) {
-    ${canMove ? 'if (state.moved) return renew(view, entity);' : ''}
+    ${assertsEnabled ? 'if (view.get !== get) throw staleError();' : ''}
     ${assertsEnabled ? 'if (!view.has(entity)) throw memberError(entity);' : ''}
     ${sparse ? `var pg = ${page}, off = ${offset};` : ''}
     ${tables ? compileRowLookup('rows', `entity & ${ENTITY_ID_MASK}`, 'ta', 'row') : ''}
     ${checks.join('\n    ')}
-    ${told.length === 0 ? '' : `if (${told.map((t) => `i${t}.watched`).join(' || ')}) return watch(entity${place});`}
-    ${plain.join('\n    ')}
+    ${steps.join('\n    ')}
     ${counts}
-    ${hand('out', handed)}
+    ${hand}
   };`;
   factory = compileFunction(...names, body) as LookupFactory;
   factories.set(key, factory);

@@ -1,67 +1,34 @@
-import { readArchetypeId, readRow } from './archetype/entity-rows';
-import { createOwnParameters } from './query/query';
-import { spawnRows } from './entity/spawn-rows';
-import { getEntityId } from './entity/handle';
-import { createOwnersReader } from './identifier/owners-reader';
-import { $entity, $instances } from './internal';
-import {
+// What the output of the Vite plugin calls. It is no public API and changes with the plugin, so
+// code written by hand has no use for it. Each helper is an export of its own, so an app bundles
+// only those its compiled code names.
+
+// Loads core in the order its index sets, whichever entry a module imports first.
+import './index';
+
+export { readArchetypeId, readRow } from './archetype/entity-rows';
+export { getEntityId } from './entity/handle';
+export { spawnRows } from './entity/spawn-rows';
+export { createSpawner } from './entity/spawner';
+export { createOwnersReader } from './identifier/owners-reader';
+export { createOwnParameters } from './query/query';
+export { createTargetWalk, endTargetWalk } from './query/target-walk';
+export {
   createSiteQuery,
   createTargetList,
+  createTargetQuery,
   eachColumns,
   eachFollowed,
   eachMarked,
   eachNested,
   selectOwn,
 } from './query/view';
-import { createTargetWalk, endTargetWalk } from './query/target-walk';
-import { createPairAdder, createPairRemover } from './relation/pair-ops';
-import { createPairCheck, createPairReader, createTargetReader } from './relation/pair-reader';
-import { readHeldTarget } from './relation/target-pages';
-import { createTargetQuery } from './relation/target-query';
-import { createTupleCopy } from './storage/cursors';
-import { createEntityReader } from './storage/entity-reader';
-import { columnLength, readsCopies } from './storage/schema';
-import { createTraitAdder } from './trait/adder';
-import { createTraitCheck } from './trait/has';
-import { createSpawner } from './trait/spawner';
-import { createWorldReader, hasEntity } from './world/world';
-
-/**
- * What the output of the Vite plugin calls. It is no public API and changes with the plugin, so
- * code written by hand has no use for it.
- */
-export const $compiler = {
-  $entity,
-  $instances,
-  columnLength,
-  createEntityReader,
-  createOwnParameters,
-  createOwnersReader,
-  createPairAdder,
-  createPairCheck,
-  createPairReader,
-  createPairRemover,
-  createSiteQuery,
-  createSpawner,
-  createTargetList,
-  createTargetQuery,
-  createTargetReader,
-  createTargetWalk,
-  createTraitAdder,
-  createTraitCheck,
-  createTupleCopy,
-  createWorldReader,
-  eachColumns,
-  eachFollowed,
-  eachMarked,
-  eachNested,
-  endTargetWalk,
-  getEntityId,
-  hasEntity,
-  readArchetypeId,
-  readHeldTarget,
-  readRow,
-  readsCopies,
-  selectOwn,
-  spawnRows,
-};
+export { createPairAdder, createPairRemover } from './relation/pair-ops';
+export { createPairCheck, createPairReader, createTargetReader } from './relation/pair-reader';
+export { readHeldTarget } from './relation/target-pages';
+export { createTupleCopy } from './storage/cursors';
+export { createEntityReader } from './storage/entity-reader';
+export { columnLength, readsCopies } from './storage/schema';
+export { createTraitAdder } from './trait/adder';
+export { createTraitCheck } from './trait/has';
+export { createWorldReader, hasEntity } from './world/world';
+export { $entity, $instances } from './internal';

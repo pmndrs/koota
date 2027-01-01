@@ -109,6 +109,23 @@ describe('query get', () => {
     world.destroy();
   });
 
+  it('tells of writes from when a trait is first observed until it no longer is', () => {
+    const world = createWorld();
+    const Position = trait({ x: 0 });
+    const entity = world.spawn(Position);
+    const positions = world.query(Position);
+    const heard: number[] = [];
+
+    positions.get(entity).x = 1;
+    const stop = world.onChange(Position, (changed) => heard.push(changed.get(Position)!.x));
+    positions.get(entity).x = 2;
+    stop();
+    positions.get(entity).x = 3;
+    expect(heard).toEqual([2]);
+    expect(entity.get(Position)).toEqual({ x: 3 });
+    world.destroy();
+  });
+
   it('reads and writes a tuple field in place and tells of each change', () => {
     const world = createWorld();
     const Color = trait({ rgb: [0, 0, 0] });

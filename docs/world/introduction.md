@@ -55,8 +55,11 @@ Worlds can have traits, which is our version of a singleton. Use these for globa
 ```js
 const Time = trait({ delta: 0, current: 0 })
 
-// Add a trait to the world
-world.add(Time)
+// Create a world with any number of traits
+const world = createWorld(Time)
+
+// Add a trait to the world later
+world.add(Config({ seed: 7 }))
 
 // Check if the world has a trait
 world.has(Time) // true
@@ -186,9 +189,10 @@ movement.move(world, 1 / 60)
 ## Reset and destroy
 
 ```js
-// Reset the world as if it were just created and keep using it
+// Empty the world and keep using it
 // Every entity is destroyed first, so onRemove hooks run and can still read world traits
 // World traits and every hook are then dropped, so set them up again
+// That includes the traits passed to createWorld
 // Cannot run inside a walk, a hook or world.defer
 world.reset()
 

@@ -412,7 +412,9 @@ function compileLookupClass(
   // length and typed array buffers.
   while (slots.length < 3) slots.push(hidden(`${prefix}pad${slots.length}`, '0'));
   slots.push(hidden(`${prefix}p`, '0'), hidden(`${prefix}o`, '0'));
-  if (kind === 'write') slots.push(hidden(`${prefix}e`, '0'), hidden(`${prefix}tell`, 'tell'));
+  // A cursor that is written through keeps its entity, which only a write cursor tells of.
+  if (kind !== 'read') slots.push(hidden(`${prefix}e`, '0'));
+  if (kind === 'write') slots.push(hidden(`${prefix}tell`, 'tell'));
   return compileOnce(
     `
     function LookupFieldSet() { ${accessors.join(' ')} }

@@ -88,6 +88,27 @@ group(`read another entity in a walk ${COUNT} @query @query-walk @get`, () => {
     return { snapshot: checksum() };
   });
 
+  // A system that runs in two worlds makes its callback for each, so the call sees two lookups
+  bench('view.get(entity) with two worlds', { batch: true }, function* () {
+    warmWalks();
+    const { world, nodes, entities, seen, checksum } = setup();
+    const second = setup();
+    const reader = (positions: { get(entity: Entity): { x: number; y: number } }, from: Entity[]) => {
+      return (_position: unknown, link: { to: number }, i: number) => {
+        const other = positions.get(from[link.to]);
+        seen[i] = other.x + other.y;
+      };
+    };
+    const warm = reader(second.world.query(nodes).select(Read(Position)), second.entities);
+    for (let i = 0; i < 16; i++) second.world.query(nodes).each(warm);
+    second.world.destroy();
+    const read = reader(world.query(nodes).select(Read(Position)), entities);
+    yield () => {
+      world.query(nodes).each(read);
+    };
+    return { snapshot: checksum() };
+  });
+
   bench('view.get(entity) of two traits', { batch: true }, function* () {
     warmWalks();
     const { world, nodes, entities, seen, checksum } = setup();

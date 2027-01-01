@@ -112,16 +112,12 @@ export type EachCallback<T extends QueryParameter[]> = number extends T['length'
 /** Implementation signature behind each view's typed get. */
 export type Lookup = (entity: Entity) => unknown;
 
-/** Whether a trait the lookup reads has changed storage since. Written once, when it has. */
-export type LookupState = { moved: boolean };
-
 /** What a lookup is compiled from: the view's world and selection and its test of membership. */
 export type LookupView = {
   ctx: WorldContext;
   binding: ViewBinding;
-  /** The view's lookup, made with the view, and its state, which is gone once it is retired. */
+  /** The view's lookup, made with the view and made anew when what it was made for changes. */
   get: Lookup;
-  lookupState: LookupState | undefined;
   has(entity: Entity): boolean;
 };
 

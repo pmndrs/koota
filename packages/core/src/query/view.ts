@@ -35,7 +35,6 @@ import type {
   EntitySource,
   IterationBuffers,
   Lookup,
-  LookupState,
   OrderedView,
   SortKeySelector,
   TargetedView,
@@ -106,7 +105,6 @@ class View implements QueryView<any> {
    * createLookup.
    */
   get: Lookup;
-  lookupState: LookupState | undefined;
   /** The tables last handed out, where a call has nothing to do while they stand. */
   kept: TableCache | null;
 
@@ -117,7 +115,6 @@ class View implements QueryView<any> {
     this.source = query.exposed;
     this.guard = query;
     this.query = query;
-    this.lookupState = undefined;
     this.kept = null;
     this.get = createLookup(this);
   }
@@ -817,6 +814,32 @@ export function runTargetQueryFirst(
   const node = findTargetQuery(ctx, terms, target) ?? rememberTargetQuery(ctx, terms, target);
   if (node.shape !== null) return findFirstOfTarget(ctx, node.shape, target);
   return runQueryFirst(node.query!);
+}
+
+/**
+ * The code the Vite plugin puts in place of world.query(...) and world.queryFirst(...) when one
+ * term is a pair whose target is only known as the code runs. Each world finds the query of a
+ * site by its target alone, so no pair is made and no other term is looked up. It is no public
+ * API.
+ *
+ * The terms are what the code names, in order. The object that had the query method takes them
+ * itself when it is no world or the target is no entity. Every build looks a query up this way,
+ * so development runs the code production does.
+ */
+export function createTargetQuery(terms: TargetTerms, first: boolean, alone?: Relation<Trait>) {
+  if (first) {
+    return (world: World, target: Entity) => {
+      const ctx = typeof target === 'number' ? world[$internal] : undefined;
+      if (ctx === undefined) return world.queryFirst(...terms(target));
+      return runTargetQueryFirst(ctx, terms, target, alone);
+    };
+  }
+  const site: TargetSite = { root: null, system: null, shape: null, binding: null };
+  return (world: World, target: Entity) => {
+    const ctx = typeof target === 'number' ? world[$internal] : undefined;
+    if (ctx === undefined) return world.query(...terms(target));
+    return runTargetQuery(ctx, terms, target, site);
+  };
 }
 
 /**

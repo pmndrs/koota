@@ -90,7 +90,7 @@ export function lookupOwners({ module, emit }: Compilation, call: ESTree.CallExp
   if (!onlyReadsList(call as unknown as Node, module.parents, module.variables)) return;
   const reader = emit.declare(
     module.readyAt([identifier]),
-    `${emit.helper('$compiler')}.createOwnersReader(${identifier})`
+    `${emit.core('createOwnersReader')}(${identifier})`
   );
   emit.output.overwrite(call.start, key.start, `${reader}(${callee.object.name}, `);
   emit.output.overwrite(key.end, call.end, ')');

@@ -2,6 +2,7 @@ import { insertTrait } from '../trait/registry';
 import { listeners } from '../hook/hook';
 import { endResolutions } from '../resolution';
 import type { TraitInstance } from '../trait/types';
+import type { WorldContext } from '../world/types';
 import { addMarkColumns } from './marks';
 import { claimArchetypeId, createArchetype } from './space';
 import type { Archetype, ArchetypeGraph, ArchetypeSpace } from './types';
@@ -100,13 +101,20 @@ export function trackingReaderSlots(archetype: Archetype): number[] | null {
   return slots;
 }
 
-/** Recomputes quietness and write-watch state after a query or hook joins or leaves the trait. */
-export function syncTraitQuiet(instance: TraitInstance) {
+/**
+ * Recomputes quietness and write-watch state after a query or hook joins or leaves the trait. A
+ * lookup is made for whether the traits it writes are watched, so the last watcher to leave
+ * gives those lookups up.
+ */
+export function syncTraitQuiet(ctx: WorldContext, instance: TraitInstance) {
   instance.quiet = instance.trackingQueries.length === 0 && hasNoListeners(instance);
-  instance.watched =
+  const watched =
     instance.changedStamps !== null ||
     instance.valueQueries !== null ||
     instance.changeHook.count !== 0;
+  if (watched === instance.watched) return;
+  instance.watched = watched;
+  ctx.renewQueryLookups(ctx, instance);
 }
 
 /**
