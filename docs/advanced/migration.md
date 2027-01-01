@@ -38,10 +38,6 @@ const ChildOf = relation({ autoDestroy: 'orphan' })
 // A write always reports its change
 entity.set(Position, { x: 10 })
 
-// Was createWorld({ traits: [Time] })
-// A world is ready once it is created, so lazy, world.init() and world.isInitialized are gone too
-const world = createWorld(Time)
-
 // Was { worldId, entityId, generation }
 // Worlds share one space of ids, which lifts the limit of 16 worlds
 const { entityId, generation } = unpackEntity(entity)
