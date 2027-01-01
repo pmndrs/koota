@@ -436,4 +436,4 @@ koota({ optimize: { queries: { reads: false } } })
 | `columns`       | Runs a walk of whole columns as a loop over them                                   |
 
 > [!NOTE]
-> The plugin defines `__KOOTA_OPTIMIZED__` as `true` or `false` for client code. It is undefined in a build the plugin takes no part in, so test it with `typeof` first. An optimized build keeps top-level `const` declarations, which Vite 8 writes as `var` by default.
+> The plugin defines `__KOOTA_OPTIMIZED__` as `true` or `false` for client code. It is undefined in a build the plugin takes no part in, so test it with `typeof` first. An optimized build keeps top-level `const` declarations, which Vite 8 writes as `var` by default. Optimized code imports its helpers from `koota/compiler`, so a config that aliases `koota` to a file has to alias `koota/compiler` too.

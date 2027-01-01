@@ -114,9 +114,17 @@ export function koota({
         res.end();
       });
     },
-    resolveId(id) {
-      if (id === 'virtual:koota-vite-client')
-        return createRequire(import.meta.url).resolve('#koota-vite-client');
+    // Compiled code takes its helpers from koota/compiler, and they have to come from the copy of
+    // Koota the app loads. A build that leaves koota external leaves them external too.
+    resolveId: {
+      order: 'pre',
+      async handler(id, importer, options) {
+        if (id === 'virtual:koota-vite-client')
+          return createRequire(import.meta.url).resolve('#koota-vite-client');
+        if (id !== 'koota/compiler') return;
+        const main = await this.resolve('koota', importer, { ...options, skipSelf: true });
+        if (main?.external) return { id, external: true };
+      },
     },
     watchChange(id, { event }) {
       if (event === 'delete') {

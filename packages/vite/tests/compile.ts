@@ -36,12 +36,20 @@ export const compileWith =
           write: false,
           minify: false,
           lib: { entry: join(root, 'systems.ts'), formats: ['iife'], name: 'app' },
-          rolldownOptions: { external: ['koota'], output: { globals: { koota: 'Koota' } } },
+          rolldownOptions: {
+            external: ['koota'],
+            output: { globals: { koota: 'Koota', 'koota/compiler': 'Compiler' } },
+          },
         },
       });
       const bundle = [result].flat()[0];
       if (!('output' in bundle)) throw new Error('Expected a bundle');
-      return new Function('Koota', bundle.output[0].code + '\nreturn app')(core);
+      // Loaded here, so it is the copy of core the caller loaded.
+      const compiler = await import('@koota/core/src/compiler');
+      return new Function('Koota', 'Compiler', bundle.output[0].code + '\nreturn app')(
+        core,
+        compiler
+      );
     } finally {
       rmSync(root, { force: true, recursive: true });
     }

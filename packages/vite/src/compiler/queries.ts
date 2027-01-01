@@ -48,7 +48,7 @@ export function compileQuery(
 
 /** A query of its own for one place in the code, which is called with the world. */
 export function siteQuery({ emit }: Compilation, host: Host, place: number, terms: string) {
-  const made = `${emit.helper('$compiler')}.createSiteQuery(${terms})`;
+  const made = `${emit.core('createSiteQuery')}(${terms})`;
   return emit.lift(host.start, made, place, host.lazy);
 }
 
@@ -88,10 +88,9 @@ export function compileSelection(
       staysInPlace(c, call, parent) &&
       /^\s*\.\s*select\s*\(/.test(output.original.slice(from, args[0].start))
     ) {
-      const compiler = emit.helper('$compiler');
       const terms = args.map((term) => markedTerm(c, term)).join(', ');
-      const list = lift(`${compiler}.createOwnParameters(${terms})`, call.start);
-      output.appendLeft(call.start, `${compiler}.selectOwn(`);
+      const list = lift(`${emit.core('createOwnParameters')}(${terms})`, call.start);
+      output.appendLeft(call.start, `${emit.core('selectOwn')}(`);
       output.overwrite(from, call.end, `, ${list})`);
       return;
     }

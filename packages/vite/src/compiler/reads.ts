@@ -276,6 +276,6 @@ export function markedTerm({ emit, on, inputs }: Compilation, term: ESTree.Argum
   const read = `${emit.helper('Read')}(${trait})`;
   if (!needs.tuples.size && !needs.values.size) return read;
   const fields = [needs.tuples, needs.values].map((names) => JSON.stringify([...names]));
-  const holds = `${emit.helper('$compiler')}.readsCopies(${trait}, ${fields.join(', ')})`;
+  const holds = `${emit.core('readsCopies')}(${trait}, ${fields.join(', ')})`;
   return `(${holds} ? ${read} : ${trait})`;
 }
