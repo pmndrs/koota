@@ -63,17 +63,22 @@ export function releaseQueryTables(ctx: WorldContext, retired: Archetype[]) {
   }
 }
 
-/** Gives each selection that reads a trait whose store has changed a new lookup. */
-export function renewQueryLookups(ctx: WorldContext) {
+/**
+ * Gives a new lookup to each selection that reads a trait whose store has changed, or that
+ * writes the trait named, which has started or stopped being watched.
+ */
+export function renewQueryLookups(ctx: WorldContext, written?: TraitInstance) {
+  const stale = (binding: ViewBinding) =>
+    written === undefined ? readsMovedStore(binding) : binding.written.includes(written);
   for (const query of ctx.queriesHashMap.values()) {
     for (const binding of query.viewBindings) {
-      if (binding.view !== null && readsMovedStore(binding)) renewLookup(binding.view);
+      if (binding.view !== null && stale(binding)) renewLookup(binding.view);
     }
     if (query.targetShapes === null) continue;
     // A target shape keeps a view of each selection for every target that was read.
     for (const shape of query.targetShapes) {
       for (const binding of shape.viewBindings) {
-        if (binding.targetViews === null || !readsMovedStore(binding)) continue;
+        if (binding.targetViews === null || !stale(binding)) continue;
         for (const page of binding.targetViews) {
           if (page === undefined) continue;
           for (const view of page) if (view !== undefined) renewLookup(view);

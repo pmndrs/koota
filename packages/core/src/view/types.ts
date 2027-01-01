@@ -116,7 +116,7 @@ export type Lookup = (entity: Entity) => unknown;
 export type LookupView = {
   ctx: WorldContext;
   binding: ViewBinding;
-  /** The view's lookup, made with the view and made anew when what it reads moves. */
+  /** The view's lookup, made with the view and made anew when what it was made for changes. */
   get: Lookup;
   has(entity: Entity): boolean;
 };

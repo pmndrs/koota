@@ -395,11 +395,13 @@ export function endStamps(instance: TraitInstance, type: 'add' | 'change') {
 
 /**
  * Has writes to the trait reported from here on. A walk that found nothing watched looks again when
- * the tracking revision moves. The last reader to leave ends it through syncTraitQuiet.
+ * the tracking revision moves, and a lookup that writes the trait is made anew. The last reader
+ * to leave ends it through syncTraitQuiet.
  */
 export function watchWrites(ctx: WorldContext, instance: TraitInstance) {
   if (instance.watched) return;
   instance.watched = true;
   ctx.trackingRevision++;
+  ctx.renewQueryLookups(ctx, instance);
   endResolutions();
 }

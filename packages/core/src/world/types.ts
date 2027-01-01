@@ -8,7 +8,7 @@ import type { Identifier, IdentifierKey, IdentifierPair } from '../identifier/ty
 import type { $entity, $instances, $internal } from '../internal';
 import type { DefinitionMeta } from '../meta';
 import type { Machine, MachineStates, TransitionSubscriber } from '../machine/types';
-import type { holdsInTables } from '../query/archetypes';
+import type { holdsInTables, renewQueryLookups } from '../query/archetypes';
 import type { relocateQueries } from '../query/sources';
 import type { createQueryStore } from '../query/store';
 import type { runTargetQuery, runTargetQueryFirst } from '../query/view';
@@ -189,6 +189,8 @@ export type WorldContext = {
   holdsInTables: typeof holdsInTables;
   /** Has the world's queries follow a trait that changed storage. */
   relocateQueries: typeof relocateQueries;
+  /** Gives the world's views new lookups, after what they were made for has changed. */
+  renewQueryLookups: typeof renewQueryLookups;
   entitySpawnSubscriptions: Set<(entity: Entity) => void>;
   entityDestroySubscriptions: Set<(entity: Entity) => void>;
   traitRegisterSubscriptions: Set<(trait: Trait) => void>;

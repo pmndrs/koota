@@ -41,7 +41,7 @@ export function clearEntitySubscriptions(ctx: WorldContext, entity: Entity) {
     unsubscribeEntity(instance.addHook, entity);
     unsubscribeEntity(instance.removeHook, entity);
     unsubscribeEntity(instance.changeHook, entity);
-    syncTraitQuiet(instance);
+    syncTraitQuiet(ctx, instance);
     instance.machine?.byEntity.delete(entity);
     const filters = instance.relationFilterHooks;
     if (filters !== null) {
@@ -325,7 +325,7 @@ function subscribeTrait(
       : undefined;
   return () => {
     removeSubscriber(hook, ctx.entityIndex, entity, resolved);
-    syncTraitQuiet(instance);
+    syncTraitQuiet(ctx, instance);
     stop?.();
   };
 }
