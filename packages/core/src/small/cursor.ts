@@ -11,17 +11,23 @@ const slot = (key, value) =>
   `Object.defineProperty(this, '${key}', { value: ${value}, writable: true });`;
 const name = JSON.stringify;
 
-/** Stores a value and raises the flag when the column holds something else for it. */
-const store = (kind, target, value, owner) =>
-  kind === 'plain'
-    ? `${target} = ${value};`
-    : `{ const b = ${target}; ${target} = ${value}; if (b !== ${target}) ${kind === 'write' ? `${owner}.$d = true;` : `told(${owner});`} }`;
+/**
+ * Stores a value, and runs a statement when the column held something else for it. A typed column
+ * is compared again after it has rounded the value.
+ */
+const store = (then, array, index, value, typed) =>
+  then === ''
+    ? `${array}[${index}] = ${value};`
+    : `{ const a_ = ${array}, i_ = ${index}, b_ = a_[i_]; if (b_ !== ${value}) { a_[i_] = ${value}; ${typed ? 'if (b_ !== a_[i_])' : ''} ${then} } }`;
+const then = (kind, owner) =>
+  kind === 'plain' ? '' : kind === 'write' ? `${owner}.$d = true;` : `told(${owner});`;
 
-function tupleSource({ key, stride }, kind, id, lookup) {
-  const array = lookup ? `pages[this.$c.$i][${name(key)}]` : 'this.$a';
+function tupleSource({ stride, typed }, kind, k, lookup) {
+  const array = lookup ? `a${k}[this.$c.$i]` : 'this.$a';
   const offset = lookup ? `this.$c.$o * ${stride}` : 'this.$b';
   const at = (i) => `${array}[${offset} + ${i}]`;
-  const put = (i, v) => store(kind, at(i), v, 'this.$c');
+  const put = (i, v, does = then(kind, 'this.$c')) =>
+    store(does, array, `${offset} + ${i}`, v, typed);
   const copies = (i) => `out[${i}] = ${at(i)};`;
   const check = `if (i >>> 0 !== i || i >= ${stride}) throw new RangeError('Koota: [TUPLE_INDEX] Index ' + i + ' is outside a tuple of ${stride}.');`;
   const members = [
@@ -36,7 +42,7 @@ function tupleSource({ key, stride }, kind, id, lookup) {
       `set(i, v) { ${assertsEnabled ? check : ''} ${put('i', 'v')} }`,
       `$set(i, v) { ${put('i', 'v')} }`,
       kind === 'tell'
-        ? `write(v) { let d = false; ${unroll(stride, (i) => `{ const b = ${at(i)}; ${at(i)} = v[${i}]; if (b !== ${at(i)}) d = true; }`)} if (d) told(this.$c); }`
+        ? `write(v) { let d = false; ${unroll(stride, (i) => put(i, `v[${i}]`, 'd = true;'))} if (d) told(this.$c); }`
         : `write(v) { ${unroll(stride, (i) => put(i, `v[${i}]`))} }`
     );
   if (stride <= 16)
@@ -45,7 +51,7 @@ function tupleSource({ key, stride }, kind, id, lookup) {
         `get $${i}() { return ${at(i)}; }`,
         kind === 'read' ? '' : `set $${i}(v) { ${put(i, 'v')} }`
       );
-  return `class ${id} { constructor(c) { ${slot('$a', 'null')} ${slot('$b', '0')} ${slot('$c', 'c')} } ${members.join('\n')} }`;
+  return `class T${k} { constructor(c) { ${slot('$a', 'null')} ${slot('$c', 'c')} ${slot('$p', '0')} ${slot('$b', '0')} } ${members.join('\n')} }`;
 }
 
 /** A fresh class each time, so that one walk's cursors say nothing about those of another. */
@@ -53,26 +59,35 @@ let serial = 0;
 export function createCursor(def, kind, tell) {
   const { columns } = def;
   const lookup = tell !== undefined;
-  const at = (k) => `${lookup ? `pages[this.$i][${name(columns[k].key)}]` : `this.$${k}`}[this.$o]`;
-  const fields = columns.map(({ key, stride }, k) =>
-    stride === 0
-      ? `this[${name(key)}] = { enumerable: true, get: function () { return ${at(k)}; }${
-          kind === 'read' ? '' : `, set: function (v) { ${store(kind, at(k), 'v', 'this')} }`
+  const fields = columns.map(({ key, stride, typed }, k) => {
+    const array = lookup ? `a${k}[this.$i]` : `this.$${k}`;
+    return stride === 0
+      ? `this[${name(key)}] = { enumerable: true, get: function () { return ${array}[this.$o]; }${
+          kind === 'read'
+            ? ''
+            : `, set: function (v) { ${store(then(kind, 'this'), array, 'this.$o', 'v', typed)} }`
         } };`
-      : `this[${name(key)}] = { enumerable: true, get: function () { return this.$t${k}; } };`
+      : `this[${name(key)}] = { enumerable: true, get: function () { return this.$t${k}; } };`;
+  });
+  // What is written for each row is the fourth and fifth slot of any cursor. V8 keeps the length of
+  // an array where an object has its first slot and the length and data of a typed array where it
+  // has its sixth to eighth, and a write to one of those has it read them again for every row.
+  const slots = columns.map(({ stride }, k) =>
+    stride === 0 ? slot(`$${k}`, 'null') : slot(`$t${k}`, `new T${k}(this)`)
   );
+  while (slots.length < 3) slots.push(slot(`$p${slots.length}`, '0'));
+  slots.splice(3, 0, slot('$o', '0'), lookup ? slot('$i', '0') : slot('$d', 'false'));
   const Cursor = new Function(
     'def',
     'tell',
     `'use strict'; // ${serial++}
-    const { pages } = def;
-    function told(cursor) { if (def.watched !== 0) tell(cursor.$o, cursor.$i); }
-    ${columns.map((column, k) => (column.stride === 0 ? '' : tupleSource(column, kind, `T${k}`, lookup))).join('\n')}
+    ${lookup ? columns.map((_, k) => `const a${k} = def.columns[${k}].at;`).join(' ') : ''}
+    function told(cursor) { tell(cursor.$o, cursor.$i); }
+    ${columns.map((column, k) => (column.stride === 0 ? '' : tupleSource(column, kind, k, lookup))).join('\n')}
     function Fields() { ${fields.join('\n')} }
     const fields = new Fields();
     return function Cursor() {
-      ${columns.map(({ stride }, k) => (stride === 0 ? slot(`$${k}`, 'null') : slot(`$t${k}`, `new T${k}(this)`))).join(' ')}
-      ${slot('$o', '0')} ${slot('$d', 'false')} ${slot('$i', '0')}
+      ${slots.join(' ')}
       Object.defineProperties(this, fields);
     };`
   )(def, tell);
@@ -83,7 +98,8 @@ export function createCursor(def, kind, tell) {
 export const bindCursor = (def, cursor, page) =>
   def.columns
     .map(
-      ({ key, stride }, k) => `${cursor}.${stride ? `$t${k}.$a` : `$${k}`} = ${page}[${name(key)}];`
+      ({ key, stride }, k) =>
+        `${cursor}.${stride ? `$t${k}.$a` : `$${k}`} = ${page}.columns[${name(key)}];`
     )
     .join(' ');
 export const seekCursor = (def, cursor, row) =>

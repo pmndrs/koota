@@ -5,6 +5,7 @@ import {
   BITS,
   TARGET,
   addPage,
+  dropPage,
   compile,
   emitClear,
   emitCopy,
@@ -54,9 +55,10 @@ export class Archetype {
   grow() {
     this.revision++;
     this.capacity *= 2;
-    for (let i = 0; i < this.defs.length; i++) growPage(this.defs[i], this.pages[i], this.capacity);
+    for (let i = 0; i < this.defs.length; i++)
+      growPage(this.defs[i], this.pages[i], this.capacity, this.id);
     for (let i = 0; i < this.loose.length; i++)
-      growPage(this.loose[i], this.loosePages[i], this.capacity);
+      growPage(this.loose[i], this.loosePages[i], this.capacity, this.id);
   }
 }
 
@@ -70,7 +72,11 @@ export function holds(page, row) {
 
 export function has(entity, def) {
   const s = (entity & ID) << 1;
-  return holds(def.pages[space.at[s]], space.at[s + 1]);
+  const bits = def.bits[space.at[s]];
+  if (bits === null) return true;
+  if (bits === undefined) return false;
+  const row = space.at[s + 1];
+  return (bits[row >>> 5] & (1 << row)) !== 0;
 }
 
 const keyOf = (defs) =>
@@ -220,12 +226,13 @@ export function register(world, def) {
     world.relations.push(def);
     world.relations.sort((a, b) => a.id - b.id);
   }
-  for (const call of world.hooks.register) call(def.trait);
+  callAll(world.hooks.register, def.trait);
 }
 
 const step = (node, edge) => node.next[edge] ?? put(node.next, edge, { next: [], plan: undefined });
 
 export const NONE = [];
+export const QUERIES = 3;
 /** The value of a trait named without one. */
 export const BARE = [undefined];
 
@@ -262,29 +269,75 @@ export function change(world, entity, adds, values, drops) {
 }
 
 /**
- * A change of one trait that nobody hears and that makes no value runs no code of the app, so it
- * needs no scope. A loose trait the table has room for is one bit. Otherwise the last plan is kept
+ * A change of one trait that makes no value runs no code of the app but its listeners, whom it
+ * tells itself. A loose trait the table has room for is one bit. Otherwise the last plan is kept
  * with the trait, since such changes come in runs.
  */
 export function changeOne(world, entity, def, value, gains) {
   const s = (entity & ID) << 1;
-  if (!gains && ++def.removes === def.reviewAt) reviewTrait(world, def);
   const id = space.at[s];
   const row = space.at[s + 1];
-  const page = def.pages[id];
-  if (page !== undefined && page[BITS] !== null && def.loss === undefined) {
-    if (!gains) return lower(def, page, row);
+  const bits = def.bits[id];
+  // An entity that holds the trait gains nothing, and one without it loses nothing.
+  if (gains === (bits === null || (bits !== undefined && (bits[row >>> 5] & (1 << row)) !== 0)))
+    return;
+  if (def.heard === 0) return flip(world, entity, def, value, gains, s, id, row, bits);
+  tellOne(world, entity, def, value, gains, s, id, row, bits);
+}
+
+/** The same once the scope the world is in has ended, for an entity that is still there. */
+export const gainLater = (world, entity, def, value) =>
+  isAlive(entity) && changeOne(world, entity, def, value, true);
+export const loseLater = (world, entity, def) =>
+  isAlive(entity) && changeOne(world, entity, def, undefined, false);
+
+/** Tells of the change of one trait. A change that waited is told in the scope it waited for. */
+function tellOne(world, entity, def, value, gains, s, id, row, bits) {
+  const outermost = world.depth === 0;
+  if (outermost) world.depth = 1;
+  try {
+    const heard = world.heard;
+    const at = heardAt(def, 0);
+    let hook;
+    if (gains === false && (hook = heard[at | LOSE]) !== undefined) tell(hook, entity);
+    flip(world, entity, def, value, gains, s, id, row, bits);
+    if (heard[at | QUERIES] !== undefined)
+      world.queries.recheck(
+        entity,
+        gains === true ? def.alone : NONE,
+        gains === true ? NONE : def.alone
+      );
+    if (gains === true) {
+      if ((hook = heard[at | GAIN]) !== undefined) tell(hook, entity);
+      if ((hook = heard[at | CHANGE]) !== undefined) tell(hook, entity);
+    }
+  } finally {
+    if (outermost) leave(world);
+  }
+}
+
+function flip(world, entity, def, value, gains, s, id, row, bits) {
+  if (bits != null && def.loss === undefined && !def.tracked) {
+    const page = def.pages[id];
+    if (gains === false) return lower(def, page, row);
     raise(def, page, row);
     if (def.type !== 'tag') def.write(page, row, value);
     return;
   }
+  cross(world, entity, def, value, gains, s, id);
+}
+
+/** The row of an entity crosses to the table that gains or loses one trait. */
+function cross(world, entity, def, value, gains, s, id) {
+  // Only a row that crosses tables counts toward keeping the trait as a bit.
+  if (!gains && ++def.removes === def.reviewAt) reviewTrait(world, def);
   const kept = gains ? def.gain : def.lose;
   if (kept.from !== id || kept.plan?.layout !== space.layout) {
-    kept.from = id;
     kept.plan = undefined;
     kept.plan = gains ? findPlan(world, s, def.alone, NONE) : findPlan(world, s, NONE, def.alone);
+    // Finding a plan can move the row to another table.
+    kept.from = space.at[s];
   }
-  // Finding a plan can move the row.
   kept.plan.apply(world, entity, s, space.at[s + 1], [value]);
 }
 
@@ -322,8 +375,6 @@ export function vanish(world, entity) {
     if (from.end?.layout !== space.layout)
       from.end = compileChange(world, from, world.nowhere, NONE, from.defs);
     from.end.apply(world, entity, s, space.at[s + 1], NONE);
-    if (world.followedHooks.size !== 0)
-      for (const hook of world.followedHooks) hook.one.delete(entity);
   }
 }
 
@@ -339,7 +390,7 @@ function reviewTrait(world, def) {
 /** Tags that split entities with the same values over many small tables become bits too. */
 function reviewTables(world) {
   const splits = (def) =>
-    def.type === 'tag' && def.kind === 'trait' && def !== excluded && def.reviewAt !== Infinity;
+    def.type === 'tag' && def.kind === 'trait' && def !== excluded && def.reviewAt !== 0;
   const shapes = new Map();
   let count = 0;
   for (const { entities, defs } of world.archetypes.values()) {
@@ -362,7 +413,7 @@ function reviewTables(world) {
  */
 export function keepAs(world, def, loose) {
   def.loose = loose;
-  if (!loose) def.reviewAt = Infinity;
+  if (!loose) def.reviewAt = 0;
   space.layout++;
   for (const from of [...world.archetypes.values()]) {
     const page = def.pages[from.id];
@@ -387,7 +438,7 @@ export function keepAs(world, def, loose) {
     }
     from.loose.splice(from.loose.indexOf(def), 1);
     from.loosePages.splice(from.loosePages.indexOf(page), 1);
-    def.pages[from.id] = undefined;
+    dropPage(def, from.id);
     world.queries.bind(from);
   }
 }
@@ -395,7 +446,7 @@ export function keepAs(world, def, loose) {
 /** Ends a table nobody is in, whose number then goes to another. */
 export function retire(world, archetype) {
   const { id, defs, loose } = archetype;
-  for (const def of [...defs, ...loose]) def.pages[id] = undefined;
+  for (const def of [...defs, ...loose]) dropPage(def, id);
   world.archetypes.delete(keyOf(defs));
   world.queries.unbind(archetype);
   space.archetypes[id] = null;
@@ -404,99 +455,131 @@ export function retire(world, archetype) {
 
 /* Listening */
 
-export function listen(world, def) {
-  return (
-    world.listeners[def.id] ??
-    put(world.listeners, def.id, {
-      hooks: [new Hook(), new Hook(), new Hook()],
-      queries: [],
-    })
-  );
-}
-
 /** What can happen to a trait of an entity. */
 export const GAIN = 0;
 export const LOSE = 1;
 export const CHANGE = 2;
 
-/** Callbacks for every entity, and those of one. Lists are replaced, so a walk of one is steady. */
-class Hook {
-  constructor() {
-    this.every = NONE;
-    this.one = new Map();
-  }
+/**
+ * A world has four slots for each trait. Three hold who hears of what can happen to it, and the
+ * last holds the queries that read it.
+ */
+export const heardAt = (def, event) => (def.id << 2) | event;
+
+/**
+ * A list of callbacks starts with the entity it is for, or 0 when it is for all. One that leaves
+ * gives up its place, which the next to join takes, so a list is as long as it ever was full and
+ * a walk of it never calls what has left.
+ */
+export function join(holder, key, callback, owner = 0) {
+  let list = holder[key];
+  // A new list has room for the one who joins and no more, since most stay that long.
+  if (list === undefined || list[0] !== owner) list = holder[key] = [owner, idle];
+  if (list.includes(callback)) return;
+  const free = list.indexOf(idle);
+  if (free === -1) list.push(callback);
+  else list[free] = callback;
+  let live = true;
+  return () => {
+    const was = live;
+    if (live) list[list.indexOf(callback)] = idle;
+    live = false;
+    return was;
+  };
+}
+const idle = () => {};
+
+export function callAll(calls, entity, target) {
+  for (let i = 1; i < calls.length; i++)
+    if (target === undefined) calls[i](entity);
+    else calls[i](entity, target);
 }
 
+/**
+ * Hears of a trait of every entity, or of one. The lists of single entities are kept by id in
+ * pages of 1024, and the list of an entity that is gone is passed by until its id is used again.
+ */
 export function subscribe(world, def, event, entity, callback) {
-  if (entity !== undefined && !isAlive(entity)) return () => {};
-  const hook = listen(world, def).hooks[event];
-  const read = () => (entity === undefined ? hook.every : (hook.one.get(entity) ?? NONE));
-  const write = (calls) => {
-    if (entity === undefined) hook.every = calls;
-    else if (calls.length === 0) hook.one.delete(entity);
-    else hook.one.set(entity, calls);
-  };
-  if (read().some((call) => call.callback === callback)) return () => {};
-  const call = { live: true, callback };
-  write([...read(), call]);
-  if (entity !== undefined) world.followedHooks.add(hook);
+  if (entity !== undefined && !isAlive(entity)) return idle;
+  const hook =
+    world.heard[heardAt(def, event)] ??
+    put(world.heard, heardAt(def, event), { every: [0], one: [] });
+  let quit;
+  if (entity === undefined) quit = join(hook, 'every', callback);
+  else {
+    const page = (entity & ID) >>> 10;
+    while (hook.one.length <= page) hook.one.push(undefined);
+    quit = join((hook.one[page] ??= Array(1024).fill(undefined)), entity & 1023, callback, entity);
+  }
+  if (quit === undefined) return idle;
   def.heard++;
   if (event === CHANGE) def.watched++;
   return () => {
-    if (!call.live) return;
-    call.live = false;
-    write(read().filter((other) => other !== call));
+    if (!quit()) return;
     def.heard--;
     if (event === CHANGE) def.watched--;
   };
 }
 
-function emit(hook, entity, target) {
-  if (hook.every !== NONE) callAll(hook.every, entity, target);
-  if (hook.one.size === 0) return;
-  const calls = hook.one.get(entity);
-  if (calls !== undefined) callAll(calls, entity, target);
+/** Tells of a trait of an entity. A pair is told with its target. */
+export function emit(world, entity, def, event, target) {
+  const hook = world.heard[heardAt(def, event)];
+  if (hook !== undefined) tell(hook, entity, target);
 }
 
-function callAll(calls, entity, target) {
-  for (let i = 0; i < calls.length; i++) {
-    const { live, callback } = calls[i];
-    if (!live) continue;
-    if (target === undefined) callback(entity);
-    else callback(entity, target);
+function tell(hook, entity, target) {
+  callAll(hook.every, entity, target);
+  const calls = hook.one[(entity & ID) >>> 10]?.[entity & 1023];
+  if (calls !== undefined && calls[0] === entity) callAll(calls, entity, target);
+}
+
+/** A relation that holds several targets tells of each. */
+function emitEach(world, entity, def, event) {
+  if (def.relation === undefined || world.heard[heardAt(def, event)] === undefined)
+    return emit(world, entity, def, event);
+  const s = (entity & ID) << 1;
+  const targets = def.pages[space.at[s]][TARGET][space.at[s + 1]];
+  if (typeof targets !== 'object') emit(world, entity, def, event, targets);
+  else for (const target of targets.slice()) emit(world, entity, def, event, target);
+}
+
+/** Stamps a write in place and asks the queries that read the trait again. */
+function mark(world, entity, def) {
+  const s = (entity & ID) << 1;
+  if (def.tracked) stamp(def.pages[space.at[s]], space.at[s + 1], false);
+  if (world.heard[heardAt(def, QUERIES)] !== undefined)
+    world.queries.recheck(entity, def.alone, NONE);
+}
+
+/** Tells of a write in place. */
+export function wrote(world, entity, def, target) {
+  world.depth++;
+  try {
+    mark(world, entity, def);
+    emit(world, entity, def, CHANGE, target);
+  } finally {
+    leave(world);
   }
 }
 
-/** A pair is told with its target. A relation that holds several tells of each. */
-function emitEach(world, entity, def, event) {
-  const hook = world.listeners[def.id]?.hooks[event];
-  if (hook === undefined || (hook.every.length === 0 && hook.one.size === 0)) return;
-  if (def.relation === undefined) return emit(hook, entity);
-  const s = (entity & ID) << 1;
-  const targets = def.pages[space.at[s]][TARGET][space.at[s + 1]];
-  if (typeof targets !== 'object') emit(hook, entity, targets);
-  else for (const target of targets.slice()) emit(hook, entity, target);
-}
-
-export function emitPair(world, entity, def, event, target) {
-  const found = world.listeners[def.id];
-  if (found !== undefined) emit(found.hooks[event], entity, target);
-}
-
-/** Tells of writes in place, once all of them are there to see. Entities and their traits take turns. */
-export function wrote(world, writes, target) {
+/**
+ * Tells of the writes of a walk once all of them are there to see. Entities take turns with the
+ * place their trait has among those of the walk. A walk writes few traits, so what a trait asks
+ * for is looked up only when the trait is not the one before.
+ */
+export function wroteAll(world, writes, count, defs) {
   world.depth++;
   try {
-    for (let i = 0; i < writes.length; i += 2) {
-      const s = (writes[i] & ID) << 1;
-      const def = writes[i + 1];
-      if (def.tracked) stamp(def.pages[space.at[s]], space.at[s + 1], false);
-      if (world.listeners[def.id]?.queries.length > 0)
-        world.queries.recheck(writes[i], def.alone, NONE);
+    for (let i = 0, last = -1, def, marks; i < count; i += 2) {
+      if (writes[i + 1] !== last) {
+        def = defs[(last = writes[i + 1])];
+        marks = def.tracked || world.heard[heardAt(def, QUERIES)] !== undefined;
+      }
+      if (marks) mark(world, writes[i], def);
     }
-    for (let i = 0; i < writes.length; i += 2) {
-      const found = world.listeners[writes[i + 1].id];
-      if (found !== undefined) emit(found.hooks[CHANGE], writes[i], target);
+    for (let i = 0, last = -1, hook; i < count; i += 2) {
+      if (writes[i + 1] !== last) hook = world.heard[heardAt(defs[(last = writes[i + 1])], CHANGE)];
+      if (hook !== undefined) tell(hook, writes[i]);
     }
   } finally {
     leave(world);
@@ -608,9 +691,9 @@ export class World {
       loosePages: [],
       plans: { next: [], plan: undefined },
     };
-    this.listeners = [];
-    this.followedHooks = new Set();
-    this.hooks = { spawn: new Set(), destroy: new Set(), register: new Set() };
+    /** Who hears of each trait, four slots for each. */
+    this.heard = [];
+    this.hooks = { spawn: [0], destroy: [0], register: [0] };
     this.transitions = new Map();
     this.traits = new Set();
     this.relations = [];

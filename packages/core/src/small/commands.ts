@@ -4,7 +4,7 @@ import { $internal } from '../internal';
 import { currentOf, tellTransition, transition } from './machine';
 import { hasPair, targetOf, targetsOf } from './relation';
 import { ID, isAlive, release, space } from './space';
-import { BARE, NONE, change, has, vanish } from './world';
+import { BARE, NONE, callAll, change, has, vanish } from './world';
 
 export const defOf = (trait) => trait[$internal].def ?? trait[$internal];
 
@@ -205,7 +205,7 @@ export function spawnNow(world, entity, args) {
     if (!isAlive(entity)) release(world, entity);
     throw error;
   }
-  if (world.hooks.spawn.size !== 0) for (const call of world.hooks.spawn) call(entity);
+  callAll(world.hooks.spawn, entity);
 }
 
 /**
@@ -258,7 +258,7 @@ function cascade(world, root) {
 
 function destroyOne(world, entity) {
   const { hooks, relations, transitions } = world;
-  if (hooks.destroy.size !== 0) for (const call of hooks.destroy) call(entity);
+  callAll(hooks.destroy, entity);
   for (let i = 0; i < relations.length; i++) {
     const sources = relations[i].sources.of(world, entity);
     if (sources.length !== 0)

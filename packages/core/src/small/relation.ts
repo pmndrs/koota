@@ -1,15 +1,15 @@
 // @ts-nocheck
 import { $internal } from '../internal';
 import { ID, isAlive, space } from './space';
-import { TARGET, define, stamp } from './trait';
-import { CHANGE, GAIN, LOSE, NONE, emitPair, has, run, wrote } from './world';
+import { $read, TARGET, define, stamp } from './trait';
+import { CHANGE, GAIN, LOSE, NONE, emit as emitPair, has, run, wrote } from './world';
 import { addNow, removeNow } from './commands';
 import { same } from './query';
 import { ListView, Walker } from './view';
 
-const SLOT = '$:slot';
-const SCOPE = '$:scope';
-const VALUES = '$:values';
+const SLOT = 'slot';
+const SCOPE = 'scope';
+const VALUES = 'values';
 
 /**
  * A pair is a trait with a target. Two more columns hold the target and the entity's place in the
@@ -180,6 +180,9 @@ class Pair {
     this.value = value;
     this.exact = true;
   }
+  [$read](entity, out) {
+    return getPair(entity, this, out);
+  }
 }
 
 /** A key an entity is found by, in the world or within its parent. */
@@ -224,6 +227,8 @@ export function identifier({ exclusive = true, scope } = {}) {
 /** The term a view of one target's sources asks its query for, whatever the target. */
 function finish(def, relate) {
   relate[$internal] = { def, held: { held: def } };
+  // An identifier reads as its key, and a relation with no target as nothing.
+  relate[$read] = (entity) => (def.kind === 'identifier' ? targetOf(entity, def) : undefined);
   Object.defineProperty(relate, 'id', { value: def.id, enumerable: true });
   def.relation = relate;
   return relate;
@@ -305,7 +310,7 @@ export function setPair(world, entity, pair, value) {
     if (def.type === 'aos') page[VALUES][row][i] = value;
     else Object.assign(page[VALUES][row][i], value);
   }
-  wrote(world, [entity, def], pair.target);
+  wrote(world, entity, def, pair.target);
 }
 
 /** The sources of a relation's target, as a list the entity holds and can put in order. */
@@ -326,14 +331,14 @@ export function ordered(relation) {
       walker: new Walker(world, null, []),
       held: source.sources.of(world, entity).slice(),
     });
-  def.unlink = (page, row) => (page['$:value'][row].parent = undefined);
+  def.unlink = (page, row) => (page.columns['$:value'][row].parent = undefined);
   const find = (target) => {
     const s = (target & ID) << 1;
-    return has(target, def) ? def.pages[space.at[s]]['$:value'][space.at[s + 1]] : undefined;
+    return has(target, def) ? def.pages[space.at[s]].columns['$:value'][space.at[s + 1]] : undefined;
   };
   // A change of members is told once the change that made it is over.
   const changed = (world, target) =>
-    def.watched !== 0 && run(world, () => has(target, def) && wrote(world, [target, def]));
+    def.watched !== 0 && run(world, () => has(target, def) && wrote(world, target, def));
   source.lists.push({
     gained(world, target, entity) {
       const held = find(target)?.held;
@@ -370,7 +375,7 @@ class OrderedList extends ListView {
     return this;
   }
   changed() {
-    wrote(this.world, [this.parent, this.trait[$internal]]);
+    wrote(this.world, this.parent, this.trait[$internal]);
   }
   add(entity) {
     return this.edit(() => addNow(this.world, entity, [this.relation(this.parent)]));

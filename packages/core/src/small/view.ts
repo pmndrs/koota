@@ -3,10 +3,23 @@ import { assertsEnabled } from '../build-flags';
 import { $internal } from '../internal';
 import { bindCursor, createCursor, seekCursor } from './cursor';
 import { ID, isAlive, space } from './space';
-import { BITS, TARGET, WHOLE } from './trait';
+import { BITS, TARGET, WHOLE, growPage } from './trait';
 import { addNow, destroyNow, removeNow } from './commands';
-import { CHANGE, GAIN, LOSE, has, holds, keepAs, leave, run, subscribe, wrote } from './world';
-import { Branch, Read, Self, next, stepTo, wordOf } from './query';
+import {
+  CHANGE,
+  GAIN,
+  LOSE,
+  has,
+  holds,
+  join,
+  keepAs,
+  leave,
+  run,
+  subscribe,
+  wrote,
+  wroteAll,
+} from './world';
+import { Branch, Read, Self, next, pass, sift, stepTo } from './query';
 
 const NO_TARGETS = Object.freeze([]);
 const NO_GATES = { gates: NO_TARGETS };
@@ -56,9 +69,11 @@ function compileWalk(view, listed, observed) {
   const start = [];
   const ended = [];
   const args = values.map(({ kind, def, read, pair }, j) => {
-    const note = `notes.push(members === null ? entity : members[row], ${param(def)});`;
+    // A note is an entity and the place of the value it wrote, two integers in a list of them.
+    const note = (entity) => `{ notes[noted++] = ${entity}; notes[noted++] = ${j}; }`;
+    const self = listed ? 'entity' : 'members[row]';
     const watched = (observed & (1 << j)) !== 0;
-    if (kind === 'self') return listed ? 'entity' : 'members[row]';
+    if (kind === 'self') return self;
     if (kind === 'index') return 'index';
     if (kind === 'row') return 'row';
     if (kind === 'archetype') return 'archetype';
@@ -70,16 +85,15 @@ function compileWalk(view, listed, observed) {
         return `g${j}`;
       }
       if (def.type === 'aos') {
-        start.push(`const g${j} = ${page}[${name(WHOLE)}][at[own + 1]];`);
+        start.push(`const g${j} = ${page}.columns[${name(WHOLE)}][at[own + 1]];`);
         if (watched)
           (start.push(`const k${j} = snapshot(g${j});`),
-            ended.push(`if (differs(g${j}, k${j})) notes.push(world.entity, ${param(def)});`));
+            ended.push(`if (differs(g${j}, k${j})) ${note('world.entity')}`));
         return `g${j}`;
       }
       init.push(`const c${j} = ${param(createCursor(def, watched ? 'write' : 'plain'))};`);
       start.push(`${bindCursor(def, `c${j}`, page)} ${seekCursor(def, `c${j}`, 'at[own + 1]')}`);
-      if (watched)
-        ended.push(`if (c${j}.$d) { c${j}.$d = false; notes.push(world.entity, ${param(def)}); }`);
+      if (watched) ended.push(`if (c${j}.$d === true) { c${j}.$d = false; ${note('world.entity')} }`);
       return `c${j}`;
     }
     init.push(`const pages${j} = ${param(def.pages)};`);
@@ -96,11 +110,11 @@ function compileWalk(view, listed, observed) {
     if (def.type === 'aos') {
       bind.push(`const p${j} = pages${j}[archetype.id];`);
       seek.push(
-        `const v${j} = ${sure ? '' : `!holds(p${j}, row) ? undefined : `}p${j}[${name(WHOLE)}][row];`
+        `const v${j} = ${sure ? '' : `!holds(p${j}, row) ? undefined : `}p${j}.columns[${name(WHOLE)}][row];`
       );
       if (watched) {
         before.push(`const k${j} = snapshot(v${j});`);
-        after.push(`if (differs(v${j}, k${j})) ${note}`);
+        after.push(`if (differs(v${j}, k${j})) ${note(self)}`);
       }
       return `v${j}`;
     }
@@ -125,7 +139,7 @@ function compileWalk(view, listed, observed) {
     }
     if (watched)
       after.push(
-        `if (c${j}.$d) { c${j}.$d = false; ${sure ? '' : `if (q${j} !== spare${j}) `}${note} }`
+        `if (c${j}.$d === true) { c${j}.$d = false; ${sure ? '' : `if (q${j} !== spare${j}) `}${note(self)} }`
       );
     return `c${j}`;
   });
@@ -135,19 +149,37 @@ function compileWalk(view, listed, observed) {
     : `${seek.join(' ')} ${before.join(' ')}
     callback(${args.join(', ')});
     ${counts ? 'index++;' : ''} ${after.join(' ')}`;
+  const step = (row) => `${row} = (${row} + 1) | 0`;
+  // The list of notes is given room ahead of a run of rows, so a loop over rows calls nothing of
+  // its own and V8 keeps the list where the loop finds it at once.
+  let most = 0;
+  for (let bits = observed; bits !== 0; bits &= bits - 1) most += 2;
+  const room = (rows) =>
+    most === 0
+      ? ''
+      : `if (notes.length - noted < ${most * rows}) notes = more(notes, noted + ${most * rows});`;
+  // Rows are walked in blocks, and the first row of a block runs before its loop. V8 takes the
+  // checks and loads of a row out of a loop only when it can run one turn ahead of it, which a
+  // callback with a way out of its own prevents. After a row written out ahead they are known.
   const tables = `
-    for (let n = 0; n < source.length; n++) {
+    for (let n = 0; n < source.length; ${step('n')}) {
       const { archetype, filter } = source[n];
       const members = archetype.entities, length = members.length;
       if (length === 0 || filter === false) continue;
+      const mask = filter === true ? undefined : sift(source[n], length);
+      if (mask === undefined && filter !== true) continue;
       ${bind.join(' ')}
       if (filter === true) {
         for (let at = 0, end = 0; at < length; at = end) {
           end = length - at > 1024 ? at + 1024 : length;
-          for (let row = at; row < end; row++) { ${body} }
+          ${room(1024)}
+          let row = at;
+          { ${body} }
+          for (row = (at + 1) | 0; row < end; ${step('row')}) { ${body} }
         }
-      } else for (let w = 0; w << 5 < length; w++) {
-        for (let m = filter(w, wordOf(w, length)); m !== 0; m &= m - 1) {
+      } else for (let w = 0; w << 5 < length; ${step('w')}) {
+        ${room(32)}
+        for (let m = mask[w]; m !== 0; m &= m - 1) {
           const row = (w << 5) + 31 - Math.clz32(m & -m);
           ${body}
         }
@@ -155,7 +187,7 @@ function compileWalk(view, listed, observed) {
     }`;
   // The binds are in their own scope, so a list runs each stretch of one archetype as a block.
   const list = `
-    ${start.length === 0 ? 'const { at } = space;' : ''} const members = null;
+    ${start.length === 0 ? 'const { at } = space;' : ''}
     for (let i = 0; i < source.length; ) {
       let entity = source[i], s = (entity & ${ID}) << 1;
       const id = at[s], entry = entries === null ? undefined : entries[id];
@@ -164,7 +196,7 @@ function compileWalk(view, listed, observed) {
       ${bind.join(' ')}
       do {
         const row = at[s + 1];
-        if (filter === true || filter(row >>> 5, 1 << row) !== 0) { ${body} }
+        if (filter === true || pass(filter, row >>> 5, 1 << row) !== 0) { ${room(1)} ${body} }
         if (++i === source.length) break;
         entity = source[i]; s = (entity & ${ID}) << 1;
       } while (at[s] === id);
@@ -173,18 +205,43 @@ function compileWalk(view, listed, observed) {
     'b',
     'space',
     'holds',
-    'wordOf',
+    'pass',
+    'sift',
     'snapshot',
     'differs',
+    'end',
+    'more',
     `'use strict'; // ${serial++}
     ${init.join('\n')}
-    return function walk(world, source, callback, entries, notes) {
-      ${start.length === 0 ? '' : `const { at } = space, own = (world.entity & ${ID}) << 1; ${start.join('\n')}`}
-      ${counts ? 'let index = 0;' : ''}
-      ${query?.ofWorld ? `callback(${args.join(', ')});` : listed ? list : tables}
-      ${ended.join(' ')}
+    // The list of notes is kept for the next run. A run within the telling of another makes its own.
+    ${observed === 0 ? '' : 'let kept = null;'}
+    return function walk(world, source, callback, entries, walker) {
+      ${observed === 0 ? '' : 'let notes = kept ?? new Int32Array(64), noted = 0; kept = null;'}
+      world.depth++;
+      try {
+        ${start.length === 0 ? '' : `const { at } = space, own = (world.entity & ${ID}) << 1; ${start.join('\n')}`}
+        ${counts ? 'let index = 0;' : ''}
+        ${query?.ofWorld ? `callback(${args.join(', ')});` : listed ? list : tables}
+        ${ended.length === 0 ? '' : room(1)} ${ended.join(' ')}
+      } finally {
+        walker.open--;
+        ${observed === 0 ? 'end(world, undefined, 0);' : `end(world, notes, noted, ${param(values.map((value) => value.def))}); kept = notes;`}
+      }
     };`
-  )(bound, space, holds, wordOf, snapshot, differs);
+  )(bound, space, holds, pass, sift, snapshot, differs, endWalk, (notes, length) => {
+    const grown = new Int32Array(Math.max(length, notes.length * 2));
+    grown.set(notes);
+    return grown;
+  });
+}
+
+/** Tells of what a walk wrote and ends its scope. */
+function endWalk(world, notes, noted, defs) {
+  try {
+    if (noted !== 0) wroteAll(world, notes, noted, defs);
+  } finally {
+    leave(world);
+  }
 }
 let serial = 0;
 
@@ -198,7 +255,8 @@ const requires = (params, def) =>
   );
 
 /** Writes out a lookup of one entity. Its cursors move to the entity found last. */
-function compileFinder({ values, world }) {
+function compileFinder(walker) {
+  const { values, world } = walker;
   const bound = [];
   const param = (value) => `b[${bound.push(value) - 1}]`;
   const init = [];
@@ -210,13 +268,22 @@ function compileFinder({ values, world }) {
       if (kind === 'archetype') return 'space.archetypes[id]';
       init.push(`const pages${j} = ${param(def.pages)};`);
       if (kind === 'target') return `pages${j}[id][${name(TARGET)}][row]`;
-      if (def.type === 'aos') return `pages${j}[id][${name(WHOLE)}][row]`;
-      const tell = (row, id) => wrote(world, [space.archetypes[id].entities[row], def]);
-      init.push(`const c${j} = ${param(createCursor(def, read ? 'read' : 'tell', tell))};`);
-      seek.push(`c${j}.$i = id; c${j}.$o = row;`);
+      if (def.type === 'aos') return `pages${j}[id].columns[${name(WHOLE)}][row]`;
+      // A cursor that tells of its writes is too large for V8 to fit its setters into a loop,
+      // so a trait nobody watches is written through a plain one.
+      const tell = (row, id) => wrote(world, space.archetypes[id].entities[row], def);
+      const cursor = (kind) => param(createCursor(def, kind, tell));
+      init.push(
+        read
+          ? `const c${j} = ${cursor('read')};`
+          : `const d${j} = ${param(def)}, p${j} = ${cursor('plain')}, t${j} = ${cursor('tell')};`
+      );
+      seek.push(
+        `${read ? '' : `const c${j} = d${j}.watched === 0 ? p${j} : t${j};`} c${j}.$i = id; c${j}.$o = row;`
+      );
       return `c${j}`;
     });
-  return new Function(
+  const find = new Function(
     'b',
     'space',
     `'use strict'; // ${serial++}
@@ -227,9 +294,10 @@ function compileFinder({ values, world }) {
       return ${found.length === 1 ? found[0] : `[${found}]`};
     };`
   )(bound, space);
+  return (walker.finder = assertsEnabled ? checkFinder(walker, find) : find);
 }
 
-function checkFinder({ walker: { values, query } }, find) {
+function checkFinder({ values, query }, find) {
   return (entity) => {
     if (values.length === 0) throw new Error('Koota: [VIEW_GET] The view selects no data to get.');
     if (query !== null && !query.tracks && !query.has(entity))
@@ -245,9 +313,8 @@ function checkFinder({ walker: { values, query } }, find) {
 
 /** One row nobody has, for a callback to read and write in place of a trait an entity lacks. */
 function sparePage(def) {
-  const page = {};
-  for (const { key, field, stride, typed } of def.columns)
-    page[key] = typed ? new field.array(stride || 1) : Array(stride || 1).fill(undefined);
+  const page = def.page(null);
+  growPage(def, page, 1);
   if (!def.makes) def.write(page, 0, undefined);
   return page;
 }
@@ -311,8 +378,14 @@ export class View {
   select(...params) {
     return this.derive(this.walker.select(params));
   }
+  /**
+   * A selection is what code keeps to look entities up in a loop, so its lookup is compiled with
+   * it. One compiled at the first lookup would leave a call to the getter in the loop that looked
+   * first, and V8 then reads everything in that loop again for every turn.
+   */
   derive(walker) {
-    return (walker.view ??= new View(this.world, this.query, walker));
+    if (walker.view === undefined) void (walker.view = new View(this.world, this.query, walker)).get;
+    return walker.view;
   }
   get length() {
     const { list } = this;
@@ -363,24 +436,12 @@ export class View {
       walk = walker.walks[kind] = compileWalk(walker, list !== undefined, observed);
       walk.observed = observed;
     }
-    const notes = observed === 0 ? null : [];
-    world.depth++;
-    try {
-      walk(world, list ?? query.entries, callback, query === null ? null : query.byArchetype, notes);
-    } finally {
-      walker.open--;
-      try {
-        if (notes !== null && notes.length !== 0) wrote(world, notes);
-      } finally {
-        leave(world);
-      }
-    }
+    walk(world, list ?? query.entries, callback, query === null ? null : query.byArchetype, walker);
     return this;
   }
   /** Finds the values of one entity. A function of its own, for code to keep beside a loop. */
   get get() {
-    const find = (this.walker.finder ??= compileFinder(this.walker));
-    const value = assertsEnabled ? checkFinder(this, find) : find;
+    const value = this.walker.finder ?? compileFinder(this.walker);
     Object.defineProperty(this, 'get', { value });
     return value;
   }
@@ -407,7 +468,9 @@ export class View {
       const columns = values
         .filter((value) => value.kind === 'trait')
         .map(({ def }) =>
-          def.type === 'aos' ? def.pages[archetype.id][WHOLE] : def.pages[archetype.id]
+          def.type === 'aos'
+            ? def.pages[archetype.id].columns[WHOLE]
+            : def.pages[archetype.id].columns
         );
       const table = {
         count,
@@ -495,8 +558,7 @@ class Order {
     const { query, world } = view;
     const callback = () => (this.stale = true);
     query.follow();
-    for (const event of ['enters', 'exits'])
-      query[event] = [...query[event], { live: true, callback }];
+    for (const event of ['enters', 'exits']) join(query, event, callback);
     for (const dep of deps)
       for (const event of [GAIN, LOSE, CHANGE])
         subscribe(world, dep[$internal], event, undefined, callback);

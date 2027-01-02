@@ -1,84 +1,106 @@
 // @ts-nocheck
 import { $internal } from '../internal';
 import { ID, put, space } from './space';
-import { ADDED, BITS, CHANGED, NEWEST, TARGET, compile, track, trait } from './trait';
-import { IsExcluded, has, listen, register } from './world';
+import { ADDED, BITS, CHANGED, NEWEST, TARGET, track, trait } from './trait';
+import { QUERIES, IsExcluded, callAll, has, heardAt, register } from './world';
 
 /**
  * A query is its terms. Asked about an archetype, a term says that all of its rows pass (true),
- * that none do (false), or writes out a filter. A filter is an expression over the rows still in
- * question, a bit each for 32 rows, that keeps the bits that pass. And, Or and Not are then the
- * same three operators for every kind of term there is.
+ * that none do (false), or gives a filter. A filter is a list of ways to pass, and a way is a
+ * list of tests that all hold, each followed by -1 where it has to fail instead. A test is the
+ * page of a trait some rows hold, whose bits say which, or a function asked about the rows in
+ * question. And, Or and Not are then the same three operators for every kind of term there is.
  */
-const holdsTerm = (def) => (archetype, bind) => {
+const holdsTerm = (def) => (archetype) => {
   const page = def.pages[archetype.id];
   if (page === undefined) return false;
-  if (page[BITS] === null) return true;
-  return Object.assign((m) => `(${m} & ${bind(page)}[${JSON.stringify(BITS)}][w])`, { page });
+  return page[BITS] === null || [[page, 0]];
 };
 
-const not = (term) => (archetype, bind) => {
-  const found = term(archetype, bind);
-  return typeof found === 'boolean' ? !found : (m) => once(m, bind, (m) => `(${m} & ~${found(m)})`);
+/** No way passes, so of each way some test fails. */
+const not = (term) => (archetype) => {
+  const found = term(archetype);
+  if (typeof found === 'boolean') return !found;
+  let ways = [[]];
+  for (const way of found)
+    ways = ways.flatMap((kept) =>
+      way.flatMap((test, i) => (i & 1 ? [] : [[...kept, test, ~way[i + 1]]]))
+    );
+  return ways;
 };
 
-const all = (terms) => (archetype, bind) => {
-  const filters = [];
+const all = (terms) => (archetype) => {
+  let ways = [[]];
   for (const term of terms) {
-    const found = term(archetype, bind);
+    const found = term(archetype);
     if (found === false) return false;
-    if (found !== true) filters.push(found);
+    if (found !== true) ways = ways.flatMap((way) => found.map((next) => way.concat(next)));
   }
-  return filters.length < 2
-    ? (filters[0] ?? true)
-    : (m) => filters.reduce((m, filter) => filter(m), m);
+  return ways[0].length === 0 || ways;
 };
 
-const any = (terms) => (archetype, bind) => {
-  const filters = [];
+const any = (terms) => (archetype) => {
+  const ways = [];
   for (const term of terms) {
-    const found = term(archetype, bind);
+    const found = term(archetype);
     if (found === true) return true;
-    if (found !== false) filters.push(found);
+    if (found !== false) ways.push(...found);
   }
-  return filters.length < 2
-    ? (filters[0] ?? false)
-    : (m) => once(m, bind, (m) => `(${filters.map((filter) => filter(m)).join(' | ')})`);
+  return ways.length !== 0 && ways;
 };
 
-/** Names the rows in question for a term that reads them twice. */
-function once(m, bind, use) {
-  if (/^\w+$/.test(m)) return use(m);
-  const held = bind(0);
-  return `(${held} = ${m}, ${use(held)})`;
+/** The rows in question of word w that a filter passes. A way is asked about what none before it passed. */
+export function pass(filter, w, m) {
+  let passed = 0;
+  for (let i = 0; i < filter.length; i++) {
+    const way = filter[i];
+    let k = m & ~passed;
+    for (let j = 0; j < way.length; j += 2) {
+      const test = way[j];
+      k &= (typeof test === 'function' ? test(w, k) : test.bits[w]) ^ way[j + 1];
+    }
+    passed |= k;
+  }
+  return passed;
 }
 
-/** The filter of an archetype as a function of the number of a word and its rows in question. */
-function compileFilter(term, archetype) {
-  const bound = [];
-  const found = term(archetype, (value) => `b${bound.push(value) - 1}`);
-  if (typeof found === 'boolean') return found;
-  const body = found('m');
-  const filter = compile(
-    'b',
-    `${bound.map((_, i) => `let b${i} = b[${i}];`).join(' ')} return (w, m) => ${body};`
-  )(bound);
-  filter.page = found.page;
-  return filter;
+/**
+ * The rows of a table that its filter passes, a bit each, in a list the entry keeps. With one way
+ * to pass, each test runs over all the words before the next does, which is several times faster
+ * than going word by word. Nothing comes back when no row holds a trait the way asks for, which
+ * is how a rare trait passes by most tables.
+ */
+export function sift(entry, length) {
+  const { filter } = entry;
+  const words = (length + 31) >>> 5;
+  if (entry.mask.length < words) entry.mask = new Int32Array(words * 2);
+  const { mask } = entry;
+  for (let w = 0; w < words; w++) mask[w] = wordOf(w, length);
+  if (filter.length !== 1) for (let w = 0; w < words; w++) mask[w] = pass(filter, w, mask[w]);
+  else
+    for (let way = filter[0], j = 0; j < way.length; j += 2) {
+      const test = way[j];
+      const flip = way[j + 1];
+      if (typeof test === 'function')
+        for (let w = 0; w < words; w++) mask[w] &= test(w, mask[w]) ^ flip;
+      else if (test.held === 0 && flip === 0) return;
+      else for (let w = 0, { bits } = test; w < words; w++) mask[w] &= bits[w] ^ flip;
+    }
+  return mask;
 }
 
-/** A filter that asks each row in question. */
-const rows = (def, test) => (archetype, bind) => {
+/** A test that asks each row in question. */
+const rows = (def, test) => (archetype) => {
   const page = def.pages[archetype.id];
-  const ask = bind((w, m) => {
+  const ask = (w, m) => {
     let passed = 0;
     for (; m !== 0; m &= m - 1) {
       const bit = m & -m;
       if (test(page, (w << 5) + 31 - Math.clz32(bit), archetype)) passed |= bit;
     }
     return passed;
-  });
-  return (m) => `${ask}(w, ${m})`;
+  };
+  return [[ask, 0]];
 };
 
 /**
@@ -87,25 +109,24 @@ const rows = (def, test) => (archetype, bind) => {
  */
 const stamped = (query, def, key) => {
   track(def);
-  const test = rows(
+  const asked = rows(
     def,
     (page, row, { entities }) => page[key][row] >= (query.seen[entities[row] & ID] ?? 0)
   );
-  const held = holdsTerm(def);
-  return (archetype, bind) => {
-    const holding = held(archetype, bind);
-    if (holding === false) return false;
-    const filter = test(archetype, bind);
-    const page = bind(def.pages[archetype.id]);
-    const at = bind(query);
-    return (m) =>
-      once(
-        holding === true ? m : holding(m),
-        bind,
-        (m) =>
-          `(${page}[${JSON.stringify(NEWEST)}] < (${at}.quiet[${archetype.id}] ?? 0) ? 0 : ${at}.touch(${filter(m)}))`
-      );
-  };
+  return all([
+    holdsTerm(def),
+    (archetype) => {
+      const page = def.pages[archetype.id];
+      const ask = asked(archetype)[0][0];
+      const test = (w, m) => {
+        if (page[NEWEST] < (query.quiet[archetype.id] ?? 0)) return 0;
+        m = ask(w, m);
+        query.touched |= m;
+        return m;
+      };
+      return [[test, 0]];
+    },
+  ]);
 };
 
 /** The targets a pair in a query accepts. */
@@ -225,10 +246,10 @@ export class Query {
     /** The archetypes with rows that may pass, and the same by archetype id. */
     this.entries = [];
     this.byArchetype = [];
-    /** Who is in the query, kept only while somebody follows it. */
+    /** Who is in the query, a bit for each entity id, kept only while somebody follows it. */
     this.members = null;
-    this.enters = [];
-    this.exits = [];
+    this.enters = [0];
+    this.exits = [0];
     this.visit = 0;
     // A tracking term sees every row, so one that only fails another term is known to be left over.
     const terms = params
@@ -244,17 +265,14 @@ export class Query {
     for (const archetype of world.archetypes.values()) this.bind(archetype);
   }
   bind(archetype) {
-    const filter = compileFilter(this.term, archetype);
+    const filter = this.term(archetype);
     const entry = this.byArchetype[archetype.id];
     if (entry !== undefined) entry.filter = filter;
     else if (filter !== false) {
-      this.entries.push(put(this.byArchetype, archetype.id, { archetype, filter }));
+      this.entries.push(
+        put(this.byArchetype, archetype.id, { archetype, filter, mask: new Int32Array(0) })
+      );
     }
-  }
-  /** Notes rows that were stamped, whether or not the other terms pass them. */
-  touch(passed) {
-    this.touched |= passed;
-    return passed;
   }
   /** The world passes its own terms. */
   get open() {
@@ -267,16 +285,16 @@ export class Query {
     if (entry === undefined || entry.filter === false) return false;
     const row = space.at[s + 1];
     if (entry.archetype.entities[row] !== entity) return false;
-    return entry.filter === true || entry.filter(row >>> 5, 1 << row) !== 0;
+    return entry.filter === true || pass(entry.filter, row >>> 5, 1 << row) !== 0;
   }
   get length() {
     let count = 0;
-    for (const { archetype, filter } of this.entries) {
-      const length = archetype.entities.length;
-      if (filter === true) count += length;
-      else if (filter.page !== undefined) count += filter.page.held;
-      else if (filter !== false)
-        for (let w = 0; w << 5 < length; w++) count += countBits(filter(w, wordOf(w, length)));
+    for (const entry of this.entries) {
+      const length = entry.archetype.entities.length;
+      if (entry.filter === true) count += length;
+      else if (entry.filter !== false)
+        for (let w = 0, mask = sift(entry, length); mask && w << 5 < length; w++)
+          count += countBits(mask[w]);
     }
     return count;
   }
@@ -286,19 +304,19 @@ export class Query {
       if (filter === true && entities.length !== 0) return entities[0];
       if (typeof filter !== 'boolean')
         for (let w = 0; w << 5 < entities.length; w++) {
-          const m = filter(w, wordOf(w, entities.length));
+          const m = pass(filter, w, wordOf(w, entities.length));
           if (m !== 0) return entities[(w << 5) + 31 - Math.clz32(m & -m)];
         }
     }
   }
   gather() {
     const list = [];
-    for (const { archetype, filter } of this.entries) {
-      const { entities } = archetype;
-      if (filter === true) for (let i = 0; i < entities.length; i++) list.push(entities[i]);
-      else if (filter !== false)
-        for (let w = 0; w << 5 < entities.length; w++)
-          for (let m = filter(w, wordOf(w, entities.length)); m !== 0; m &= m - 1)
+    for (const entry of this.entries) {
+      const { entities } = entry.archetype;
+      if (entry.filter === true) for (let i = 0; i < entities.length; i++) list.push(entities[i]);
+      else if (entry.filter !== false)
+        for (let w = 0, mask = sift(entry, entities.length); mask && w << 5 < entities.length; w++)
+          for (let m = mask[w]; m !== 0; m &= m - 1)
             list.push(entities[(w << 5) + 31 - Math.clz32(m & -m)]);
     }
     return list;
@@ -306,10 +324,7 @@ export class Query {
   /** What a tracking query has to say. It says so once, and waits for what only matches in part. */
   consume() {
     const list = [];
-    if (this.seen.length < space.generations.length) {
-      const { seen } = this;
-      (this.seen = new Uint32Array(space.generations.length)).set(seen);
-    }
+    this.seen = fit(this.seen, 0);
     const clock = ++space.clock;
     for (const { archetype, filter } of this.entries) {
       if (filter === false) continue;
@@ -318,7 +333,7 @@ export class Query {
       for (let w = 0; w << 5 < entities.length; w++) {
         const all = wordOf(w, entities.length);
         this.touched = 0;
-        const found = filter === true ? all : filter(w, all);
+        const found = filter === true ? all : pass(filter, w, all);
         if ((this.touched & ~found) !== 0) left = true;
         for (let m = found; m !== 0; m &= m - 1) {
           const entity = entities[(w << 5) + 31 - Math.clz32(m & -m)];
@@ -328,16 +343,23 @@ export class Query {
       }
       if (!left) put(this.quiet, id, clock);
     }
-    if (this.members !== null)
-      for (const entity of this.members) if (!this.has(entity)) this.members.delete(entity);
+    // What it just said of an entity no longer counts it in.
+    const { members } = this;
+    for (let w = 0; members !== null && w < members.length; w++)
+      for (let m = members[w]; m !== 0; m &= m - 1) {
+        const id = (w << 5) + 31 - Math.clz32(m & -m);
+        if (!this.has((space.generations[id] << 24) | id)) members[w] &= ~(m & -m);
+      }
     this.result = list;
   }
   follow() {
     if (this.members !== null) return;
-    this.members = new Set(this.gather());
+    this.members = fit(new Int32Array(0), 5);
+    for (const entity of this.gather()) this.members[(entity & ID) >>> 5] |= 1 << entity;
     const { world } = this;
     for (const def of this.reads) {
-      listen(world, def).queries.push(this);
+      const at = heardAt(def, QUERIES);
+      (world.heard[at] ?? put(world.heard, at, [])).push(this);
       def.heard++;
       if (this.tracks || this.params.some((param) => hasWhere(param))) def.watched++;
     }
@@ -348,6 +370,14 @@ export class Query {
     }
     world.queries.followed.push(this);
   }
+}
+
+/** A list with a number for each entity id there is, or with a bit for each. */
+function fit(list, shift) {
+  if (list.length << shift >= space.generations.length) return list;
+  const grown = new list.constructor(space.generations.length >>> shift);
+  grown.set(list);
+  return grown;
 }
 
 const isTracking = ({ type }) => +(type === 'added' || type === 'changed' || type === 'removed');
@@ -392,11 +422,11 @@ export function createQueries(world) {
     },
     /** Counts an entity in or out of the followed queries a change can have moved it between. */
     recheck(entity, adds, drops) {
-      const told = [];
+      const from = tolds;
       visit++;
       for (let n = 0; n < adds.length + drops.length; n++) {
         const def = n < adds.length ? adds[n] : drops[n - adds.length];
-        const found = world.listeners[def.id]?.queries;
+        const found = world.heard[heardAt(def, QUERIES)];
         if (found === undefined) continue;
         for (let i = 0; i < found.length; i++) {
           const query = found[i];
@@ -405,21 +435,20 @@ export function createQueries(world) {
           settleMember(
             query,
             entity,
-            told,
             false,
             query.tracks && adds.some((def) => query.tracked.has(def))
           );
         }
       }
-      deliver(world, told);
+      deliver(world, from);
     },
     /** A spawn and a destroy also reach queries that match without a trait. */
     recheckAll(entity, gone) {
       const { followed } = queries;
       if (followed.length === 0) return;
-      const told = [];
-      for (let i = 0; i < followed.length; i++) settleMember(followed[i], entity, told, gone);
-      deliver(world, told);
+      const from = tolds;
+      for (let i = 0; i < followed.length; i++) settleMember(followed[i], entity, gone);
+      deliver(world, from);
     },
   };
   return queries;
@@ -428,37 +457,55 @@ export function createQueries(world) {
 /** Numbers the changes, so a query that reads several of the traits is asked once. */
 let visit = 0;
 
-function settleMember(query, entity, told, gone = false, again = false) {
+/**
+ * Who came to a followed query or left it, as a list of callbacks, an entity and which it was.
+ * The entries stack, since a callback can cause more, so a change makes no list of its own.
+ */
+const told = [];
+let tolds = 0;
+
+function settleMember(query, entity, gone = false, again = false) {
   const now = !gone && query.has(entity);
-  const { members } = query;
-  if (members.has(entity) === now && !(now && again)) return;
-  if (now) members.add(entity);
-  else members.delete(entity);
+  const id = entity & ID;
+  const was = (query.members[id >>> 5] & (1 << id)) !== 0;
+  if (was === now && !(now && again)) return;
+  if (was !== now) (query.members = fit(query.members, 5))[id >>> 5] ^= 1 << id;
   const calls = now ? query.enters : query.exits;
-  if (calls.length !== 0) told.push({ calls, entity, now });
+  if (calls.length !== 1) {
+    told[tolds] = calls;
+    told[tolds + 1] = entity;
+    told[tolds + 2] = now;
+    tolds += 3;
+  }
   // Each source of a target that came or went is in question for the queries that name it.
   if (query.dependents !== undefined)
     for (const { def, query: source } of query.dependents)
-      for (const holder of def.sources.of(source.world, entity)) settleMember(source, holder, told);
+      for (const holder of def.sources.of(source.world, entity)) settleMember(source, holder);
 }
 
 /**
  * Tells who left and then who came. What a callback causes in turn waits until everyone heard of
  * what caused it.
  */
-function deliver(world, told) {
-  if (told.length === 0) return;
-  if (world.depth === 1) return tell(world, told);
-  world.commands.push(tell, told, undefined, undefined);
+function deliver(world, from) {
+  const to = tolds;
+  if (to === from) return;
+  if (world.depth !== 1) {
+    tolds = from;
+    world.commands.push(tell, told.slice(from, to), 0, to - from);
+    return;
+  }
+  try {
+    tell(world, told, from, to);
+  } finally {
+    tolds = from;
+  }
 }
 
-function tell(_, told) {
+function tell(_, list, from, to) {
   for (let pass = 0; pass < 2; pass++)
-    for (let i = 0; i < told.length; i++) {
-      const { calls, entity, now } = told[i];
-      if (now === (pass === 1))
-        for (let j = 0; j < calls.length; j++) if (calls[j].live) calls[j].callback(entity);
-    }
+    for (let i = from; i < to; i += 3)
+      if (list[i + 2] === (pass === 1)) callAll(list[i], list[i + 1]);
 }
 
 /** A pair with one target is two steps, its relation and then the target. */

@@ -3,7 +3,7 @@ import { assertsEnabled } from '../build-flags';
 import { $internal } from '../internal';
 import { addNow, defOf, destroyNow, removeNow, spawnNow, upsertNow } from './commands';
 import { createAdded, createChanged, createRemoved, next, query, stepTo } from './query';
-import { getPair, hasPair, setPair, targetFor, targetOf, targetsFor } from './relation';
+import { hasPair, setPair, targetFor, targetsFor } from './relation';
 import { ID, allocate, isAlive, space } from './space';
 import {
   CHANGE,
@@ -13,8 +13,10 @@ import {
   NONE,
   World,
   changeOne,
+  gainLater,
+  loseLater,
   has,
-  holds,
+  join,
   leave,
   retire,
   run,
@@ -22,6 +24,7 @@ import {
   wrote,
 } from './world';
 import { SourcesView, TrackingView, View, Walker } from './view';
+import { $read } from './trait';
 
 export {
   ArchetypeTerm as Archetype,
@@ -86,31 +89,51 @@ function assertAlive(world, entity) {
     );
 }
 
+/**
+ * One trait that makes no value is changed with no list of arguments, at once or when the scope
+ * the world is in ends. Says whether that was so.
+ */
+function addOne(world, entity, arg) {
+  if (space.at[(entity & ID) << 1] === 0) return false;
+  const bare = typeof arg === 'function';
+  const def = bare ? arg[$internal] : Array.isArray(arg) ? arg[0][$internal] : undefined;
+  if (def === undefined || def.def !== undefined || def.makes || def.machine !== undefined)
+    return false;
+  if (assertsEnabled) assertAlive(world, entity);
+  if (world.depth === 0) changeOne(world, entity, def, bare ? undefined : arg[1], true);
+  else world.commands.push(gainLater, entity, def, bare ? undefined : arg[1]);
+  return true;
+}
+
 function addTo(world, entity, args) {
+  if (args.length === 1 && addOne(world, entity, args[0])) return;
   if (assertsEnabled || space.at[(entity & ID) << 1] === 0) assertAlive(world, entity);
-  if (args.length === 1 && world.depth === 0) {
-    const arg = args[0];
-    const bare = typeof arg === 'function';
-    const def = bare ? arg[$internal] : Array.isArray(arg) ? arg[0][$internal] : undefined;
-    if (def !== undefined && def.heard === 0 && !def.makes && def.machine === undefined) {
-      if (!has(entity, def)) changeOne(world, entity, def, bare ? undefined : arg[1], true);
-      return;
-    }
-  }
   if (world.depth !== 0) reserve(world, entity, args);
   run(world, addNow, entity, args);
 }
 
-function removeFrom(world, entity, args) {
+function removeOne(world, entity, arg) {
+  if (typeof arg !== 'function') return false;
+  const def = arg[$internal];
+  if (def.def !== undefined || def.machine !== undefined) return false;
   if (assertsEnabled) assertAlive(world, entity);
-  if (args.length === 1 && world.depth === 0 && typeof args[0] === 'function') {
-    const def = args[0][$internal];
-    if (def.def === undefined && def.heard === 0 && def.machine === undefined) {
-      if (has(entity, def)) changeOne(world, entity, def, undefined, false);
-      return;
-    }
-  }
+  if (world.depth === 0) changeOne(world, entity, def, undefined, false);
+  else world.commands.push(loseLater, entity, def, undefined);
+  return true;
+}
+
+function removeFrom(world, entity, args) {
+  if (args.length === 1 && removeOne(world, entity, args[0])) return;
+  if (assertsEnabled) assertAlive(world, entity);
   run(world, removeNow, entity, args);
+}
+
+/** The same for an entity as this, with any number of traits. */
+function addAll(...args) {
+  addTo(worldOf(this), +this, args);
+}
+function removeAll(...args) {
+  removeFrom(space.owners[(this & ID) >>> 10], +this, args);
 }
 
 /** Every operation takes the entity first. Without one it applies to the world itself. */
@@ -157,9 +180,9 @@ const methods = {
   },
   get(first, second, out) {
     if (typeof first !== 'number')
-      return this.entity === null ? undefined : read(this.entity, first, second);
+      return this.entity === null ? undefined : first[$read](this.entity, second);
     if (assertsEnabled) assertAlive(this, first);
-    return read(first, second, out);
+    return second[$read](first, out);
   },
   set(first, second, value) {
     if (typeof first !== 'number') return this.set(this.own(), first, second);
@@ -171,7 +194,7 @@ const methods = {
     assertAlive(this, first);
     const def = defOf(second);
     if (!has(first, def)) throw missing(first, second);
-    if (def.watched !== 0) wrote(this, [first, def]);
+    if (def.watched !== 0) wrote(this, first, def);
   },
   targetFor(entity, relation) {
     if (assertsEnabled) assertAlive(this, entity);
@@ -231,13 +254,13 @@ const methods = {
     return () => calls.delete(entry);
   },
   onEntitySpawn(callback) {
-    return join(this.hooks.spawn, callback);
+    return join(this.hooks, 'spawn', callback) ?? idle;
   },
   onEntityDestroy(callback) {
-    return join(this.hooks.destroy, callback);
+    return join(this.hooks, 'destroy', callback) ?? idle;
   },
   onTraitRegister(callback) {
-    return join(this.hooks.register, callback);
+    return join(this.hooks, 'register', callback) ?? idle;
   },
   reset() {
     if (this.destroyed) throw new Error('Koota: [WORLD_DESTROYED] The world was destroyed.');
@@ -286,23 +309,6 @@ for (const [name, event] of [
     );
   };
 
-function read(entity, trait, out) {
-  const def = trait[$internal];
-  if (def === undefined || def.def !== undefined) return readPair(entity, trait, out);
-  const s = (entity & ID) << 1;
-  const page = def.pages[space.at[s]];
-  const row = space.at[s + 1];
-  if (!holds(page, row) || def.read === undefined) return undefined;
-  return out === undefined ? def.read(page, row) : def.fill(page, row, out);
-}
-
-/** An identifier reads as its key and a pair as its record. */
-function readPair(entity, trait, out) {
-  const { def } = trait[$internal] ?? NONE;
-  if (def === undefined) return getPair(entity, trait, out);
-  return def.kind === 'identifier' ? targetOf(entity, def) : undefined;
-}
-
 const missing = (entity, trait) =>
   new Error(
     `Koota: [TRAIT_PRESENT] The entity does not have the trait. Entity ${entity}, trait ${trait.id}.`
@@ -316,28 +322,20 @@ function write(world, entity, trait, value) {
     return;
   }
   if (typeof value === 'function') {
-    value = value(read(entity, trait));
+    value = value(trait[$read](entity));
     if (!has(entity, def)) throw missing(entity, trait);
   }
   const s = (entity & ID) << 1;
   def.set(def.pages[space.at[s]], space.at[s + 1], value);
-  if (def.watched !== 0) wrote(world, [entity, def]);
+  if (def.watched !== 0) wrote(world, entity, def);
 }
 
-function join(calls, callback) {
-  calls.add(callback);
-  return () => calls.delete(callback);
-}
+const idle = () => {};
 
 function follow(world, params, event, callback) {
   const found = world.queries.find(params.parameters ?? params);
   found.follow();
-  const call = { live: true, callback };
-  found[event] = [...found[event], call];
-  return () => {
-    call.live = false;
-    found[event] = found[event].filter((other) => other !== call);
-  };
+  return join(found, event, callback) ?? idle;
 }
 
 /**
@@ -427,12 +425,15 @@ function installEntityMethods() {
     destroy() {
       space.owners[(this & ID) >>> 10]?.destroy(+this);
     },
-    add(...args) {
-      addTo(worldOf(this), +this, args);
+    // The arguments are handed on as they are, so one trait makes no list.
+    add(trait) {
+      if (arguments.length !== 1 || !addOne(worldOf(this), +this, trait))
+        addAll.apply(this, arguments);
     },
-    remove(...args) {
+    remove(trait) {
       const world = space.owners[(this & ID) >>> 10];
-      if (world !== undefined) removeFrom(world, +this, args);
+      if (world === undefined) return;
+      if (arguments.length !== 1 || !removeOne(world, +this, trait)) removeAll.apply(this, arguments);
     },
     targetFor(relation) {
       if (assertsEnabled) assertAlive(worldOf(this), +this);
@@ -450,7 +451,7 @@ function installEntityMethods() {
     },
     get(trait, out) {
       if (assertsEnabled) assertAlive(worldOf(this), +this);
-      return read(this, trait, out);
+      return trait[$read](this, out);
     },
     set(trait, value) {
       if (assertsEnabled) assertAlive(worldOf(this), +this);
