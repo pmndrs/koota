@@ -1,1 +1,1 @@
-export { createIsolatedWorld as createWorld } from './world/world';
+export { createWorld } from './small/index';
